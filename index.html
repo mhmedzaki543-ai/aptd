@@ -10,7 +10,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232b4bd8'/%3E%3Cpath d='M18 44 L32 18 L46 44' stroke='white' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="./assets/css/app.css">
 </head>
 <body>
@@ -41,5 +42,16 @@
 <script src="./assets/js/exemplars.js"></script>
 <script src="./assets/js/bank.js"></script>
 <script src="./assets/js/one.js"></script>
+<script>
+/* if the app has not taken over the screen in 12s, say so instead of spinning forever */
+setTimeout(function () {
+  var boot = document.querySelector("#app .boot");
+  if (boot) {
+    boot.innerHTML = '<div style="padding:24px;text-align:center;font:14px/1.7 system-ui,sans-serif;color:#475467">' +
+      '<div style="font-weight:700;margin-block-end:6px">الصفحة بطيئة في التحميل</div>' +
+      'اقفل الصفحة وافتحها تاني. لو فضلت واقفة، جرّب شبكة تانية.</div>';
+  }
+}, 12000);
+</script>
 </body>
 </html>
