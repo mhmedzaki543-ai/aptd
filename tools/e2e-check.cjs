@@ -65,32 +65,11 @@ function check(name, cond, extra) {
   await goto(URL_BASE + "?lang=en");
   await sleep(600);
 
-  // --- auth screen ---
-  check("auth screen renders", await evalJs("!!document.querySelector('form[data-form=auth]')"));
-  check("auth screen asks for a password", !!(await evalJs("!!document.getElementById('f-secret')")));
-  check("auth screen offers a forgot-password path", /forgot|\u0646\u0633\u064a\u062a/i.test(await evalJs("document.body.innerText")));
-
-  // --- create an account through the real form ---
-  await evalJs("document.querySelector('[data-act=\"auth:tab:create\"]').click()");
-  await sleep(250);
-  await evalJs(`(function(){
-    document.getElementById('f-name').value = 'Zaki Test';
-    document.getElementById('f-login').value = 'zaki@test.io';
-    document.getElementById('f-secret').value = 'pass1234';
-    document.querySelector('form[data-form=auth]').requestSubmit();
-    return 1;
-  })()`);
-  await sleep(1800);
-  const rec = await evalJs("(function(){var r=App.s.newRecovery;return r?{code:r.code,login:r.login}:null})()");
-  check("sign-up shows a recovery code once", !!rec && /^[A-Z2-9]{5}-[A-Z2-9]{5}$/.test(rec.code), rec);
-  await evalJs("(function(){ localStorage.setItem('aptd.test.recCode', " + JSON.stringify(rec && rec.code) + "); return 1 })()");
-  await evalJs("document.querySelector('[data-act=\"auth:recoveryDone\"]').click()");
-  await sleep(900);
-  const who = await evalJs("JSON.stringify({u:App.s.user, view:App.s.view, err:App.s.authErr, html:document.body.innerText.slice(0,120)})");
-  check("signed in after create", await evalJs("App.s.user && App.s.user.name") === "Zaki Test", who);
-  console.log("   state:", who);
-  check("lands on home", await evalJs("App.s.view") === "home");
-  check("the site starts with zero questions", (await evalJs("App.s.bank.length")) === 0, await evalJs("App.s.bank.length"));
+  // --- single user: the site opens straight into the work ---
+  check("opens straight to home", (await evalJs("App.s.view")) === "home", await evalJs("App.s.view"));
+  check("a local profile exists with no sign-in", (await evalJs("App.s.user && App.s.user.name")) === "Zaki");
+  check("there is no sign-in form", (await evalJs("!!document.querySelector('form[data-form=auth]')")) === false);
+  check("there is no admin tab", (await evalJs("!!document.querySelector('[data-act=\"nav:admin\"]')")) === false);
 
   // --- a real exam may only serve questions from the person's own sources ---
   const seeded = await evalJs(`(function(){
@@ -126,12 +105,12 @@ function check(name, cond, extra) {
     App.s.bank = [];
     App.s.opts.count = 10; App.s.opts.caps = Engine.ALL_CAPS.slice();
     App.startExam();
-    var notice = !!App.s.builderNotice && App.s.builderNotice.total === 0;
     var view = App.s.view;
-    App.s.bank = keep; App.s.builderNotice = null;
-    return {notice: notice, view: view};
+    var exam = !!(App.s.exam && App.s.exam.questions && App.s.exam.questions.length);
+    App.s.bank = keep;
+    return {view: view, exam: exam};
   })()`);
-  check("no sources means no exam, with a plain notice", noSrc.notice === true && noSrc.view === "builder", noSrc);
+  check("an empty bank starts no exam", noSrc.exam === false && noSrc.view !== "exam", noSrc);
   check("bank loads", (await evalJs("Array.isArray(App.s.bank)")) === true);
   const deepCover = await evalJs(`(function(){
     var items = App.s.bank.slice(), miss = [];
@@ -379,51 +358,47 @@ function check(name, cond, extra) {
   // --- persistence across a reload ---
   await goto(URL_BASE + "?lang=en");
   await sleep(1200);
-  check("session survives reload", (await evalJs("App.s.user && App.s.user.name")) === "Zaki Test");
+  check("session survives reload", (await evalJs("App.s.user && App.s.user.name")) === "Zaki");
   check("results survive reload", (await evalJs("App.s.results.length")) >= 1);
 
-  // --- seat limit ---
-  const seats = await evalJs(`(function(){
-    var made = 0;
-    for (var i=0;i<12;i++){
-      try { Store.signUp('P'+i,'p'+i+'@test.io','pass1234'); made++; } catch(e){ break; }
-    }
-    return {made:made, users: Store.seatCount(), limit: Store.seatLimit()};
-  })()`);
-  check("registration has no seat cap", seats.made === 12 && seats.limit === 0, seats);
 
-  // --- password rules and the recovery-code reset ---
-  const wrong = await evalJs("Store.signIn('zaki@test.io','nope').then(function(){return 'accepted'}).catch(function(e){return 'rejected'})");
-  check("a wrong password is rejected", wrong === "rejected", wrong);
-  const reset = await evalJs(`(async function(){
-    var u = Store.currentUser();
-    var code = localStorage.getItem('aptd.test.recCode');
-    var r = await Store.resetWithCode('zaki@test.io', code, 'newpass99');
-    var oldIn = await Store.signIn('zaki@test.io','pass1234').then(function(){return 'accepted'}).catch(function(){return 'rejected'});
-    var newIn = await Store.signIn('zaki@test.io','newpass99').then(function(){return 'accepted'}).catch(function(){return 'rejected'});
-    return {got: !!r && !!r.recovery, oldIn: oldIn, newIn: newIn};
-  })()`);
-  check("the recovery code sets a new password", reset.newIn === "accepted" && reset.oldIn === "rejected" && reset.got === true, reset);
-  const badCode = await evalJs("Store.resetWithCode('zaki@test.io','AAAAA-AAAAA','whatever1').then(function(){return 'accepted'}).catch(function(){return 'rejected'})");
-  check("a wrong recovery code is rejected", badCode === "rejected", badCode);
+  // --- the Gemini key and the generation pipeline ---
+  await evalJs("App.go('settings')");
+  await sleep(400);
+  check("settings has a Gemini key card", !!(await evalJs("!!document.getElementById('gk')")));
+  check("no key is shipped with the site", (await evalJs("Gemini.hasKey()")) === false);
+  const shipped = await evalJs("fetch('index.html').then(function(r){return r.text()}).then(function(t){return /AIza[0-9A-Za-z_-]{10,}/.test(t)})");
+  check("no API key in the shipped files", shipped === false, shipped);
 
-  // --- the owner dashboard ---
-  const adminOff = await evalJs("(function(){return {isAdmin: App.isAdmin(), nav: !!document.querySelector('[data-act=\"nav:admin\"]')}})()");
-  check("admin is off for a normal account", adminOff.isAdmin === false && adminOff.nav === false, adminOff);
-  await evalJs("(function(){ APTD_CONFIG.adminEmails = ['zaki@test.io']; return Store.signIn('zaki@test.io','pass1234').then(function(){ App.s.user = Store.currentUser(); return 1 }) })()");
-  await sleep(300);
-  await evalJs("App.go('admin')");
-  await sleep(700);
-  const adminOn = await evalJs("(function(){return {isAdmin: App.isAdmin(), rows: (App.adminRows||[]).length, title: document.querySelector('h1') ? document.querySelector('h1').innerText : ''}})()");
-  check("the owner sees the dashboard", adminOn.isAdmin === true && adminOn.rows >= 3, adminOn);
-  const resetTarget = await evalJs("(function(){var r=(App.adminRows||[]).filter(function(x){return x.email==='p0@test.io'})[0];return r?r.id:null})()");
-  if (resetTarget) {
-    await evalJs("Store.resetUser('" + resetTarget + "')");
-    await sleep(400);
-    const after = await evalJs("(function(){var r=(App.adminRows||[]).filter(function(x){return x.email==='p0@test.io'})[0];return r?r.id:null})()");
-    check("the owner can act on an account", !!after);
-  } else { check("the owner can act on an account", false, "target missing"); }
-  await evalJs("APTD_CONFIG.adminEmails = []");
+  const gen = await evalJs(`(async function(){
+    Gemini.setKey('stub-key');
+    var calls = 0, seen = [];
+    window.fetch = function(url, opts){
+      calls++;
+      seen.push({url: url, hdr: !!(opts && opts.headers && opts.headers['x-goog-api-key'])});
+      if (calls === 1) {
+        var items = [
+          {stem:'A team must document a repeated process so new hires can follow it. What is the best first step?', options:['Write a job aid from the task steps','Hold a team meeting','Buy software','Survey the team'], answer:0, why:['It captures the steps at the point of work','A meeting documents nothing','Software is not the first step','Surveys do not record steps'], concept:'Document the task as it is performed, then write the aid from those steps.', keys:['job aid','task steps','point of work'], domain:'professional', stmt:'2.2.5'},
+          {stem:'A team must document a repeated process so new hires can follow it. What is the best first step?', options:['dup','dup2','dup3','dup4'], answer:1, why:['a','b','c','d'], concept:'This duplicate must be skipped by the generator.', keys:['x','y','z'], domain:'professional', stmt:'2.2.5'}
+        ];
+        var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+        return Promise.resolve({ok:true, text:function(){return Promise.resolve(text)}});
+      }
+      return Promise.resolve({ok:false, status:400, text:function(){return Promise.resolve(JSON.stringify({error:{message:'Bad request from the test stub'}}))}});
+    };
+    var file = new File([new Array(9000).join('x')], 'section.txt', {type:'text/plain'});
+    App.s.gen = {files:[file], busy:false, index:0, total:0, items:0, failed:[], message:''};
+    App.genStart();
+    for (var i=0;i<80 && (App.s.gen.busy || !App.s.gen.total);i++) await new Promise(function(r){setTimeout(r,100)});
+    await new Promise(function(r){setTimeout(r,500)});
+    return {calls:calls, total:App.s.gen.total, items:App.s.gen.items, failed:(App.s.gen.failed||[]).length,
+            hdr: seen[0] && seen[0].hdr, url: seen[0] && seen[0].url, model: Gemini.model()};
+  })()`);
+  check("generation calls the Gemini endpoint", /generativelanguage\.googleapis\.com\/v1beta\/models\/.+:generateContent/.test(gen.url || ""), gen.url);
+  check("the key travels in a header, not the URL", gen.hdr === true && (gen.url || "").indexOf("key=") < 0, gen);
+  check("a duplicate item is skipped", gen.items === 1, gen);
+  check("a failed part is recorded and the rest survive", gen.failed >= 1 && gen.items >= 1, gen);
+  check("the default is the verified Gemini 3.5 Flash Lite", (gen.model || "") === "gemini-3.5-flash-lite", gen.model);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

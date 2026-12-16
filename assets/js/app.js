@@ -138,7 +138,11 @@ window.App = (function () {
       }
       A.s.user = Store.currentUser();
       if (A.s.user) return A.afterLogin("home");
-      A.render();
+      /* single user: one profile, created on the spot, no sign-in screen */
+      return Store.signUp("Zaki", "me@local", "local-only").then(function () {
+        A.s.user = Store.currentUser();
+        return A.afterLogin("home");
+      });
     }).catch(function (e) {
       console.error(e);
       A.render();
@@ -317,8 +321,7 @@ window.App = (function () {
         "</button>" +
       "</div>" +
       '<nav class="nav">' + A.navBtn("home") + A.navBtn("builder") + A.navBtn("results") +
-        A.navBtn("recommend") + A.navBtn("library") + A.navBtn("settings") +
-        (A.isAdmin && A.isAdmin() ? A.navBtn("admin") : "") + "</nav>" +
+        A.navBtn("recommend") + A.navBtn("library") + A.navBtn("settings") + "</nav>" +
       "</header>" +
       '<main class="container">' + body + "</main>" +
       (A.chatHtml ? A.chatHtml() : "") +
@@ -493,40 +496,31 @@ window.App = (function () {
   /* ---------------------------------------------------------------- builder */
   A.viewBuilder = function () {
     var o = A.s.opts;
-    var bank = A.s.bank || [];
-    /* a real exam counts only questions tied to a source the person uploaded;
-       the sample items are a preview and are counted separately */
-    var mine = bank.filter(function (q) { return q.src !== "sample" && q.sourceId; });
-    var avail = mine.filter(function (q) {
+    var bank = (A.s.bank || []).filter(function (q) { return q.src !== "sample"; });
+    var avail = bank.filter(function (q) {
       return (o.lang === "mixed" || q.lang === o.lang) &&
         o.domains.indexOf(q.domain || Engine.domainOf(q.cap)) > -1 &&
         o.caps.indexOf(q.cap) > -1;
     }).length;
-    var notice = A.s.builderNotice;
+    var allOn = o.domains.length === Engine.DOMAINS.length;
 
-    var domainCards = Engine.DOMAINS.map(function (d) {
+    var domainRows = Engine.DOMAINS.map(function (d) {
       var on = o.domains.indexOf(d.id) > -1;
-      var cnt = mine.filter(function (q) { return (q.domain || Engine.domainOf(q.cap)) === d.id && (o.lang === "mixed" || q.lang === o.lang); }).length;
-      return '<button class="pick ck-row' + (cnt ? "" : " ck-empty") + '" data-act="builder:domain:' + d.id + '"' +
-        ' role="checkbox" aria-checked="' + on + '" aria-label="' + A.esc(Engine.domainName(d.id)) + '">' +
+      var n = bank.filter(function (q) {
+        return (q.domain || Engine.domainOf(q.cap)) === d.id && (o.lang === "mixed" || q.lang === o.lang);
+      }).length;
+      return '<button class="pick ck-row" data-act="builder:domain:' + d.id + '" role="checkbox" aria-checked="' + on + '">' +
         '<div class="t"><span class="ck' + (on ? " on" : "") + '" aria-hidden="true">' + (on ? A.icon("check", 12) : "") + "</span>" +
         '<span class="badge ' + d.color + '">' + d.weight + "%</span></div>" +
         '<div style="font-weight:700;font-size:13.5px">' + Engine.domainName(d.id) + "</div>" +
-        '<div class="d">' + t("domain." + d.id + ".d") + "</div>" +
-        '<div class="w tiny ' + (cnt ? "muted" : "") + '"' + (cnt ? "" : ' style="color:var(--warn);font-weight:650"') + ">" +
-          (cnt ? cnt + " " + (A.s.lang === "ar" ? "سؤال" : "questions") : t("builder.zeroDomain")) + "</div>" +
-        "</button>";
+        '<div class="w tiny muted">' + n + " " + (A.s.lang === "ar" ? "سؤال" : "questions") + "</div></button>";
     }).join("");
-
-    var allDomains = o.domains.length === Engine.DOMAINS.length;
 
     var capGroups = Engine.DOMAINS.filter(function (d) { return o.domains.indexOf(d.id) > -1; }).map(function (d) {
       var chips = d.caps.map(function (c) {
         var on = o.caps.indexOf(c) > -1;
-        var cnt = mine.filter(function (q) { return q.cap === c && (o.lang === "mixed" || q.lang === o.lang); }).length;
         return '<button class="chip" data-act="builder:cap:' + c + '" aria-pressed="' + on + '">' +
-          '<span class="mono" style="font-size:10.5px;opacity:.65">' + c + "</span>" + Engine.capName(c) +
-          '<span class="tiny muted" style="font-weight:700">' + cnt + "</span></button>";
+          '<span class="mono" style="font-size:10.5px;opacity:.65">' + c + "</span>" + Engine.capName(c) + "</button>";
       }).join("");
       return '<div style="margin-block-start:12px"><div class="row-wrap" style="justify-content:space-between">' +
         '<div class="section-label">' + Engine.domainName(d.id) + "</div>" +
@@ -537,99 +531,50 @@ window.App = (function () {
         '<div class="row-wrap" style="gap:7px;margin-block-start:8px">' + chips + "</div></div>";
     }).join("");
 
-    var langName = o.lang === "mixed" ? t("builder.mixed") : (o.lang === "ar" ? "العربية" : "English");
-
-    /* one start control on this screen: these presets only fill in the length,
-       the timing and the scope. They never start anything themselves. */
-    var isQuick = o.count === 25 && o.duration === 30;
-    var isMock = o.count === 115 && o.duration === 120;
-    var presetCard = '<div class="card"><div class="card-title">' + t("builder.preset") + "</div>" +
-      '<div class="card-sub">' + t("builder.presetSub") + "</div>" +
-      '<div class="seg" style="margin-block-start:10px;max-width:560px">' +
-        '<button data-act="builder:preset:quick" aria-pressed="' + isQuick + '">' + t("builder.presetQuick") + "</button>" +
-        '<button data-act="builder:preset:mock" aria-pressed="' + isMock + '">' + t("builder.presetMock") + "</button>" +
-      "</div>" +
-      (avail && avail < o.count ? '<div class="tiny" style="color:var(--warn);margin-block-start:8px">' + t("builder.mockShort", { n: avail }) + "</div>" : "") +
-      "</div>";
-
-    var noticeCard = notice ? '<div class="card" style="border-color:var(--warn-line);background:var(--warn-soft)">' +
-      '<div class="card-title" style="color:var(--warn)">' + t("builder.noSources") + "</div>" +
-      '<div class="card-sub" style="color:var(--ink-2)">' + t("builder.noSourcesSub") + "</div>" +
-      (notice.empty && notice.empty.length ? '<div class="row-wrap" style="gap:6px;margin-block-start:10px">' +
-        notice.empty.map(function (c) { return '<span class="badge warn">' + A.codeChip(c) + " " + Engine.capName(c) + "</span>"; }).join("") + "</div>" : "") +
-      '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
-        '<label class="btn btn-primary btn-sm" for="srcFile" style="cursor:pointer">' + A.icon("upload", 14) + " " + t("builder.upload") + "</label>" +
-        '<input type="file" id="srcFile" class="hide" data-file="src" accept=".pdf,.txt,.docx">' +
-
-      "</div>" +
-      "</div>" : "";
-
-    var sourceCard = '<div class="card"><div class="row-wrap" style="justify-content:space-between;gap:10px">' +
-      '<div style="flex:1 1 240px"><div class="card-title">' + t("builder.sources") + "</div>" +
-      '<div class="card-sub">' + (mine.length ? t("builder.fromSources", { n: mine.length }) : t("builder.noSources")) + "</div></div>" +
-      '<div class="row" style="gap:8px">' +
-        '<label class="btn btn-sm" for="srcFile2" style="cursor:pointer">' + A.icon("upload", 14) + " " + t("builder.upload") + "</label>" +
-        '<input type="file" id="srcFile2" class="hide" data-file="src" accept=".pdf,.txt,.docx">' +
-        '<button class="btn btn-sm btn-ghost" data-act="nav:library">' + t("builder.openSources") + "</button>" +
-
-      "</div></div>" +
-      "</div>";
-
     return '<div class="page-head"><div><h1>' + t("builder.title") + '</h1><p>' + t("builder.sub") + "</p></div></div>" +
-      '<div class="stack">' + noticeCard + sourceCard + presetCard +
-        '<div class="card"><div class="card-title">' + t("builder.lang") + '</div>' +
-          '<div class="seg" style="margin-block-start:10px;max-width:420px">' +
-            '<button data-act="builder:lang:ar" aria-pressed="' + (o.lang === "ar") + '">العربية</button>' +
-            '<button data-act="builder:lang:en" aria-pressed="' + (o.lang === "en") + '">English</button>' +
-            '<button data-act="builder:lang:mixed" aria-pressed="' + (o.lang === "mixed") + '">' + t("builder.mixed") + "</button>" +
-          "</div></div>" +
+      '<div class="stack">' +
 
         '<div class="card"><div class="row-wrap" style="justify-content:space-between;gap:10px">' +
-          '<div><div class="card-title">' + t("builder.domains") + '</div><div class="card-sub">' + t("builder.domainsSub") + "</div></div>" +
-          '<button class="btn btn-sm ' + (allDomains ? "btn-primary" : "btn-ghost") + '" data-act="builder:domains:' + (allDomains ? "none" : "all") + '"' +
-            ' role="checkbox" aria-checked="' + allDomains + '">' +
-            '<span class="ck' + (allDomains ? " on" : "") + '" aria-hidden="true">' + (allDomains ? A.icon("check", 12) : "") + "</span> " +
-            t("builder.selectAll") + "</button></div>" +
-          '<div class="grid cols-3" style="margin-block-start:12px">' + domainCards + "</div></div>" +
-
-        '<div class="card"><div class="card-title">' + t("builder.caps") + '</div><div class="card-sub">' + t("builder.capsSub") + "</div>" +
-          capGroups + "</div>" +
+          '<div class="card-title">' + t("builder.domains") + "</div>" +
+          '<button class="btn btn-sm ' + (allOn ? "btn-primary" : "btn-ghost") + '" data-act="builder:domains:' + (allOn ? "none" : "all") + '" role="checkbox" aria-checked="' + allOn + '">' +
+            '<span class="ck' + (allOn ? " on" : "") + '" aria-hidden="true">' + (allOn ? A.icon("check", 12) : "") + "</span> " + t("builder.selectAll") + "</button>" +
+        "</div>" +
+        '<div class="grid cols-3" style="margin-block-start:12px">' + domainRows + "</div>" +
+        capGroups + "</div>" +
 
         '<div class="grid cols-2">' +
           '<div class="card"><div class="row" style="justify-content:space-between">' +
-            '<div><div class="card-title">' + t("builder.count") + '</div><div class="card-sub">' + t("builder.countSub") + "</div></div>" +
+            '<div class="card-title">' + t("builder.count") + '</div>' +
             '<div style="font-size:24px;font-weight:800;font-variant-numeric:tabular-nums" id="countVal">' + o.count + "</div></div>" +
-            '<input type="range" min="5" max="115" step="5" value="' + o.count + '" data-bind="count" style="margin-block-start:16px">' +
+            '<input type="range" min="5" max="115" step="5" value="' + o.count + '" data-bind="count" style="margin-block-start:14px">' +
             '<div class="row-wrap" style="gap:6px;margin-block-start:10px">' +
               [10, 25, 50, 115].map(function (n) { return '<button class="btn btn-sm" data-act="builder:count:' + n + '">' + n + "</button>"; }).join("") +
             "</div></div>" +
           '<div class="card"><div class="row" style="justify-content:space-between">' +
-            '<div><div class="card-title">' + t("builder.duration") + '</div><div class="card-sub">' + t("builder.durationSub") + "</div></div>" +
-            '<div style="font-size:24px;font-weight:800;font-variant-numeric:tabular-nums" id="durVal">' + o.duration + '<small style="font-size:13px;font-weight:600;color:var(--muted)"> ' + t("common.min") + "</small></div></div>" +
-            '<input type="range" min="5" max="120" step="5" value="' + o.duration + '" data-bind="duration" style="margin-block-start:16px">' +
-            '<div class="small muted" style="margin-block-start:10px">' + t("builder.est", { s: o.count ? (o.duration * 60 / o.count).toFixed(0) + "s" : "—" }) + "</div></div>" +
+            '<div class="card-title">' + t("builder.duration") + '</div>' +
+            '<div style="font-size:24px;font-weight:800;font-variant-numeric:tabular-nums" id="durVal">' + o.duration +
+              '<small style="font-size:13px;font-weight:600;color:var(--muted)"> ' + t("common.min") + "</small></div></div>" +
+            '<input type="range" min="10" max="180" step="5" value="' + o.duration + '" data-bind="duration" style="margin-block-start:14px">' +
+            '<div class="row-wrap" style="gap:6px;margin-block-start:10px">' +
+              [30, 60, 120].map(function (n) { return '<button class="btn btn-sm" data-act="builder:duration:' + n + '">' + n + "</button>"; }).join("") +
+            "</div></div>" +
         "</div>" +
 
-        '<div class="card"><div class="card-title">' + t("builder.mode") + '</div>' +
-          '<div class="grid cols-2" style="margin-block-start:12px">' +
-            '<button class="pick" data-act="builder:mode:immediate" aria-pressed="' + (o.mode === "immediate") + '">' +
-              '<div class="t"><span>' + t("builder.immediate") + "</span>" + (o.mode === "immediate" ? '<span class="w">' + A.icon("check", 15) + "</span>" : "") + "</div>" +
-              '<div class="d">' + t("builder.immediateD") + "</div></button>" +
-            '<button class="pick" data-act="builder:mode:end" aria-pressed="' + (o.mode === "end") + '">' +
-              '<div class="t"><span>' + t("builder.end") + "</span>" + (o.mode === "end" ? '<span class="w">' + A.icon("check", 15) + "</span>" : "") + "</div>" +
-              '<div class="d">' + t("builder.endD") + "</div></button>" +
+        '<div class="card"><div class="row-wrap" style="justify-content:space-between;gap:12px">' +
+          '<div><div class="card-title">' + t("builder.lang") + "</div>" +
+            '<div class="seg" style="margin-block-start:10px;max-width:420px">' +
+              '<button data-act="builder:lang:ar" aria-pressed="' + (o.lang === "ar") + '">العربية</button>' +
+              '<button data-act="builder:lang:en" aria-pressed="' + (o.lang === "en") + '">English</button>' +
+              '<button data-act="builder:lang:mixed" aria-pressed="' + (o.lang === "mixed") + '">' + t("builder.mixed") + "</button>" +
+            "</div></div>" +
+          '<div class="row" style="gap:12px;align-items:center">' +
+            (avail ? '<div class="tiny muted">' + avail + " " + (A.s.lang === "ar" ? "سؤال متاح" : "available") + "</div>"
+                   : '<div class="tiny muted">' + t("builder.nothingYet") + "</div>") +
+            '<button class="btn btn-primary btn-lg" data-act="builder:start">' + A.icon("right") + " " + t("builder.start") + "</button>" +
           "</div></div>" +
+        "</div>" +
 
-        '<div class="summary-bar"><div class="summary-in">' +
-          '<div class="facts"><span><b>' + o.count + "</b> " + (A.s.lang === "ar" ? "سؤال" : "questions") + "</span>" +
-          "<span><b>" + o.duration + "</b> " + t("common.min") + "</span><span><b>" + langName + "</b></span>" +
-          "<span>" + avail + " " + (A.s.lang === "ar" ? "متاح" : "available") + "</span></div>" +
-          '<div class="spacer"></div>' +
-          '<button class="btn btn-primary btn-lg" data-act="builder:start"' + (avail ? "" : " disabled") + ">" + A.icon("right") + " " + t("builder.start") + "</button>" +
-          (avail ? "" : '<div class="tiny muted" style="margin-block-start:6px">' + t("builder.needSource") + "</div>") +
-        "</div></div>" +
-        (avail ? (avail < o.count ? '<div class="card" style="border-color:var(--warn-line);background:var(--warn-soft)"><div class="small" style="color:var(--warn);font-weight:600">' + t("builder.limited", { n: avail }) + "</div></div>" : "")
-               : '<div class="card"><div class="empty"><div class="ic">' + A.icon("book", 20) + "</div><b>" + t("builder.noQuestions") + "</b><p>" + t("builder.noQuestionsSub") + "</p></div></div>") +
+        '<div class="row" style="justify-content:flex-end"><a class="small muted" data-act="nav:library" style="cursor:pointer">' + t("builder.upload") + "</a></div>" +
       "</div>";
   };
 

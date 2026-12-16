@@ -37,6 +37,7 @@
     "builder.mockShort": "Only {n} questions are in the bank so far, so this mock uses all {n}.",
     "exam.flag": "Flag for review",
     "exam.qlang": "Question language",
+    "builder.nothingYet": "Questions appear here once material is added.",
     "auth.noQuestionsYet": "The site starts empty: questions appear only from the sections you upload.",
     "builder.preset": "Exam preset",
     "builder.presetSub": "Fills in the length, the timing and the full scope. You can change any of it below.",
@@ -239,7 +240,7 @@
 
     /* builder */
     "builder.title": "Build an exam",
-    "builder.sub": "Pick the domains, the length and the timing. The blueprint weights come from the APTD content outline.",
+    "builder.sub": "\u0627\u062e\u062a\u0627\u0631 \u0627\u0644\u0645\u062d\u0627\u0648\u0631 \u0648\u0627\u0644\u0637\u0648\u0644 \u0648\u0627\u0644\u0648\u0642\u062a.",
     "builder.lang": "Question language",
     "builder.langBoth": "Mixed",
     "builder.domains": "Domains",
@@ -496,6 +497,7 @@
     "builder.mockShort": "\u0627\u0644\u0628\u0646\u0643 \u0641\u064a\u0647 {n} \u0633\u0624\u0627\u0644 \u0628\u0633\u060c \u0641\u0627\u0644\u0645\u062d\u0627\u0643\u064a \u0647\u064a\u0633\u062a\u062e\u062f\u0645\u0647\u0645 \u0643\u0644\u0647\u0645.",
     "exam.flag": "\u0639\u0644\u0651\u0645 \u0644\u0644\u0645\u0631\u0627\u062c\u0639\u0629",
     "exam.qlang": "\u0644\u063a\u0629 \u0627\u0644\u0633\u0624\u0627\u0644",
+    "builder.nothingYet": "\u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0647\u062a\u0638\u0647\u0631 \u0647\u0646\u0627 \u0644\u0645\u0627 \u0627\u0644\u0645\u0627\u062f\u0629 \u062a\u062a\u0636\u0627\u0641.",
     "auth.noQuestionsYet": "\u0627\u0644\u0645\u0648\u0642\u0639 \u0628\u064a\u0628\u062f\u0623 \u0641\u0627\u0636\u064a: \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0628\u062a\u064a\u062c\u064a \u0628\u0633 \u0645\u0646 \u0627\u0644\u0623\u062c\u0632\u0627\u0621 \u0627\u0644\u0644\u064a \u0628\u062a\u0631\u0641\u0639\u0647\u0627.",
     "builder.preset": "\u0634\u0643\u0644 \u0627\u0644\u0627\u062e\u062a\u0628\u0627\u0631",
     "builder.presetSub": "\u0628\u064a\u0645\u0644\u0627 \u0627\u0644\u0637\u0648\u0644 \u0648\u0627\u0644\u0648\u0642\u062a \u0648\u0627\u0644\u0646\u0637\u0627\u0642 \u0643\u0644\u0647\u060c \u0648\u062a\u0642\u062f\u0631 \u062a\u0639\u062f\u0651\u0644 \u0623\u064a \u062d\u0627\u062c\u0629 \u062a\u062d\u062a.",
@@ -695,7 +697,7 @@
     "home.noDataSub": "جاوب كام سؤال وهتلاقي الأرقام ظهرت.",
 
     "builder.title": "اعمل اختبار",
-    "builder.sub": "اختار المحاور والطول والوقت. الأوزان جاية من مخطط محتوى APTD الرسمي.",
+    "builder.sub": "اختار المحاور والطول والوقت.",
     "builder.lang": "لغة الأسئلة",
     "builder.langBoth": "مختلط",
     "builder.domains": "المحاور",

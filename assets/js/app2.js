@@ -14,7 +14,7 @@
     var exam = Engine.buildExam(A.s.bank, {
       lang: o.lang, domains: o.domains, caps: o.caps, count: o.count, allowSample: preview
     });
-    if (!exam.questions.length) { A.s.builderNotice = A.missingAreas(o); A.go("builder"); return; }
+    if (!exam.questions.length) { A.toast(t("builder.nothingYet")); return; }
     A.s.exam = {
       questions: exam.questions, answers: [], idx: 0, checked: {}, flags: {},
       mock: !!(over && over.mock),
@@ -494,6 +494,7 @@
     var local = Store.mode === "local";
     return '<div class="page-head"><div><h1>' + t("settings.title") + "</h1></div></div>" +
       '<div class="stack">' +
+        A.geminiCard() +
         '<div class="card"><div class="card-title">' + t("settings.profile") + "</div>" +
           '<form class="stack" style="margin-block-start:12px;max-width:420px" data-form="profile">' +
             '<div class="field"><label for="s-name">' + t("settings.name") + "</label>" +

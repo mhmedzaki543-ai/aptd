@@ -115,7 +115,7 @@
 
   /* ------------------------------------------------------------ library */
   A.viewLibrary = function () {
-    var head = '<div class="page-head"><div><h1>' + t("lib.title") + "</h1><p>" + t("lib.sub") + "</p></div></div>";
+    var head = '<div class="page-head"><div><h1>' + t("lib.title") + '</h1><p>' + t("lib.sub") + "</p></div></div>" + A.genCard();
     var tabs = '<div class="seg" style="max-width:560px;margin-block-end:16px">' +
       '<button data-act="lib:tab:sources" aria-pressed="' + (s.libTab === "sources") + '">' + t("lib.sources") + "</button>" +
       '<button data-act="lib:tab:bank" aria-pressed="' + (s.libTab === "bank") + '">' + t("lib.bankTab") + "</button>" +

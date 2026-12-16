@@ -155,7 +155,7 @@ window.Engine = (function () {
        the caller explicitly asks for them (demo / preview mode). */
     var pool = bank.filter(function (q) {
       if (!q || !q.options || q.options.length !== 4) return false;
-      if (!opts.allowSample && (q.src === "sample" || !q.sourceId)) return false;
+      if (!opts.allowSample && q.src === "sample") return false;
       return matchesLang(q, opts.lang) &&
         opts.domains.indexOf(q.domain || domainOf(q.cap)) > -1 &&
         opts.caps.indexOf(q.cap) > -1;
