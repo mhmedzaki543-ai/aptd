@@ -311,6 +311,55 @@ window.Gemini = (function () {
     return bad;
   }
 
+  /* ---------------------------------------------------------------- translate
+     One small request for one item: faithful translation, same order, same
+     answer. It never answers the item again and never reorders the options. */
+  var T_SCHEMA = {
+    type: "OBJECT",
+    properties: {
+      stem: { type: "STRING" },
+      options: { type: "ARRAY", items: { type: "STRING" } },
+      why: { type: "ARRAY", items: { type: "STRING" } },
+      concept: { type: "STRING" },
+      keys: { type: "ARRAY", items: { type: "STRING" } }
+    },
+    required: ["stem", "options", "why", "concept", "keys"]
+  };
+
+  function translate(q, toLang) {
+    var target = toLang === "ar"
+      ? "Modern Standard Arabic (فصحى مبسّطة), professional register"
+      : "plain professional English";
+    var prompt = [
+      "Translate this multiple-choice item into " + target + ".",
+      "RULES:",
+      "- Translate every part: the stem, all four options, all four why lines, the concept and the key words.",
+      "- Keep the same meaning, the same professional register and the same technical terms.",
+      "- Keep the options in exactly the same order. Option 1 stays option 1.",
+      "- Do not answer the item, do not improve it, do not reorder anything, do not add or remove content.",
+      "- The why lines stay attached to their own options.",
+      "",
+      "ITEM:",
+      JSON.stringify({ stem: q.stem, options: q.options, why: q.why, concept: q.concept, keys: q.keys })
+    ].join("\n");
+
+    return call({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.2, responseMimeType: "application/json", responseSchema: T_SCHEMA }
+    }).then(function (res) {
+      var out = JSON.parse(textOf(res) || "{}");
+      if (!out || !out.stem || !Array.isArray(out.options) || out.options.length !== 4 ||
+          !Array.isArray(out.why) || out.why.length !== 4 || !out.concept ||
+          !Array.isArray(out.keys) || !out.keys.length) {
+        throw new Error("the translation came back incomplete");
+      }
+      return {
+        stem: out.stem, options: out.options.slice(0, 4), why: out.why.slice(0, 4),
+        concept: out.concept, keys: out.keys.slice(0, 6)
+      };
+    });
+  }
+
   /* ---------------------------------------------------------------- run
      Sequential batches, one request at a time, so a free-tier quota hit
      loses at most the batch in flight. Everything generated so far is kept. */
@@ -418,6 +467,7 @@ window.Gemini = (function () {
     model: model, setModel: setModel,
     test: test, extract: extract, chunks: chunks,
     styleGuide: styleGuide, valid: valid, formatCheck: formatCheck, isExemplar: isExemplar, run: run,
+    translate: translate,
     endpoint: function () { return BASE + model() + ":generateContent"; },
     lastModel: function () { try { return localStorage.getItem("aptd.gemini.lastmodel") || ""; } catch (e) { return ""; } }
   };

@@ -93,6 +93,7 @@ window.Bank = (function () {
       if (window.Gemini && Gemini.isExemplar && Gemini.isExemplar(q.stem)) return;  /* never a reference item */
       bucket.seen[h] = 1;
       var item = JSON.parse(JSON.stringify(q));
+      item.id = item.id || ("bank-" + Date.now().toString(36) + "-" + bucket.items.length);
       item.file = file;
       item.part = item.part || 1;
       item.partTotal = item.partTotal || 1;
@@ -174,6 +175,36 @@ window.Bank = (function () {
     return { items: items, repeated: repeated, total: pool.length, offLevel: offLevel, offLang: offLang };
   }
 
+  /* the translation of an item is cached on the item itself, so the same item
+     is never paid for twice and the language switch can use it later */
+  function saveVersion(id, lang, version) {
+    if (!id || !lang || !version) return false;
+    var b = all(), hit = false;
+    for (var f in b) {
+      var items = (b[f] && b[f].items) || [];
+      items.forEach(function (q) {
+        if (q.id !== id) return;
+        q.versions = q.versions || {};
+        q.versions[lang] = version;
+        q.versions[lang].at = Date.now();
+        hit = true;
+      });
+    }
+    if (hit) save(b);
+    return hit;
+  }
+
+  function version(id, lang) {
+    var b = all();
+    for (var f in b) {
+      var items = (b[f] && b[f].items) || [];
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].id === id && items[i].versions && items[i].versions[lang]) return items[i].versions[lang];
+      }
+    }
+    return null;
+  }
+
   function markUsed(items) {
     var b = all();
     var ids = {};
@@ -195,5 +226,5 @@ window.Bank = (function () {
   }
 
   migrate();
-  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, clear: clear, norm: norm, migrate: migrate };
+  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clear: clear, norm: norm, migrate: migrate };
 })();

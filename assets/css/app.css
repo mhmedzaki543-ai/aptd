@@ -679,7 +679,8 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .bank-parts{display:flex;gap:6px;flex-wrap:wrap;margin-block-start:8px;padding-inline-start:26px}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}
 .chip-on{background:var(--brand,#2b59ff);border-color:var(--brand,#2b59ff);color:#fff}
-.bank-empty{font-size:12.5px;color:var(--muted);margin-block-end:14px}.exam-notice{margin-block-end:14px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:13px}
+.bank-empty{font-size:12.5px;color:var(--muted);margin-block-end:14px}.spin{display:inline-block;width:11px;height:11px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-1px}
+@keyframes spin{to{transform:rotate(360deg)}}.exam-notice{margin-block-end:14px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:13px}
 .one-key{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-block-end:14px}
 .one-msg{margin-block-start:12px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:13px}
 .one-score{font-size:56px;font-weight:800;line-height:1;margin-block-start:8px}

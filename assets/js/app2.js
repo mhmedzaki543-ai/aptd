@@ -175,10 +175,15 @@
         (st.noTimer ? "" : '<span class="only-mobile"><span class="timer js-timer">' + A.icon("clock", 15) +
           '<span class="js-timer-text">' + Engine.fmtClock(A.remaining()) + "</span></span></span>") +
         A.qLangSwitch(A.qLangNow(q)) +
+        '<button class="btn btn-sm btn-ghost" data-act="exam:translate"' + (st.translating ? " disabled" : "") + ">" +
+          (st.translating
+            ? '<span class="spin"></span> ' + t("exam.translating")
+            : (A.qLangNow(q) === "ar" ? "Translate to English" : "ترجم للعربي")) + "</button>" +
         '<button class="btn btn-sm btn-ghost" data-act="exam:exit">' + t("exam.exit") + "</button>" +
       "</div>" +
       '<div class="bar only-mobile" style="margin-block-end:16px"><span style="width:' + Math.round((st.idx + 1) / st.questions.length * 100) + '%"></span></div>' +
       (st.notice ? '<div class="exam-notice">' + A.esc(st.notice) + "</div>" : "") +
+      (st.translateErr ? '<div class="exam-notice">' + A.esc(st.translateErr) + "</div>" : "") +
       '<div class="card pad-lg">' +
         '<div class="qmeta"><span class="badge ' + Engine.domainColor(q.domain) + '">' + Engine.domainName(q.domain) + "</span>" +
           A.codeChip(q.stmt || q.cap) +
@@ -221,6 +226,67 @@
       '<div class="only-mobile"><div class="card"><button class="btn btn-block" data-act="exam:finish">' +
       A.icon("check", 14) + " " + t("exam.finish") + "</button></div></div>" +
       "</aside></div>";
+  };
+
+  /* ---------------------------------------------------------------- translate
+     Swapping one item into the other language on the spot. The answer index,
+     the option order and the scoring never move: only the words change, and
+     the result is cached on the item so it is never paid for twice. */
+  A.applyVersion = function (st, q, lang) {
+    var v = q.versions && q.versions[lang];
+    if (!v) return false;
+    q.versions[q.lang] = q.versions[q.lang] || {
+      stem: q.stem, options: (q.options || []).slice(), why: (q.why || []).slice(),
+      concept: q.concept, keys: (q.keys || []).slice()
+    };
+    q.stem = v.stem;
+    q.options = v.options.slice();
+    q.why = v.why.slice();
+    q.concept = v.concept;
+    q.keys = (v.keys || []).slice();
+    q.lang = lang;
+    q.noVariant = false;
+    return true;
+  };
+
+  A.translateCurrent = function () {
+    var st = A.s.exam;
+    if (!st || !st.questions || !st.questions.length) return;
+    var q = st.questions[st.idx];
+    var from = A.qLangNow(q);
+    var to = from === "ar" ? "en" : "ar";
+    st.translateErr = "";
+    q.versions = q.versions || {};
+
+    var cached = q.versions[to] || (window.Bank && q.id ? Bank.version(q.id, to) : null);
+    if (cached) {
+      q.versions[to] = cached;
+      A.applyVersion(st, q, to);
+      A.s.qLang = null;
+      Store.saveExamState(st);
+      A.render();
+      return;
+    }
+    if (!window.Gemini || !Gemini.hasKey()) {
+      st.translateErr = t("exam.translateNoKey");
+      A.render();
+      return;
+    }
+    st.translating = true;
+    A.render();
+    Gemini.translate(q, to).then(function (v) {
+      q.versions[to] = v;
+      if (window.Bank && q.id) Bank.saveVersion(q.id, to, v);
+      A.applyVersion(st, q, to);
+      st.translating = false;
+      A.s.qLang = null;
+      Store.saveExamState(st);
+      A.render();
+    }).catch(function (err) {
+      st.translating = false;
+      st.translateErr = t("exam.translateFailed") + " " + (err && err.message ? err.message : "");
+      A.render();
+    });
   };
 
   A.syncTimer = function () {
@@ -776,6 +842,7 @@
           st.answers[st.idx] = parseInt(p[2], 10);
           Store.saveExamState(st); A.render(); return;
         }
+        if (p[1] === "translate") { A.translateCurrent(); return; }
         if (p[1] === "flag") {
           st.flags = st.flags || {};
           st.flags[st.idx] = !st.flags[st.idx];

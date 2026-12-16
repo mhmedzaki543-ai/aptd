@@ -324,6 +324,91 @@ function check(name, cond, extra) {
   check("an empty saved choice says so and offers generation", bugRun.stillHere && /no saved questions yet/.test(bugRun.msg) && bugRun.offer, bugRun);
   check("items saved under an older key are migrated", bugRun.migrated === true, bugRun);
 
+  // --- translate the current item on the spot ---
+  const trRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    Bank.add([{id:'tr-1', file:'tr.pdf', part:1, partTotal:1, lang:'en', level:'medium',
+      stem:'Which action should a manager take first when a team keeps missing its targets?',
+      options:['Check the performance gap','Buy a tool','Run a survey','Book a room'], answer:2,
+      why:['It finds the cause first','A tool is not a diagnosis','A survey measures opinion','A room changes nothing'],
+      concept:'Find the performance gap before choosing an intervention.', keys:['gap','cause','action'],
+      domain:'professional', stmt:'2.1.1'}], 'medium');
+    App.s.one.src='saved'; App.s.one.sel={'tr.pdf':{all:true,parts:{}}}; App.s.one.count=1;
+    App.s.one.outLang='en'; App.s.qLang=null; App.s.exam=null; App.go('builder');
+    App.oneStart();
+    await new Promise(function(r){setTimeout(r,300)});
+    var q = App.s.exam.questions[0];
+    var btn = document.querySelector('[data-act="exam:translate"]');
+    var label = btn ? btn.textContent.trim() : '';
+    var diag = {qLang: App.s.qLang, itemLang: q.lang, view: App.s.view};
+    var calls = 0;
+    window.fetch = function(){
+      calls++;
+      var out = {stem:'أي إجراء يجب أن يتخذه المدير أولاً عندما يستمر الفريق في تفويت أهدافه؟',
+        options:['تحقق من فجوة الأداء','اشتر أداة','أجر استبياناً','احجز قاعة'],
+        why:['يكشف السبب أولاً','الأداة ليست تشخيصاً','الاستبيان يقيس الرأي','القاعة لا تغير شيئاً'],
+        concept:'تحقق من فجوة الأداء قبل اختيار أي تدخل.', keys:['الفجوة','السبب','الإجراء']};
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify(out)}]}}]});
+      return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}});
+    };
+    var beforeAnswer = q.answer, beforeStem = q.stem;
+    document.querySelector('[data-act="exam:translate"]').click();
+    for (var i=0;i<60 && App.s.exam.translating;i++) await new Promise(function(r){setTimeout(r,100)});
+    await new Promise(function(r){setTimeout(r,250)});
+    var firstCalls = calls;
+    var lang1 = q.lang, stem1 = q.stem, opts1 = q.options.slice(), ans1 = q.answer, why1 = q.why.slice(), keys1 = (q.keys||[]).slice();
+    var labelNow = (document.querySelector('[data-act="exam:translate"]')||{textContent:''}).textContent.trim();
+    document.querySelector('[data-act="exam:translate"]').click();
+    await new Promise(function(r){setTimeout(r,300)});
+    var backLang = q.lang, backStem = q.stem, cachedCalls = calls;
+    var banked = Bank.version(q.id, 'ar');
+    var englishStem = q.stem;
+    window.fetch = function(){ return Promise.reject(new Error('network down')); };
+    q.versions = {};   /* no cache, so this one really calls out and fails */
+    var realVersion = Bank.version; Bank.version = function(){ return null; };
+    App.s.exam.translateErr = '';
+    document.querySelector('[data-act="exam:translate"]').click();
+    await new Promise(function(r){setTimeout(r,500)});
+    var errLine = App.s.exam.translateErr || '';
+    var afterFail = q.stem;
+    Bank.version = realVersion;
+    return {diag:diag, label:label, firstCalls:firstCalls, lang:lang1, stemOk:/أي إجراء/.test(stem1),
+            answerKept:ans1 === beforeAnswer, orderKept:opts1[0] === 'تحقق من فجوة الأداء' && opts1.length === 4,
+            whyOk:why1.length === 4 && keys1.length === 3, labelNow:labelNow,
+            backLang:backLang, backStemOk:backStem === beforeStem, cachedCalls:cachedCalls,
+            banked:!!banked, errLine:errLine, untouched:afterFail === englishStem && !!englishStem};
+  })()`);
+  check("the exam header offers a translate action", /\u062a\u0631\u062c\u0645 \u0644\u0644\u0639\u0631\u0628\u064a/.test(trRun.label), trRun);
+  check("it translates the whole item in one request", trRun.firstCalls === 1 && trRun.stemOk && trRun.whyOk, trRun);
+  check("the answer index and option order do not move", trRun.answerKept && trRun.orderKept, trRun);
+  check("the label flips after translating", /Translate to English/.test(trRun.labelNow), trRun);
+  check("translating back uses the cache", trRun.backLang === "en" && trRun.backStemOk && trRun.cachedCalls === 1, trRun);
+  check("the translation is cached on the item", trRun.banked === true, trRun);
+  check("a failed translation says so and keeps the item", /did not come back/.test(trRun.errLine) && trRun.untouched, trRun);
+
+  // --- the saved path needs no upload and no key ---
+  const gateRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    Bank.add([{id:'g-1', file:'gate.pdf', part:1, partTotal:1, lang:'en', level:'medium',
+      stem:'Which action should a manager take first when a team keeps missing its targets?',
+      options:['Check the performance gap','Buy a tool','Run a survey','Book a room'], answer:0,
+      why:['It finds the cause first','A tool is not a diagnosis','A survey measures opinion','A room changes nothing'],
+      concept:'Find the performance gap before choosing an intervention.', keys:['gap','cause','action'],
+      domain:'professional', stmt:'2.1.1'}], 'medium');
+    Gemini.setKey('');                       /* no key at all */
+    App.s.one.files=[]; App.s.one.src='saved'; App.s.one.sel={}; App.s.one.count=1;
+    App.s.exam=null; App.s.one.phase='setup'; App.go('builder'); App.render();
+    var offBefore = document.querySelector('[data-act="one:start"]').disabled;
+    App.s.one.sel={'gate.pdf':{all:true,parts:{}}}; App.render();
+    var onAfter = document.querySelector('[data-act="one:start"]').disabled;
+    App.oneStart();
+    await new Promise(function(r){setTimeout(r,400)});
+    var opened = App.s.one.phase === 'exam' && !!App.s.exam && App.s.exam.questions.length === 1;
+    return {offBefore:offBefore, onAfter:onAfter, opened:opened, hasKey:Gemini.hasKey()};
+  })()`);
+  check("saved mode enables Start without an upload", gateRun.offBefore === true && gateRun.onAfter === false, gateRun);
+  check("saved questions need no Gemini key", gateRun.hasKey === false && gateRun.opened === true, gateRun);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();
   chrome.kill();

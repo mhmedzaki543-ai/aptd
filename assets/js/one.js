@@ -77,7 +77,8 @@
           '<div class="row" style="gap:8px"><input class="input" id="gk" type="password" placeholder="AIza..." dir="ltr" style="flex:1 1 auto">' +
           '<button class="btn" data-act="gem:save">' + tr("Save", "حفظ") + "</button></div></div>") +
 
-      '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' + (((o.src === "saved") ? Object.keys(o.sel || {}).length : (o.files && o.files.length)) ? "" : " disabled") + ">" +
+      '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' +
+        (((o.src === "saved") ? Object.keys(o.sel || {}).length : (o.files && o.files.length)) ? "" : " disabled") + ">" +
         tr("Start", "ابدأ") + "</button>" +
 
       '<div class="one-foot">' +
