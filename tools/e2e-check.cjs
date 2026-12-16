@@ -271,6 +271,33 @@ function check(name, cond, extra) {
   check("the saved list shows each source with a count", srcRun.rows >= 2 && /questions/.test(srcRun.counts.join(" ")), srcRun);
   check("one part of one file can be tested alone", srcRun.got === 1 && srcRun.file === "a.pdf" && srcRun.part === 1, srcRun);
 
+  // --- the question language is his choice, not the file's language ---
+  const langRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    App.s.one.src='new'; App.s.one.sel={}; App.s.one.files=[]; App.s.exam=null;
+    App.go('builder'); App.render();
+    var btns = document.querySelectorAll('[data-act^="one:out:"]').length;
+    var ar = Gemini.styleGuide('medium','ar'), en = Gemini.styleGuide('medium','en');
+    window.fetch=function(){
+      var items=[{stem:'Which action should a talent development professional take first when a team misses its targets?',options:['Check the performance gap','Buy a platform','Run a survey','Book a room'],answer:0,why:['It finds the cause before the fix','A platform is not a diagnosis','A survey measures opinion','A room solves nothing'],concept:'Find the performance gap before choosing an intervention.',keys:['gap','cause','intervention'],domain:'professional',stmt:'2.1.1'}];
+      var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
+    var f=new File([new Array(9000).join('q')],'english-source.txt',{type:'text/plain'});
+    App.s.one.files=[f]; App.s.one.count=1; App.s.one.outLang='ar'; App.s.one.level='medium';
+    App.oneStart();
+    for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var q = (App.s.exam && App.s.exam.questions[0]) || {};
+    var arPool = Bank.pickExam({'english-source.txt':{all:true}}, 5, 'medium', 'ar').items.length;
+    var enPool = Bank.pickExam({'english-source.txt':{all:true}}, 5, 'medium', 'en').items.length;
+    App.s.one.outLang=null;
+    return {btns:btns, arFirst:/^LANGUAGE:/.test(ar), arMSA:/Modern Standard Arabic/.test(ar), enFirst:/^LANGUAGE:/.test(en),
+            tag:q.lang, arPool:arPool, enPool:enPool};
+  })()`);
+  check("the card offers both question languages", langRun.btns === 2, langRun);
+  check("the language requirement opens the prompt", langRun.arFirst && langRun.enFirst && langRun.arMSA, langRun);
+  check("the item tag follows the chosen language", langRun.tag === "ar", langRun);
+  check("the saved pool is filtered by language", langRun.arPool === 1 && langRun.enPool === 0, langRun);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();
   chrome.kill();

@@ -84,7 +84,7 @@ window.Bank = (function () {
   /* the pool for one exam, from the sources and parts he picked: items he has
      not answered yet first, then the least recently used ones only if the
      unseen pool runs short. The caller is told how many repeats that took. */
-  function pickExam(sel, n, level) {
+  function pickExam(sel, n, level, lang) {
     var b = all(), pool = [];
     Object.keys(sel || {}).forEach(function (f) {
       var bk = b[f];
@@ -92,6 +92,7 @@ window.Bank = (function () {
       var want = sel[f];
       bk.items.forEach(function (q) {
         if (level && q.level && q.level !== level) return;
+        if (lang && q.lang && q.lang !== lang) return;
         if (!want.all && !(want.parts && want.parts[q.part || 1])) return;
         pool.push(q);
       });

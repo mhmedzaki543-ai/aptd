@@ -7,9 +7,11 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, bankKey: "", savedUsed: 0 };
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, bankKey: "", savedUsed: 0 };
 
   function tr(en, ar) { return s.lang === "ar" ? ar : en; }
+  /* the generation language: his pick, defaulting to the interface language */
+  function outLang(o) { return (o && o.outLang) || (s.lang === "ar" ? "ar" : "en"); }
   function one() { return s.one; }
   function paint() {
     var host = document.getElementById("oneBody");
@@ -56,6 +58,12 @@
             }).join("") +
           "</div></div>" +
       "</div>" +
+
+      '<div class="one-field"><label>' + tr("Question language", "لغة الأسئلة") + "</label>" +
+        '<div class="seg seg-wide">' +
+          '<button data-act="one:out:en" aria-pressed="' + (outLang(o) === "en") + '">' + tr("English", "إنجليزي") + "</button>" +
+          '<button data-act="one:out:ar" aria-pressed="' + (outLang(o) === "ar") + '">' + tr("Arabic", "عربي") + "</button>" +
+        "</div></div>" +
 
       '<div class="one-field"><label>' + tr("Feedback", "تصحيح الإجابات") + "</label>" +
         '<div class="seg seg-wide">' +
@@ -255,7 +263,7 @@
         o.message = tr("Pick at least one saved source first.", "اختار مصدر محفوظ الأول.");
         paint(); return;
       }
-      var got = Bank.pickExam(o.sel, o.count, o.level);
+      var got = Bank.pickExam(o.sel, o.count, o.level, outLang(o));
       if (!got.items.length) {
         o.message = tr("Those sources have no saved questions at this difficulty yet.",
                        "المصادر دي مفيش فيها أسئلة محفوظة بالمستوى ده لسه.");
@@ -297,6 +305,7 @@
           var job = {
             chunks: cs, items: [], seen: {}, index: 0, failed: [],
             level: o.level, count: Math.max(1, o.count),
+            outLang: outLang(o),
             file: f.name,
             sourceId: "gen-" + Date.now().toString(36) + "-" + fi,
             sourceName: f.name.slice(0, 120)
@@ -433,6 +442,7 @@
     if (p[1] === "count") { o.count = parseInt(p[2], 10); paint(); return; }
     if (p[1] === "level") { o.level = p[2]; paint(); return; }
     if (p[1] === "mode") { o.mode = p[2]; paint(); return; }
+    if (p[1] === "out") { o.outLang = p[2]; o.message = ""; paint(); return; }
     if (p[1] === "src") { o.src = p[2]; o.message = ""; paint(); return; }
     if (p[1] === "sel") {
       var src = Bank.sources()[parseInt(p[2], 10)];

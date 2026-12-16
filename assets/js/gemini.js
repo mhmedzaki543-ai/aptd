@@ -207,10 +207,19 @@ window.Gemini = (function () {
   }
 
   /* the style rules measured from the handbook */
-  function styleGuide(level) {
+  /* the language he picks on the card decides the language of everything the
+     model writes, whatever language the source file is in */
+  var LANGS = {
+    ar: "LANGUAGE: write EVERY part of every item in Modern Standard Arabic (فصحى مبسّطة), professional register: the stem, all four options, all four why lines, the concept sentence and the key words. This is not a translation of an English item: write it as an Arabic item with the same structure, the same difficulty and the same kind of reasoning. Do not leave any English word, option or phrase in the output. This overrides the language of the material.",
+    en: "LANGUAGE: write EVERY part of every item in plain professional English: the stem, all four options, all four why lines, the concept sentence and the key words. This overrides the language of the material, so an Arabic source still produces English items."
+  };
+
+  function styleGuide(level, outLang) {
     var T = window.TAXONOMY || { statements: [] };
     var stmts = (T.statements || []).map(function (s) { return s.code + " = " + (s.en || ""); }).join("\n");
     return [
+      LANGS[outLang] || LANGS.en,
+      "",
       "You write multiple-choice items for an APTD exam practice app.",
       "STYLE RULES (measured from the official exam's own items; follow them closely):",
       "- Stems are one or two sentences, 12 to 45 words, most often 18 to 25.",
@@ -219,7 +228,7 @@ window.Gemini = (function () {
       "- Exactly one option is defensible; the other three are plausible but clearly weaker.",
       "- Never use 'all of the above' or 'none of the above'.",
       "- Vary the position of the correct option; do not always put it first.",
-      "- Use plain professional English. If the material is Arabic, write the item in plain Modern Standard Arabic instead.",
+      "- Write in the one language stated at the top, and only that language.",
       "",
       "EVERY ITEM MUST HAVE: stem, exactly 4 options, answer (0-3 index of the correct option),",
       "why (4 short strings, one per option: why it is right or wrong), concept (one or two sentences naming the principle),",
@@ -325,9 +334,11 @@ window.Gemini = (function () {
     emit({ phase: "working" });
 
     var want = Math.max(3, Math.min(8, Math.ceil((job.count || 10) / Math.max(1, total)) + 1));
-    var base = styleGuide(job.level) +
+    var base = styleGuide(job.level, job.outLang) +
       "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
-      "Write " + want + " items from this excerpt only, at the difficulty stated above. Return JSON.";
+      "Write " + want + " items from this excerpt only, at the difficulty stated above.\n" +
+      (job.outLang === "ar" ? "Every word you write must be Arabic (Modern Standard, professional): stem, options, why lines, concept, key words.\n" : "Every word you write must be English.\n") +
+      "Return JSON.";
     var body = {
       contents: [{ role: "user", parts: [{ text: base }] }],
       generationConfig: { temperature: 0.7, responseMimeType: "application/json", responseSchema: SCHEMA }
@@ -347,7 +358,7 @@ window.Gemini = (function () {
         q.file = job.file || "unnamed";
         q.part = i + 1;
         q.partTotal = total;
-        q.lang = /[\u0600-\u06FF]/.test(q.stem) ? "ar" : "en";
+        q.lang = job.outLang === "ar" ? "ar" : "en";   /* his choice, not the detected script */
         q.id = "gen-" + Date.now().toString(36) + "-" + items.length;
         q.pair = q.id;
         q.oids = [q.id + "#0", q.id + "#1", q.id + "#2", q.id + "#3"];
@@ -368,7 +379,7 @@ window.Gemini = (function () {
 
       /* one regeneration for the items that failed the format check */
       job.stats.retried++;
-      var fix = styleGuide(job.level) +
+      var fix = styleGuide(job.level, job.outLang) +
         "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
         "Your last set broke the format rules. Write " + want + " items from this excerpt again, and obey every rule:\n" +
         "- stem 12 to 45 words; four options, each 1 to 16 words; one defensible answer;\n" +
