@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /* Approved = signed in, has a profile, and the admin flipped the flag.
+       A stranger who finds the public URL can create an account but cannot read
+       the question bank or write results until approved. */
+    function approved() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true;
+    }
+
+    match /users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+                    && request.resource.data.approved == false;
+      allow update: if request.auth != null && request.auth.uid == uid
+                    && request.resource.data.approved == resource.data.approved;
+      allow delete: if false;
+
+      match /results/{doc} { allow read, write: if approved() && request.auth.uid == uid; }
+      match /notes/{doc}   { allow read, write: if approved() && request.auth.uid == uid; }
+    }
+
+    /* The question bank is readable only by approved signed-in users. */
+    match /bank/{qid} {
+      allow read: if approved();
+      /* Tighten once everyone is set up:
+         allow write: if request.auth.uid == "PASTE_ADMIN_UID"; */
+      allow write: if approved();
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
