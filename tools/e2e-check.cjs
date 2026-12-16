@@ -178,8 +178,9 @@ function check(name, cond, extra) {
   const bankRun = await evalJs(`(async function(){
     try { localStorage.removeItem('aptd.bank.v1'); } catch(e){}
     var calls=0, stems=['Which step comes first when you scope a needs assessment for a new team?','A manager wants to close a skill gap: what comes before choosing a course?','Which evidence best shows that a learning need is real for a whole team?'];
+    var altStems=['Which tool should a manager use to set goals for a new employee that align with the team?','What is the best reason for a change support structure that balances plans and flexibility?','Which external driver directs an organization when it sets measures for its business?'];
     window.fetch=function(url,opts){ calls++;
-      var items=stems.map(function(st,i){ return {stem:st,options:['Option one here','Option two here','Option three here','Option four here'],answer:0,why:['It names the gap before any solution is chosen','It skips the evidence the decision needs','It assumes the cause before checking it','It measures activity rather than the need'],concept:'Start from the performance gap before choosing an intervention.',keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'scoping', gloss:'the meaning of scoping in this situation'},{term:'evidence', gloss:'the meaning of evidence in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],domain:'professional',stmt:'2.1.'+(i+1),tip:'When the situation names a performance gap, check the cause before choosing any solution.'}; });
+      var items=(calls >= 3 ? altStems : stems).map(function(st,i){ return {stem:st,options:['Option one here','Option two here','Option three here','Option four here'],answer:0,why:['It names the gap before any solution is chosen','It skips the evidence the decision needs','It assumes the cause before checking it','It measures activity rather than the need'],concept:'Start from the performance gap before choosing an intervention.',keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'scoping', gloss:'the meaning of scoping in this situation'},{term:'evidence', gloss:'the meaning of evidence in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],domain:'professional',stmt:'2.1.'+(i+1),tip:'When the situation names a performance gap, check the cause before choosing any solution.'}; });
       var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
       return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
     var f=new File([new Array(9000).join('z')],'bank-source.txt',{type:'text/plain'});
@@ -187,7 +188,10 @@ function check(name, cond, extra) {
     App.oneStart();
     for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
     var saved = Bank.count('bank-source.txt');
+    var why = App.s.one.message || '';
+    var phase = App.s.one.phase;
     var firstCalls = calls;
+    if (!App.s.exam) return {saved:saved, why:why, phase:phase, noExam:true, calls:calls, seen:App.s.one.items};
     var q1 = (App.s.exam.questions||[]).map(function(q){return q.stem;});
     var dup = q1.length !== new Set(q1).size;
     App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.go('builder');
@@ -215,8 +219,8 @@ function check(name, cond, extra) {
     calls=0; App.oneStart();
     for (var k=0;k<120 && App.s.one.phase==='gen';k++) await new Promise(function(r){setTimeout(r,100)});
     var freshCalls = calls;
-    var q2 = (App.s.exam.questions||[]).map(function(q){return q.stem;});
-    return {saved:saved, firstCalls:firstCalls, line:line, opts:opts, reused:reused, secondCalls:secondCalls,
+    var q2 = (App.s.exam && App.s.exam.questions ? App.s.exam.questions : []).map(function(q){return q.stem;});
+    return {saved:saved, why:why, phase:phase, firstCalls:firstCalls, line:line, opts:opts, reused:reused, secondCalls:secondCalls,
             shortNotice:shortNotice, shortLen:shortLen, shortCalls:shortCalls, freshCalls:freshCalls, dup:dup, q2dup: q2.length !== new Set(q2).size};
   })()`);
   check("generated items are saved in the bank", bankRun.saved >= 2, bankRun);
@@ -629,6 +633,100 @@ function check(name, cond, extra) {
   })()`);
   check("the answer shows a glossed list of key words", shown.rows === 5 && shown.glosses === 5 && shown.bold === true, shown);
   check("the tip gets its own block", shown.tip === true, shown);
+
+  // --- no repeats: the avoid list, the rotation, the similarity check ---
+  const repRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    var saved = 'A newly promoted supervisor must run a difficult performance conversation next week. Which preparation helps most?';
+    Bank.add([{id:'r-1', file:'perf.txt', part:1, partTotal:1, lang:'en', level:'medium',
+      stem:saved, options:['Rehearse the conversation with a peer','Read the policy manual','Wait for it to settle','Send a written warning'],
+      answer:0, why:['It builds the behaviour','Reading builds knowledge','Waiting leaves it unmanaged','A warning changes the relationship'],
+      concept:'Performance conversations improve with deliberate rehearsal.', keys:[{term:'rehearsal',gloss:'practising before the real talk'},{term:'feedback',gloss:'information about what worked'},{term:'coaching',gloss:'helping someone find their own answer'},{term:'review',gloss:'looking back at what happened'},{term:'goal',gloss:'what the conversation must achieve'}],
+      tip:'When a hard conversation is coming, rehearse it before you hold it.', domain:'professional', stmt:'2.4.6'}], 'medium');
+    var avoid = Bank.sources()[0].stems;
+    var guide = Gemini.styleGuide('medium','en',{avoid:avoid, focus:Gemini.focusFor(3), stmtSlice:['2.1.1 = test one'], pairTerms:true});
+    var near = 'A supervisor promoted recently has a difficult performance conversation coming up next week. Which preparation is most helpful?';
+    var far = 'Which tool should a manager use to set goals for a new employee that align with the team?';
+    var focusA = Gemini.focusFor(0), focusB = Gemini.focusFor(1);
+    return {
+      avoidInPrompt: guide.indexOf('DO NOT REPEAT') >= 0 && guide.indexOf('promoted supervisor') >= 0,
+      mimicry: guide.indexOf('MATCH THE HANDBOOK 100%') >= 0,
+      focusRotates: focusA !== focusB && guide.indexOf('FOCUS FOR THIS RUN') >= 0,
+      slice: guide.indexOf('STATEMENTS TO DRAW FROM THIS RUN') >= 0,
+      pairTerms: guide.indexOf('official Arabic term') >= 0,
+      nearSim: Gemini.similarity(saved, near), farSim: Gemini.similarity(saved, far),
+      stems: avoid.length
+    };
+  })()`);
+  check("the saved stems go into the prompt as a do-not-repeat list", repRun.avoidInPrompt === true && repRun.stems >= 1, repRun);
+  check("the handbook mimicry rule is in every prompt", repRun.mimicry === true, repRun);
+  check("the focus and the statement slice rotate per run", repRun.focusRotates === true && repRun.slice === true, repRun);
+  check("a bilingual pair asks for ATD's own Arabic term", repRun.pairTerms === true, repRun);
+  check("a lightly reworded stem counts as a repeat", repRun.nearSim >= 0.45 && repRun.farSim < 0.3, repRun);
+
+  // --- a batch that only repeats is retried once with a harder instruction ---
+  const retryRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    var saved = 'A newly promoted supervisor must run a difficult performance conversation next week. Which preparation helps most?';
+    Bank.add([{id:'r-2', file:'perf.txt', part:1, partTotal:1, lang:'en', level:'medium',
+      stem:saved, options:['Rehearse the conversation with a peer','Read the policy manual','Wait for it to settle','Send a written warning'],
+      answer:0, why:['It builds the behaviour','Reading builds knowledge','Waiting leaves it unmanaged','A warning changes the relationship'],
+      concept:'Performance conversations improve with deliberate rehearsal.', keys:[{term:'rehearsal',gloss:'practising before the real talk'},{term:'feedback',gloss:'information about what worked'},{term:'coaching',gloss:'helping someone find their own answer'},{term:'review',gloss:'looking back at what happened'},{term:'goal',gloss:'what the conversation must achieve'}],
+      tip:'When a hard conversation is coming, rehearse it before you hold it.', domain:'professional', stmt:'2.4.6'}], 'medium');
+    Gemini.setKey('k');
+    var bodies = [], calls = 0;
+    window.fetch = function(url, opts){
+      calls++; bodies.push(JSON.parse(opts.body).contents[0].parts[0].text);
+      var items = calls === 1
+        ? [{stem:'A supervisor promoted recently has a difficult performance conversation next week. Which preparation helps most?',
+            options:['Rehearse it with a peer','Read the manual','Wait','Warn them'], answer:0,
+            why:['It builds the behaviour','Reading is knowledge','Waiting leaves it','A warning changes things'],
+            concept:'Rehearsal builds the skill close to the real talk.', keys:[{term:'rehearsal',gloss:'practising first'},{term:'feedback',gloss:'what worked'},{term:'coaching',gloss:'helping them find it'},{term:'review',gloss:'looking back'},{term:'goal',gloss:'what to achieve'}],
+            tip:'When a hard talk is coming, rehearse it first.', domain:'professional', stmt:'2.4.6'}]
+        : [{stem:'Which evidence best shows that a learning need is real for a whole team of operators?',
+            options:['A measured performance gap','A survey of mood','A vendor pitch','A calendar clash'], answer:0,
+            why:['A gap is evidence','Mood is not evidence','A pitch is selling','A clash is scheduling'],
+            concept:'Evidence of a gap is what justifies the intervention.', keys:[{term:'evidence',gloss:'what you can point at'},{term:'gap',gloss:'what is missing now'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do about it'}],
+            tip:'When someone claims a need, ask what measured gap shows it.', domain:'professional', stmt:'2.1.2'}];
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    var f = new File([new Array(9000).join('z')], 'perf.txt', {type:'text/plain'});
+    App.s.one.files=[f]; App.s.one.count=1; App.s.one.level='medium'; App.s.one.src='new'; App.s.qLang=null;
+    App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
+    App.oneStart();
+    for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var second = bodies[1] || '';
+    return {calls:calls, harder:/repeated questions that already exist/.test(second), dupes:App.s.one.dupes||0, kept:(App.s.exam&&App.s.exam.questions.length)||0};
+  })()`);
+  check("a batch of only repeats is retried once with a harder instruction", retryRun.calls >= 2 && retryRun.harder === true, retryRun);
+  check("repeats are counted and reported", retryRun.dupes >= 1, retryRun);
+
+  // --- bilingual source pairs ---
+  const pairRun = await evalJs(`(function(){
+    var ar = new Array(400).join('هذا نص عربي عن إدارة الأداء وتقييم الاحتياجات التدريبية. ');
+    var en = new Array(400).join('This is English text about performance management and training needs assessment. ');
+    var paired = App.groupSources([
+      {name:'APTD Handbook AR.pdf', text:ar},
+      {name:'APTD Handbook EN.pdf', text:en}
+    ]);
+    var unrelated = App.groupSources([
+      {name:'chapter-2-performance.pdf', text:ar},
+      {name:'budget-notes.pdf', text:en}
+    ]);
+    var sameLang = App.groupSources([
+      {name:'handbook part one.pdf', text:en},
+      {name:'handbook part two.pdf', text:en}
+    ]);
+    return {
+      pairGroups: paired.length, pairFlag: paired[0].pair, pairMembers: paired[0].members.length,
+      unpaired: unrelated.length, unpairedFlags: unrelated.map(function(g){return g.pair;}),
+      sameLangGroups: sameLang.length
+    };
+  })()`);
+  check("the same material in two languages is one pair", pairRun.pairGroups === 1 && pairRun.pairFlag === true && pairRun.pairMembers === 2, pairRun);
+  check("different material is not paired", pairRun.unpaired === 2 && pairRun.unpairedFlags.join() === "false,false", pairRun);
+  check("two files in the same language stay separate", pairRun.sameLangGroups === 2, pairRun);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

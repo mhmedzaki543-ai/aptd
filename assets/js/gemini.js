@@ -176,6 +176,7 @@ window.Gemini = (function () {
                 type: "OBJECT",
                 properties: {
                   term: { type: "STRING" },
+                  alt: { type: "STRING" },
                   gloss: { type: "STRING" }
                 },
                 required: ["term", "gloss"]
@@ -225,11 +226,26 @@ window.Gemini = (function () {
     en: "LANGUAGE: write EVERY part of every item in plain professional English: the stem, all four options, all four why lines, the concept sentence, the key words with their glosses, and the tip. This overrides the language of the material, so an Arabic source still produces English items."
   };
 
-  function styleGuide(level, outLang) {
+  var FOCUS = [
+    "Draw from the first third of this excerpt: the terms and definitions it opens with.",
+    "Draw from the middle of this excerpt: the steps, the process and the order of work.",
+    "Draw from the end of this excerpt: the judgement calls, the trade-offs and the mistakes people make.",
+    "Build items around the numbers, the thresholds and the conditions this excerpt states.",
+    "Build items around who does what: roles, responsibilities and hand-offs in this excerpt.",
+    "Build items around cause and effect: what happens when the step is skipped or done out of order."
+  ];
+  function focusFor(seed) { return FOCUS[Math.abs(seed || 0) % FOCUS.length]; }
+
+  function styleGuide(level, outLang, opts) {
+    opts = opts || {};
     var T = window.TAXONOMY || { statements: [] };
     var stmts = (T.statements || []).map(function (s) { return s.code + " = " + (s.en || ""); }).join("\n");
     return [
       LANGS[outLang] || LANGS.en,
+      "",
+      "MATCH THE HANDBOOK 100%: every item must match the exam's own format, difficulty and kind of",
+      "thinking exactly, as shown by the style exemplars below. Same stem shape, same option length,",
+      "same distractor closeness, same cognitive level. An item that would stand out as different is wrong.",
       "",
       "You write multiple-choice items for an APTD exam practice app.",
       "STYLE RULES (measured from the official exam's own items; follow them closely):",
@@ -272,11 +288,47 @@ window.Gemini = (function () {
       "",
       exemplarBlock(),
       "",
+      (opts.focus ? "FOCUS FOR THIS RUN: " + opts.focus : ""),
+      (opts.stmtSlice && opts.stmtSlice.length
+        ? "STATEMENTS TO DRAW FROM THIS RUN (a different slice each run):\n" + opts.stmtSlice.join("\n")
+        : ""),
+      (opts.pairTerms
+        ? "BILINGUAL SOURCE: this material exists in an official Arabic version and an English version.\n" +
+          "Use the Arabic version's own terminology, word for word as ATD wrote it, in the key words: put the\n" +
+          "official Arabic term in \"alt\" next to the English term. Never translate a term yourself when the\n" +
+          "Arabic version gives one, and never contradict either version."
+        : ""),
+      (opts.avoid && opts.avoid.length
+        ? "DO NOT REPEAT. These items already exist for this material. Do not repeat them, do not reword them,\n" +
+          "do not lightly paraphrase them, and do not ask the same question about the same detail:\n" +
+          opts.avoid.map(function (x, i) { return (i + 1) + ". " + x; }).join("\n")
+        : ""),
+      "",
       "Write items that could sit unnoticed in the exam above. Return JSON."
     ].join("\n");
   }
 
   function norm(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\u0600-\u06FF ]/g, "").replace(/\s+/g, " ").trim(); }
+
+  /* words that carry no meaning for "is this the same question?" */
+  var STOP = ("a an the and or of to in on for with by is are was were be been this that these those it its " +
+    "which what when who whom whose how why does do did should would could can may might most best first " +
+    "more less than then as at from into over under about between after before during").split(" ");
+  function tokens(s) {
+    return norm(s).split(" ").filter(function (w) { return w.length > 2 && STOP.indexOf(w) < 0; });
+  }
+  /* Jaccard overlap of the content words: 0 = unrelated, 1 = the same words */
+  function similarity(a, b) {
+    var ta = tokens(a), tb = tokens(b);
+    if (!ta.length || !tb.length) return 0;
+    var seen = {}, both = 0;
+    ta.forEach(function (w) { seen[w] = 1; });
+    var uniq = {};
+    ta.concat(tb).forEach(function (w) { uniq[w] = 1; });
+    tb.forEach(function (w) { if (seen[w]) both++; });
+    return both / Object.keys(uniq).length;
+  }
+  var SIMILAR = 0.45;   /* above this the two stems ask the same thing */
 
   function valid(q) {
     if (!q || typeof q.stem !== "string" || q.stem.trim().length < 15) return false;
@@ -401,12 +453,12 @@ window.Gemini = (function () {
     var items = job.items || [];
     var i = job.index || 0;
     var total = job.chunks.length;
-    job.stats = job.stats || { kept: 0, rejected: 0, retried: 0 };
+    job.stats = job.stats || { kept: 0, rejected: 0, retried: 0, dupes: 0 };
 
     function emit(extra) {
       var e = {
         index: i, total: total, items: items.length, failed: (job.failed || []).length,
-        kept: job.stats.kept, rejected: job.stats.rejected, retried: job.stats.retried
+        kept: job.stats.kept, rejected: job.stats.rejected, retried: job.stats.retried, dupes: job.stats.dupes
       };
       for (var k in extra) e[k] = extra[k];
       onEvent(e);
@@ -416,7 +468,9 @@ window.Gemini = (function () {
     emit({ phase: "working" });
 
     var want = Math.max(3, Math.min(8, Math.ceil((job.count || 10) / Math.max(1, total)) + 1));
-    var base = styleGuide(job.level, job.outLang) +
+    var base = styleGuide(job.level, job.outLang, {
+      avoid: job.avoid, focus: focusFor((job.seed || 0) + i), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms
+    }) +
       "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
       "Write " + want + " items from this excerpt only, at the difficulty stated above.\n" +
       (job.outLang === "ar" ? "Every word you write must be Arabic (Modern Standard, professional): stem, options, why lines, concept, key words.\n" : "Every word you write must be English.\n") +
@@ -433,8 +487,13 @@ window.Gemini = (function () {
         var bad = formatCheck(q);
         if (bad.length) { job.stats.rejected++; return; }
         var h = norm(q.stem);
-        if (seen[h]) return;                 /* no repeats, ever */
-        if (isExemplar(q.stem)) return;      /* never one of the reference items */
+        if (seen[h]) { job.stats.dupes++; return; }        /* no repeats, ever */
+        if (isExemplar(q.stem)) { job.stats.dupes++; return; }  /* never one of the reference items */
+        var near = (job.avoid || []).concat((job.keptStems || [])).some(function (x) {
+          return similarity(x, q.stem) >= SIMILAR;
+        });
+        if (near) { job.stats.dupes++; return; }           /* same question in other words */
+        (job.keptStems = job.keptStems || []).push(q.stem);
         seen[h] = 1;
         q.src = "generated";
         q.file = job.file || "unnamed";
@@ -456,14 +515,23 @@ window.Gemini = (function () {
       var parsed = JSON.parse(textOf(res) || "{}");
       var got = parsed.items || [];
       var okCount = got.filter(function (q) { return valid(q) && !formatCheck(q).length; }).length;
+      var before = items.length;
       keep(got);
-      if (okCount === got.length || !got.length) return null;
+      var produced = items.length - before;
+      /* a batch that gave nothing new gets one harder attempt */
+      var repeatedOnly = got.length > 0 && produced === 0;
+      if (okCount === got.length && !repeatedOnly) return null;
+      if (!got.length) return null;
 
       /* one regeneration for the items that failed the format check */
       job.stats.retried++;
-      var fix = styleGuide(job.level, job.outLang) +
+      var fix = styleGuide(job.level, job.outLang, {
+        avoid: job.avoid, focus: focusFor((job.seed || 0) + i + 3), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms
+      }) +
         "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
-        "Your last set broke the format rules. Write " + want + " items from this excerpt again, and obey every rule:\n" +
+        (repeatedOnly
+          ? "Your last set repeated questions that already exist. Write " + want + " items on ground this material has not been tested on yet: different statements, different situations, a different angle.\n"
+          : "Your last set broke the format rules. Write " + want + " items from this excerpt again, and obey every rule:\n") +
         "- stem 12 to 45 words; four options, each 1 to 16 words; one defensible answer;\n" +
         "- why must be four filled lines, one per option; concept one or two sentences; keys 3 to 5.\n" +
         "Return JSON.";
@@ -500,6 +568,7 @@ window.Gemini = (function () {
     model: model, setModel: setModel,
     test: test, extract: extract, chunks: chunks,
     styleGuide: styleGuide, valid: valid, formatCheck: formatCheck, isExemplar: isExemplar, run: run,
+    similarity: similarity, focusFor: focusFor,
     translate: translate,
     endpoint: function () { return BASE + model() + ":generateContent"; },
     lastModel: function () { try { return localStorage.getItem("aptd.gemini.lastmodel") || ""; } catch (e) { return ""; } }

@@ -129,6 +129,7 @@ window.Bank = (function () {
         file: f,
         count: items.length,
         addedAt: b[f].addedAt || (items[0] && items[0].addedAt) || 0,
+        stems: items.map(function (q) { return q.stem; }).filter(Boolean).slice(-60),
         parts: Object.keys(parts).sort(function (x, y) { return x - y; })
           .map(function (p) { return { part: parseInt(p, 10), count: parts[p] }; })
       });

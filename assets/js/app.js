@@ -65,6 +65,7 @@ window.App = (function () {
         return '<li><b dir="' + A.dirOf(k) + '">' + A.esc(k) + "</b></li>";
       }
       return '<li><b dir="' + A.dirOf(k.term || "") + '">' + A.esc(k.term || "") + "</b>" +
+        (k.alt ? '<span class="alt" dir="' + A.dirOf(k.alt) + '">' + A.esc(k.alt) + "</span>" : "") +
         '<span class="gloss" dir="' + A.dirOf(k.gloss || "") + '">' + A.esc(k.gloss || "") + "</span></li>";
     }).join("");
     return '<div class="keys"><div class="keys-label">' + A.icon("spark", 12) + " " + t("exam.keys") + '</div><ul class="keys-list">' + rows + "</ul></div>";

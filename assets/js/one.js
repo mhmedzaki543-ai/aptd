@@ -368,29 +368,49 @@
     paint();
 
     var files = o.files.slice();
+    var seed = Date.now();
     var all = [], failed = [];
+    var texts = [];
+
     var chain = Promise.resolve();
     files.forEach(function (f, fi) {
       chain = chain.then(function () {
         o.message = tr("Reading " + f.name + "…", "بيقرأ " + f.name + "…");
         paint();
-        return Gemini.extract(f).then(function (r) { return r.text || ""; }).then(function (text) {
-          var cs = Gemini.chunks(text, 6000);
+        return Gemini.extract(f).then(function (r) { texts.push({ name: f.name, text: r.text || "" }); });
+      });
+    });
+
+    chain = chain.then(function () {
+      /* the same material uploaded twice, once per language, is one source
+         pair: the Arabic version carries ATD's own terms, so both are used */
+      var groups = groupSources(texts);
+      var work = Promise.resolve();
+      groups.forEach(function (g, gi) {
+        work = work.then(function () {
+          var joined = g.members.map(function (m) {
+            return "VERSION — " + (m.lang === "ar" ? "Arabic (official ATD wording)" : "English") + " (" + m.name + "):\n" + m.text;
+          }).join("\n\n");
+          var cs = Gemini.chunks(joined, 6000);
           if (!cs.length) return;
+          var fileLabel = g.members.map(function (m) { return m.name; }).join(" + ").slice(0, 160);
           o.total = (o.total || 0) + cs.length;
           paint();
-          /* one file at a time, so every item knows its file and its part */
           var job = {
             chunks: cs, items: [], seen: {}, index: 0, failed: [],
             level: o.level, count: Math.max(1, o.count),
             outLang: outLang(o),
-            file: f.name,
-            sourceId: "gen-" + Date.now().toString(36) + "-" + fi,
-            sourceName: f.name.slice(0, 120)
+            file: fileLabel,
+            seed: seed + gi * 7,
+            pairTerms: !!g.pair,
+            avoid: recentStems(fileLabel),
+            stmtSlice: stmtSlice(seed + gi * 7),
+            sourceId: "gen-" + Date.now().toString(36) + "-" + gi,
+            sourceName: fileLabel
           };
           return Gemini.run(job, function (e) {
             o.index = e.index; o.items = all.length + e.items;
-            o.rejected = e.rejected || 0;
+            o.rejected = e.rejected || 0; o.dupes = e.dupes || 0;
             paint();
           }).then(function (out) {
             Bank.add(out.items, o.level);
@@ -401,6 +421,7 @@
           });
         });
       });
+      return work;
     });
 
     chain.then(function () {
@@ -409,7 +430,8 @@
         o.phase = "setup";
         o.message = failed.length
           ? tr("No questions came back: " + (failed[0].message || ""), "مفيش أسئلة رجعت: " + (failed[0].message || ""))
-          : tr("No questions came back. Check the key and try again.", "مفيش أسئلة رجعت. راجع المفتاح وجرّب تاني.");
+          : tr("No new questions came back. Everything this material could ask may already be saved.",
+               "مفيش أسئلة جديدة رجعت. يمكن كل اللي المادة دي تسأل عنه محفوظ بالفعل.");
         paint(); return;
       }
       var seenNow = {};
@@ -423,6 +445,10 @@
         notice = tr("You asked for " + o.count + " new questions and " + merged.length + " came back that were not already saved.",
                     "طلبت " + o.count + " سؤال جديد ورجع " + merged.length + " مش محفوظين قبل كده.");
       }
+      if (o.dupes) {
+        notice += (notice ? " " : "") + tr(o.dupes + " were dropped as repeats of questions you already have.",
+                                          o.dupes + " اتشالوا لأنهم مكررين لأسئلة عندك بالفعل.");
+      }
       A.oneBegin(merged, notice);
     }).catch(function (err) {
       o.phase = "setup";
@@ -430,6 +456,84 @@
       paint();
     });
   };
+
+  /* the most recent stems already saved for this material, so the model can
+     be told exactly what not to write again */
+  function recentStems(fileLabel, n) {
+    var out = [];
+    try {
+      var srcs = Bank.sources();
+      var want = String(fileLabel || "").split(" + ");
+      srcs.forEach(function (src) {
+        if (want.indexOf(src.file) < 0) return;
+        out = out.concat(src.stems || []);
+      });
+    } catch (e) { return []; }
+    return out.slice(-(n || 60));
+  }
+
+  /* a different slice of the statement list on every run, so a second run
+     aims at ground the first one did not touch */
+  function stmtSlice(seed) {
+    var T = window.TAXONOMY || { statements: [] };
+    var codes = (T.statements || []).map(function (x) { return x.code + " = " + (x.en || ""); });
+    if (!codes.length) return null;
+    var per = Math.min(14, codes.length);
+    var startAt = Math.abs(seed || 0) % codes.length;
+    var out = [];
+    for (var i = 0; i < per; i++) out.push(codes[(startAt + i) % codes.length]);
+    return out;
+  }
+
+  /* is this file Arabic or English, by its own characters? */
+  function langOf(text) {
+    var ar = (String(text || "").match(/[\u0600-\u06FF]/g) || []).length;
+    var la = (String(text || "").match(/[A-Za-z]/g) || []).length;
+    if (ar + la < 40) return null;          /* too little text to tell */
+    return ar > la ? "ar" : "en";
+  }
+  function nameStem(n) {
+    return String(n || "").toLowerCase()
+      .replace(/\.[a-z0-9]+$/, "")
+      .replace(/\b(ar|en|ara|eng|arabic|english|version|copy|final|v\d+|\u0639\u0631\u0628\u064a|\u0627\u0644\u0639\u0631\u0628\u064a\u0629|\u0627\u0646\u062c\u0644\u064a\u0632\u064a|\u0627\u0644\u0625\u0646\u062c\u0644\u064a\u0632\u064a\u0629|\u0646\u0633\u062e\u0629)\b/g, " ")
+      .replace(/[^a-z0-9\u0600-\u06FF ]+/g, " ")
+      .replace(/\s+/g, " ").trim();
+  }
+  /* one source when the names clearly line up and the languages differ.
+     Unsure means not paired: each file is then used on its own. */
+  function sameName(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    if (a.length > 6 && b.length > 6 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0)) return true;
+    var ta = a.split(" "), tb = b.split(" ");
+    var seen = {}, both = 0, uniq = {};
+    ta.forEach(function (w) { seen[w] = 1; });
+    ta.concat(tb).forEach(function (w) { uniq[w] = 1; });
+    tb.forEach(function (w) { if (seen[w]) both++; });
+    return both / Object.keys(uniq).length >= 0.6;
+  }
+
+  function groupSources(texts) {
+    var items = (texts || []).filter(function (t) { return t.text && t.text.trim(); }).map(function (t) {
+      return { name: t.name, text: t.text, lang: langOf(t.text), stem: nameStem(t.name), used: false };
+    });
+    var groups = [];
+    items.forEach(function (a, i) {
+      if (a.used) return;
+      var members = [a];
+      a.used = true;
+      items.forEach(function (b, j) {
+        if (i === j || b.used) return;
+        if (a.lang && b.lang && a.lang !== b.lang && sameName(a.stem, b.stem)) {
+          members.push(b); b.used = true;
+        }
+      });
+      groups.push({ members: members, pair: members.length > 1 });
+    });
+    return groups;
+  }
+
+  A.groupSources = groupSources;   /* exposed for the tests */
 
   A.one = function () { return s.one; };
 
