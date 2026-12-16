@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, dropAsk: null, bankKey: "", savedUsed: 0 };
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, dropAsk: null, srcAsk: null, bankKey: "", savedUsed: 0 };
 
   function tr(en, ar) { return s.lang === "ar" ? ar : en; }
   /* the generation language: his pick, defaulting to the interface language */
@@ -157,9 +157,21 @@
           '<span class="bank-count">' + (zero ? tr("no questions yet", "مفيش أسئلة بعد") : src.count + " " + tr("questions", "سؤال")) +
             (when(src.addedAt) ? " · " + when(src.addedAt) : "") + "</span></label>" +
         parts +
+        '<button class="btn btn-sm btn-ghost bank-x" data-act="one:srcdel:' + i + '" title="' + tr("Remove this source", "احذف المصدر ده") + '" style="margin-inline-start:auto">×</button>' +
         "</div>";
     }).join("");
-    return '<div class="bank-list"><div class="bank-head">' + tr("Saved sources", "المصادر المحفوظة") + "</div>" + rows + "</div>";
+    var ask = "";
+    if (o.srcAsk) {
+      ask = '<div class="drop-ask"><b>' + A.esc(tr("Delete " + o.srcAsk.file + "?", "تحذف " + o.srcAsk.file + "؟")) + "</b>" +
+        '<p class="tiny muted" style="margin-block:4px 10px">' +
+          A.esc(tr("It has " + o.srcAsk.count + " saved questions, already paid for. Deleting the source deletes them.",
+                   "فيه " + o.srcAsk.count + " سؤال محفوظ واتدفع فيهم. حذف المصدر بيحذفهم.")) + "</p>" +
+        '<div class="row-wrap" style="gap:8px">' +
+          '<button class="btn btn-sm btn-ghost" data-act="one:srcaskdel">' + tr("Delete the source and its questions", "احذف المصدر وأسئلته") + "</button>" +
+          '<button class="btn btn-sm" data-act="one:srcaskcancel">' + tr("Cancel", "إلغاء") + "</button>" +
+        "</div></div>";
+    }
+    return '<div class="bank-list"><div class="bank-head">' + tr("Saved sources", "المصادر المحفوظة") + "</div>" + ask + rows + "</div>";
   }
 
   /* ---------------------------------------------------------------- generating */
@@ -512,6 +524,21 @@
     if (p[1] === "dropkeep") { removeFile(parseInt(p[2], 10), false); return; }
     if (p[1] === "dropdel") { removeFile(parseInt(p[2], 10), true); return; }
     if (p[1] === "dropcancel") { o.dropAsk = null; paint(); return; }
+    if (p[1] === "srcdel") {
+      var s1 = Bank.sources()[parseInt(p[2], 10)];
+      if (!s1) return;
+      if (s1.count > 0) { o.srcAsk = { file: s1.file, count: s1.count }; paint(); return; }
+      Bank.clearSource(s1.file);
+      if (o.sel && o.sel[s1.file]) delete o.sel[s1.file];
+      o.message = ""; paint(); return;
+    }
+    if (p[1] === "srcaskdel") {
+      if (!o.srcAsk) return;
+      Bank.clearSource(o.srcAsk.file);
+      if (o.sel && o.sel[o.srcAsk.file]) delete o.sel[o.srcAsk.file];
+      o.srcAsk = null; o.message = ""; paint(); return;
+    }
+    if (p[1] === "srcaskcancel") { o.srcAsk = null; paint(); return; }
     if (p[1] === "sel") {
       var src = Bank.sources()[parseInt(p[2], 10)];
       if (!src) return;
