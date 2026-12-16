@@ -342,11 +342,24 @@
           '<div class="card"><div class="empty"><div class="ic">' + A.icon("chart", 20) + "</div><b>" + t("home.noExams") + "</b><p>" + t("home.noExamsSub") + "</p>" +
           '<button class="btn btn-primary" data-act="nav:builder">' + t("home.start") + "</button></div></div>";
       }
-      var rows = list.map(function (x) {
-        return '<div class="lrow"><div class="avatar" style="background:var(--line-2);color:var(--ink-2);font-variant-numeric:tabular-nums">' + x.pct + "</div>" +
-          '<div class="grow"><div class="ttl"><span class="num">' + x.correct + " / " + x.total + '</span> · ' + (x.mode === "immediate" ? t("builder.immediate") : t("builder.end")) + "</div>" +
-          '<div class="meta">' + A.fmtDate(x.finishedAt) + " · " + Engine.fmtClock(x.usedSec) + " · " + (x.lang === "ar" ? "عربي" : x.lang === "en" ? "EN" : t("builder.mixed")) + "</div></div>" +
-          '<button class="btn btn-sm" data-act="result:open:' + x.id + '">' + t("common.view") + "</button></div>";
+      var groups = [], byDay = {};
+      list.forEach(function (x) {
+        var d = new Date(x.finishedAt || Date.now());
+        var key = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+        if (!byDay[key]) { byDay[key] = { ts: x.finishedAt, items: [] }; groups.push(byDay[key]); }
+        byDay[key].items.push(x);
+      });
+      var rows = groups.map(function (g) {
+        var head = '<div class="day-head"><span class="day-name">' + A.fmtDate(g.ts) + "</span>" +
+          '<span class="day-count">' + g.items.length + " " + (g.items.length === 1 ? t("results.examOne") : t("results.examMany")) + "</span></div>";
+        var body = g.items.map(function (x) {
+          return '<div class="lrow"><div class="avatar" style="background:var(--line-2);color:var(--ink-2);font-variant-numeric:tabular-nums">' + x.pct + "</div>" +
+            '<div class="grow"><div class="ttl"><span class="num">' + x.correct + " / " + x.total + '</span> · ' + (x.mode === "immediate" ? t("builder.immediate") : t("builder.end")) + "</div>" +
+            '<div class="meta"><span class="num">' + A.fmtTime(x.finishedAt) + "</span> · " + Engine.fmtClock(x.usedSec) + " · " + (x.lang === "ar" ? "عربي" : x.lang === "en" ? "EN" : t("builder.mixed")) + "</div></div>" +
+            '<button class="btn btn-sm" data-act="result:open:' + x.id + '">' + t("common.view") + "</button>" +
+            '<button class="btn btn-sm btn-ghost" aria-label="' + t("results.delete") + '" data-act="result:del:' + x.id + '">' + A.icon("trash", 16) + "</button></div>";
+        }).join("");
+        return head + body;
       }).join("");
       return '<div class="page-head"><div><h1>' + t("nav.results") + "</h1><p>" + t("results.listSub") + "</p></div>" +
         '<button class="btn btn-primary" data-act="nav:builder">' + A.icon("plus") + " " + t("home.start") + "</button></div>" +
@@ -928,6 +941,20 @@
         if (p[1] === "open") {
           A.s.openResult = (A.s.results || []).filter(function (x) { return x.id === p[2]; })[0] || null;
           A.go("results"); return;
+        }
+        if (p[1] === "del") {
+          var delId = p[2];
+          A.confirm({
+            title: t("results.deleteTitle"), body: t("results.deleteBody"), ok: t("common.delete"), danger: true,
+            onOk: function () {
+              Store.deleteResult(delId).then(function () { return Store.listResults(); }).then(function (l) {
+                A.s.results = l || [];
+                if (A.s.openResult && A.s.openResult.id === delId) A.s.openResult = null;
+                A.render();
+              });
+            }
+          });
+          return;
         }
         if (p[1] === "list") { A.s.openResult = null; A.go("results"); return; }
         if (p[1] === "review") { A.go("review"); return; }

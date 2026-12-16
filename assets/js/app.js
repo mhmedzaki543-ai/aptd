@@ -510,6 +510,12 @@ window.App = (function () {
     } catch (e) { return ""; }
   };
 
+  A.fmtTime = function (ts) {
+    try {
+      return new Date(ts).toLocaleTimeString(A.s.lang === "ar" ? "ar-EG" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+    } catch (e) { return ""; }
+  };
+
   A.countAnswered = function () {
     if (!A.s.exam) return 0;
     return A.s.exam.answers.filter(function (a) { return a != null; }).length;

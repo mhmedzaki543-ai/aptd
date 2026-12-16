@@ -287,6 +287,16 @@ window.Store = (function () {
       return Promise.resolve(true);
     },
 
+    deleteResult: function (id) {
+      if (mode === "firebase") {
+        var ref = fb.dbMod.doc(fb.db, "users", uid(), "results", id);
+        return fb.dbMod.deleteDoc(ref);
+      }
+      var rest = get("res." + uid(), []).filter(function (x) { return x.id !== id; });
+      set("res." + uid(), rest);
+      return Promise.resolve(true);
+    },
+
     listResults: function () {
       if (mode === "firebase") {
         var col = fb.dbMod.collection(fb.db, "users", uid(), "results");
