@@ -409,6 +409,40 @@ function check(name, cond, extra) {
   check("saved mode enables Start without an upload", gateRun.offBefore === true && gateRun.onAfter === false, gateRun);
   check("saved questions need no Gemini key", gateRun.hasKey === false && gateRun.opened === true, gateRun);
 
+  // --- recommendations live on each result, not on a tab ---
+  const recRun = await evalJs(`(async function(){
+    var navs = Array.prototype.map.call(document.querySelectorAll('.nav button'), function(b){return b.textContent.trim();});
+    var hasTab = navs.some(function(x){ return /recommend|\u0627\u0644\u062a\u0631\u0634\u064a\u062d/.test(x); });
+    var r = {
+      id:'r-test', finishedAt:Date.now(), pct:50, correct:2, total:4, usedSec:120, totalSec:300, mode:'immediate', lang:'en',
+      byDomain:{personal:{t:0,c:0},professional:{t:4,c:2},organizational:{t:0,c:0}},
+      answers:[
+        {ok:false, cap:'2.1', domain:'professional', stmt:'2.1.1', file:'chapter-2-performance.txt', part:1, sourceName:'chapter-2-performance.txt'},
+        {ok:false, cap:'2.1', domain:'professional', stmt:'2.1.3', file:'chapter-2-performance.txt', part:2, sourceName:'chapter-2-performance.txt'},
+        {ok:true, cap:'3.1', domain:'professional', stmt:'3.1.1', file:'other.pdf', part:1, sourceName:'other.pdf'},
+        {ok:true, cap:'3.1', domain:'professional', stmt:'3.1.2', file:'other.pdf', part:1, sourceName:'other.pdf'}
+      ]
+    };
+    App.s.openResult = r; App.s.view='results'; App.go('results');
+    await new Promise(function(x){setTimeout(x,300)});
+    var body = document.body.innerText;
+    var cards = document.querySelectorAll('.rec').length;
+    var src = /chapter-2-performance\.txt/.test(body);
+    var notOther = !/other\.pdf/.test(body);
+    var partLine = /part 1|part 2|\u062c\u0632\u0621/.test(body);
+    // an old result with no answers data
+    App.s.openResult = {id:'r-old', finishedAt:Date.now(), pct:40, correct:2, total:5, usedSec:60, totalSec:300, mode:'end', lang:'en', byDomain:{personal:{t:0,c:0},professional:{t:5,c:2},organizational:{t:0,c:0}}, answers:[]};
+    App.go('results');
+    await new Promise(function(x){setTimeout(x,300)});
+    var oldLine = /before per-exam recommendations/.test(document.body.innerText);
+    return {hasTab:hasTab, navs:navs, cards:cards, src:src, notOther:notOther, partLine:partLine, oldLine:oldLine};
+  })()`);
+  check("the Recommendations tab is gone", recRun.hasTab === false, recRun);
+  check("each result carries its own recommendations", recRun.cards >= 1 && recRun.src === true, recRun);
+  check("only the missed area is recommended", recRun.notOther === true, recRun);
+  check("it points at the file and the part", recRun.partLine === true, recRun);
+  check("an old result says it has no data", recRun.oldLine === true, recRun);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();
   chrome.kill();

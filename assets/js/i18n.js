@@ -348,6 +348,14 @@
 
     /* recommend */
     "recommend.title": "Recommendations",
+    "rec.title": "What to review from this exam",
+    "rec.sub": "{n} of {t} answers were wrong. These are the areas behind them.",
+    "rec.missed": "{n} missed",
+    "rec.statements": "Statements behind the misses",
+    "rec.where": "In your own material",
+    "rec.part": "part {p}",
+    "rec.allRight": "Nothing missed in this exam. Nothing to review.",
+    "rec.noData": "This result was saved before per-exam recommendations existed, so there is nothing to show for it.",
     "recommend.sub": "Built from the questions you actually got wrong, grouped by topic.",
     "recommend.priority": "Study this first",
     "recommend.need": "You missed {m} of {t} questions in this topic.",

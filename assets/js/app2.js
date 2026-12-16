@@ -382,12 +382,12 @@
           (r.mock ? '<div style="margin-block-start:18px">' + scaledGauge(r) + "</div>" : "") +
           '<div class="row-wrap" style="margin-block-start:18px">' +
             '<button class="btn btn-primary" data-act="result:review">' + A.icon("book") + " " + t("results.review") + "</button>" +
-            '<button class="btn" data-act="nav:recommend">' + A.icon("target") + " " + t("results.recommend") + "</button>" +
             '<button class="btn" data-act="nav:builder">' + A.icon("refresh") + " " + t("results.newExam") + "</button>" +
           "</div>" +
         "</div>" +
         '<div class="card"><div class="card-title">' + t("results.breakdown") + '</div>' +
           '<div class="stack" style="gap:12px;margin-block-start:14px">' + domRows + "</div></div>" +
+        A.examRecs(r) +
       "</div>";
   };
 
@@ -455,6 +455,61 @@
         '<button data-act="review:filter:unanswered" aria-pressed="' + (A.s.reviewFilter === "unanswered") + '">' + t("review.unanswered") + "</button>" +
       "</div>" +
       '<div class="stack" style="gap:10px">' + (rows || '<div class="card"><div class="empty"><b>' + t("review.empty") + "</b></div></div>") + "</div>";
+  };
+
+  /* ===================== WHAT TO REVIEW, PER EXAM =======================
+     Built only from this exam's own wrong answers: the areas missed, the
+     statements behind them, and where they come from in the material he
+     uploaded (file and part), never a curriculum-wide list. */
+  A.examRecs = function (r) {
+    var answers = (r && r.answers) || [];
+    var head = '<div class="card"><div class="card-title">' + t("rec.title") + "</div>";
+
+    if (!answers.length) {
+      return head + '<p class="small muted" style="margin-block-start:8px">' + t("rec.noData") + "</p></div>";
+    }
+    var missed = answers.filter(function (a) { return !a.ok; });
+    if (!missed.length) {
+      return head + '<p class="small muted" style="margin-block-start:8px">' + t("rec.allRight") + "</p></div>";
+    }
+
+    var byCap = {};
+    missed.forEach(function (a) {
+      var k = a.cap || "2.1";
+      var g = byCap[k] || (byCap[k] = { cap: k, domain: a.domain, n: 0, stmts: {}, src: {} });
+      g.n++;
+      if (a.stmt) g.stmts[a.stmt] = (g.stmts[a.stmt] || 0) + 1;
+      var f = a.file || a.sourceName;
+      if (f) g.src[f + "|" + (a.part || 1)] = { file: f, part: a.part || 1 };
+    });
+
+    var rows = Object.keys(byCap).map(function (k) { return byCap[k]; })
+      .sort(function (x, y) { return y.n - x.n; })
+      .map(function (g) {
+        var stmts = Object.keys(g.stmts).map(function (code) {
+          return '<div class="stmt">' + A.codeChip(code) + "<span>" +
+            A.esc(window.TAXONOMY ? TAXONOMY.short(code, s.lang) : "") + "</span>" +
+            '<span class="badge bad tiny">' + g.stmts[code] + "</span></div>";
+        }).join("");
+        var srcs = Object.keys(g.src).map(function (key) {
+          var x = g.src[key];
+          return '<div class="ref">' + A.icon("book", 13) + " " + A.esc(x.file) +
+            (x.part ? " \u00b7 " + t("rec.part", { p: x.part }) : "") + "</div>";
+        }).join("");
+        return '<div class="rec sev-warn">' +
+          '<div class="row-wrap"><span class="badge ' + Engine.domainColor(g.domain) + '">' + Engine.domainName(g.domain) + "</span>" +
+          '<span class="badge neutral mono">' + g.cap + "</span>" +
+          '<span class="spacer"></span><span class="badge bad">' + t("rec.missed", { n: g.n }) + "</span></div>" +
+          "<h4>" + Engine.capName(g.cap) + "</h4>" +
+          (stmts ? '<div class="stmt-label tiny muted">' + A.icon("book", 12) + " " + t("rec.statements") + "</div>" +
+            '<div class="stmt-list">' + stmts + "</div>" : "") +
+          (srcs ? '<div class="stmt-label tiny muted" style="margin-block-start:8px">' + t("rec.where") + "</div>" + srcs : "") +
+          '<div class="row" style="margin-block-start:8px"><button class="btn btn-sm" data-act="rec:practice:' + g.cap + '">' +
+          A.icon("target", 14) + " " + t("recommend.practice") + "</button></div></div>";
+      }).join("");
+
+    return head + '<p class="small muted" style="margin-block-start:6px">' + t("rec.sub", { n: missed.length, t: answers.length }) + "</p>" +
+      '<div class="stack" style="gap:10px;margin-block-start:12px">' + rows + "</div></div>";
   };
 
   /* =========================== RECOMMENDATIONS =========================== */

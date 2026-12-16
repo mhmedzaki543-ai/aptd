@@ -279,7 +279,7 @@ window.App = (function () {
       case "exam": body = A.viewExam(); break;
       case "results": body = A.viewResults(); break;
       case "review": body = A.viewReview(); break;
-      case "recommend": body = A.viewRecommend(); break;
+      case "recommend": A.s.view = "results"; body = A.viewResults(); break;   /* the tab is gone; recommendations live on each result */
       case "bank": body = A.viewBank(); break;
       case "library": body = A.viewLibrary(); break;
       case "profile": body = A.viewProfile(); break;
@@ -321,7 +321,7 @@ window.App = (function () {
         "</button>" +
       "</div>" +
       '<nav class="nav">' + A.navBtn("home") + A.navBtn("builder") + A.navBtn("results") +
-        A.navBtn("recommend") + A.navBtn("library") + A.navBtn("settings") + "</nav>" +
+        A.navBtn("library") + A.navBtn("settings") + "</nav>" +
       "</header>" +
       '<main class="container">' + body + "</main>" +
       (A.chatHtml ? A.chatHtml() : "") +
