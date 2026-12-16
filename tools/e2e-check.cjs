@@ -288,15 +288,41 @@ function check(name, cond, extra) {
     for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
     var q = (App.s.exam && App.s.exam.questions[0]) || {};
     var arPool = Bank.pickExam({'english-source.txt':{all:true}}, 5, 'medium', 'ar').items.length;
-    var enPool = Bank.pickExam({'english-source.txt':{all:true}}, 5, 'medium', 'en').items.length;
+    var enPick = Bank.pickExam({'english-source.txt':{all:true}}, 5, 'medium', 'en');
+    var enPool = enPick.items.length; var offLang = enPick.offLang;
     App.s.one.outLang=null;
     return {btns:btns, arFirst:/^LANGUAGE:/.test(ar), arMSA:/Modern Standard Arabic/.test(ar), enFirst:/^LANGUAGE:/.test(en),
-            tag:q.lang, arPool:arPool, enPool:enPool};
+            tag:q.lang, arPool:arPool, enPool:enPool, offLang:offLang};
   })()`);
   check("the card offers both question languages", langRun.btns === 2, langRun);
   check("the language requirement opens the prompt", langRun.arFirst && langRun.enFirst && langRun.arMSA, langRun);
   check("the item tag follows the chosen language", langRun.tag === "ar", langRun);
-  check("the saved pool is filtered by language", langRun.arPool === 1 && langRun.enPool === 0, langRun);
+  check("language is a preference, not a gate", langRun.arPool === 1 && langRun.enPool === 1 && langRun.offLang === 1, langRun);
+
+  // --- the live bug: uploads are sources, mismatches never empty the exam, no dead Start ---
+  const bugRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.bank.v1'); } catch(e){}
+    Bank.migrate();
+    Bank.touch('empty-upload.pdf');
+    var afterTouch = Bank.sources().filter(function(x){ return x.file==='empty-upload.pdf'; })[0] || {};
+    App.s.one.src='saved'; App.s.one.sel={'empty-upload.pdf':{all:true,parts:{}}}; App.s.one.count=5; App.s.exam=null;
+    App.s.one.files=[]; App.s.one.phase='setup'; App.go('builder'); App.render();
+    App.oneStart();
+    var msg = (document.querySelector('.one-msg')||{}).textContent || '';
+    var offer = !!document.querySelector('[data-act="one:src:new"]');
+    var stillHere = App.s.one.phase === 'setup' && !App.s.exam;
+    Bank.add([{file:'mixed.pdf', part:1, partTotal:1, stem:'Which action should a manager take first when a team keeps missing its targets?', options:['Check the gap','Buy a tool','Run a survey','Book a room'], answer:0, why:['It finds the cause first','A tool is not a diagnosis','A survey is opinion','A room changes nothing'], concept:'Find the performance gap before choosing an intervention.', keys:['gap','cause','action'], domain:'professional', stmt:'2.1.1', level:'easy', lang:'en'}], 'easy');
+    var pick = Bank.pickExam({'mixed.pdf':{all:true}}, 5, 'hard', 'ar');
+    try { localStorage.setItem('aptd.bank.v1', JSON.stringify({'old-set':{items:[{id:'old-1',stem:'An old saved item about scoping a needs assessment for a new team',options:['a','b','c','d'],answer:0,why:['x','y','z','w'],concept:'old concept sentence that is long enough',keys:['a','b','c'],domain:'professional',stmt:'2.1.1',lang:'en'}]}})); } catch(e){}
+    Bank.migrate();
+    var migrated = Bank.sources().some(function(x){ return x.count > 0 && x.file !== 'empty-upload.pdf' && x.file !== 'mixed.pdf'; });
+    return {afterTouch:afterTouch.count, hasDate:!!afterTouch.addedAt, msg:msg, offer:offer, stillHere:stillHere,
+            pickN:pick.items.length, offLevel:pick.offLevel, offLang:pick.offLang, migrated:migrated};
+  })()`);
+  check("an upload is a saved source with 0 questions", bugRun.afterTouch === 0 && bugRun.hasDate === true, bugRun);
+  check("a level or language mismatch never empties the exam", bugRun.pickN === 1 && bugRun.offLevel === 1 && bugRun.offLang === 1, bugRun);
+  check("an empty saved choice says so and offers generation", bugRun.stillHere && /no saved questions yet/.test(bugRun.msg) && bugRun.offer, bugRun);
+  check("items saved under an older key are migrated", bugRun.migrated === true, bugRun);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

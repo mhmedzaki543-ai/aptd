@@ -81,39 +81,46 @@
     s.gen = { files: g.files, busy: true, index: 0, total: 0, items: 0, failed: [], message: tr("Reading the files…", "بيقرأ الملفات…") };
     paint();
 
-    var texts = [];
+    var all = [], failed = [];
     var chain = Promise.resolve();
     g.files.forEach(function (f, i) {
       chain = chain.then(function () {
         s.gen.message = tr("Reading " + f.name + " (" + (i + 1) + " of " + g.files.length + ")…", "بيقرأ " + f.name + " (" + (i + 1) + " من " + g.files.length + ")…");
         paint();
-        return Gemini.extract(f).then(function (r) { texts.push({ name: f.name, text: r.text || "" }); });
+        Bank.touch(f.name);
+        return Gemini.extract(f).then(function (r) { return r.text || ""; }).then(function (text) {
+          var cs = Gemini.chunks(text, 6000);
+          if (!cs.length) return;
+          s.gen.total = (s.gen.total || 0) + cs.length;
+          s.gen.message = tr("Generating…", "بيولّد…");
+          paint();
+          var job = { chunks: cs, items: [], seen: {}, index: 0, failed: [],
+                      level: (s.gem && s.gem.level) || "medium",
+                      outLang: (s.gem && s.gem.lang) || (s.lang === "ar" ? "ar" : "en"),
+                      file: f.name,
+                      sourceId: "gen-" + Date.now().toString(36) + "-" + i,
+                      sourceName: f.name.slice(0, 120) };
+          return Gemini.run(job, function (e) {
+            s.gen.index = e.index; s.gen.items = all.length + e.items; s.gen.failed = job.failed || [];
+            s.gen.message = e.phase === "batch-failed" ? tr("A part failed, continuing with the rest.", "جزء فشل، وبيكمّل الباقي.") : tr("Generating…", "بيولّد…");
+            paint();
+          }).then(function (out) {
+            Bank.add(out.items, job.level);      /* straight into the saved bank */
+            all = all.concat(out.items);
+            failed = failed.concat(out.failed || []);
+          });
+        });
       });
     });
     chain.then(function () {
-      var all = texts.map(function (t) { return t.text; }).join("\n\n").trim();
-      var cs = Gemini.chunks(all, 6000);
-      if (!cs.length) throw new Error(tr("No readable text in those files.", "مفيش نص مقروء في الملفات دي."));
-      s.gen.total = cs.length;
-      s.gen.message = tr("Generating…", "بيولّد…");
+      s.gen.busy = false;
+      s.gen.items = all.length;
+      s.gen.failed = failed;
+      s.gen.job = { items: all, failed: failed };
+      s.gen.message = all.length
+        ? tr("Done. They are saved to this source.", "خلص. اتحفظوا على المصدر ده.")
+        : tr("No valid questions came back. Check the key and try again.", "مفيش أسئلة صالحة رجعت. راجع المفتاح وجرّب تاني.");
       paint();
-      var job = { chunks: cs, items: [], seen: {}, index: 0, failed: [],
-                  sourceId: "gen-" + Date.now().toString(36),
-                  sourceName: (g.files || []).map(function (f) { return f.name; }).join(", ").slice(0, 120) };
-      return Gemini.run(job, function (e) {
-        s.gen.index = e.index; s.gen.total = e.total; s.gen.items = e.items; s.gen.failed = job.failed || [];
-        s.gen.message = e.phase === "batch-failed" ? tr("A part failed, continuing with the rest.", "جزء فشل، وبيكمّل الباقي.") : tr("Generating…", "بيولّد…");
-        paint();
-      }).then(function (out) {
-        s.gen.busy = false;
-        s.gen.items = out.items.length;
-        s.gen.failed = out.failed;
-        s.gen.job = out;
-        s.gen.message = out.items.length
-          ? tr("Done. Review and keep them.", "خلص. راجعهم واحفظهم.")
-          : tr("No valid questions came back. Check the key and try again.", "مفيش أسئلة صالحة رجعت. راجع المفتاح وجرّب تاني.");
-        paint();
-      });
     }).catch(function (err) {
       s.gen.busy = false;
       s.gen.message = err.message || String(err);
@@ -168,6 +175,7 @@
     if (!e.target.getAttribute || e.target.getAttribute("data-file") !== "gen") return;
     var files = Array.prototype.slice.call(e.target.files || []);
     if (!files.length) return;
+    files.forEach(function (f) { Bank.touch(f.name); });
     s.gen = { files: files, busy: false, index: 0, total: 0, items: 0, failed: [], message: "" };
     A.render();
     A.genStart();

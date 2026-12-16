@@ -87,6 +87,8 @@
                                                 saved + " سؤال محفوظ للمصدر ده") + "</span>" +
       "</div>" +
       (o.message ? '<div class="one-msg">' + A.esc(o.message) + "</div>" : "") +
+      (o.offerNew ? '<button class="btn btn-block" style="margin-block-start:8px" data-act="one:src:new">' +
+        tr("Generate new questions", "ولّد أسئلة جديدة") + "</button>" : "") +
       "</div>";
   };
 
@@ -94,8 +96,16 @@
   function savedList(o) {
     var srcs = Bank.sources();
     if (!srcs.length) {
-      return '<div class="bank-empty">' + tr("Nothing is saved yet. Upload a file below and generate questions once.",
-                                            "مفيش محفوظ لسه. ارفع ملف تحت وولّد أسئلة مرة.") + "</div>";
+      return '<div class="bank-empty">' + tr("No saved sources yet. Upload a file above; it appears here at once.",
+                                            "مفيش مصادر محفوظة لسه. ارفع ملف فوق وهيظهر هنا فورًا.") + "</div>";
+    }
+    function when(ts) {
+      if (!ts) return "";
+      try {
+        /* one stable format in both languages: 16 Dec. The Arabic locale's own
+           calendar can come back as a Hijri date, which reads as the wrong day. */
+        return new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+      } catch (e) { return ""; }
     }
     var rows = srcs.map(function (src, i) {
       var chosen = o.sel[src.file] || {};
@@ -105,10 +115,12 @@
         return '<button class="chip' + (sel ? " chip-on" : "") + '" data-act="one:part:' + i + ":" + pt.part + '">' +
           tr("Part " + pt.part, "جزء " + pt.part) + ' <span class="muted">' + pt.count + "</span></button>";
       }).join("") + "</div>" : "");
+      var zero = src.count === 0;
       return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
-        '<label class="bank-pick"><input type="checkbox" data-act="one:sel:' + i + '"' + (on ? " checked" : "") + ">" +
+        '<label class="bank-pick"><input type="checkbox" data-act="one:sel:' + i + '"' + (on ? " checked" : "") + (zero ? " disabled" : "") + ">" +
           '<span class="bank-name" dir="' + A.dirOf(src.file) + '">' + A.esc(src.file) + "</span>" +
-          '<span class="bank-count">' + src.count + " " + tr("questions", "سؤال") + "</span></label>" +
+          '<span class="bank-count">' + (zero ? tr("no questions yet", "مفيش أسئلة بعد") : src.count + " " + tr("questions", "سؤال")) +
+            (when(src.addedAt) ? " · " + when(src.addedAt) : "") + "</span></label>" +
         parts +
         "</div>";
     }).join("");
@@ -265,8 +277,9 @@
       }
       var got = Bank.pickExam(o.sel, o.count, o.level, outLang(o));
       if (!got.items.length) {
-        o.message = tr("Those sources have no saved questions at this difficulty yet.",
-                       "المصادر دي مفيش فيها أسئلة محفوظة بالمستوى ده لسه.");
+        o.offerNew = true;
+        o.message = tr("That choice has no saved questions yet. Generate new questions from the file, or pick another source.",
+                       "الاختيار ده مفيش فيه أسئلة محفوظة بعد. ولّد أسئلة جديدة من الملف، أو اختار مصدر تاني.");
         paint(); return;
       }
       var notice = "";
@@ -277,6 +290,14 @@
       if (got.repeated) {
         notice += (notice ? " " : "") + tr(got.repeated + " of them you have answered before, because the unseen ones ran out.",
                                           got.repeated + " منهم جاوبتهم قبل كده، لأن اللي لسه ما شفتهوش خلص.");
+      }
+      if (got.offLevel) {
+        notice += (notice ? " " : "") + tr(got.offLevel + " are from another difficulty, because this source has none at " + o.level + " yet.",
+                                          got.offLevel + " من مستوى تاني، لأن المصدر ده مفيش فيه أسئلة بالمستوى " + o.level + " لسه.");
+      }
+      if (got.offLang) {
+        notice += (notice ? " " : "") + tr(got.offLang + " are in the other language, because this source has none in this one yet.",
+                                          got.offLang + " بلغة تانية، لأن المصدر ده مفيش فيه أسئلة باللغة دي لسه.");
       }
       A.oneBegin(got.items, notice);
       return;
@@ -443,7 +464,7 @@
     if (p[1] === "level") { o.level = p[2]; paint(); return; }
     if (p[1] === "mode") { o.mode = p[2]; paint(); return; }
     if (p[1] === "out") { o.outLang = p[2]; o.message = ""; paint(); return; }
-    if (p[1] === "src") { o.src = p[2]; o.message = ""; paint(); return; }
+    if (p[1] === "src") { o.src = p[2]; o.message = ""; o.offerNew = false; paint(); return; }
     if (p[1] === "sel") {
       var src = Bank.sources()[parseInt(p[2], 10)];
       if (!src) return;
@@ -487,6 +508,8 @@
       if (!files.length) return;
       one().files = files;
       one().message = "";
+      one().offerNew = false;
+      files.forEach(function (f) { Bank.touch(f.name); });   /* saved source at once, 0 questions or not */
       paint();
       return;
     }

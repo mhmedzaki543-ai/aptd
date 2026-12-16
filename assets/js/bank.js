@@ -7,13 +7,54 @@
    Nothing here is ever sent anywhere: it is localStorage on this device.
    ========================================================================== */
 window.Bank = (function () {
+  /* This key is stable from here on. Everything ever saved lives under it. */
   var LS = "aptd.bank.v2";
+  var OLD = ["aptd.bank.v1", "aptd.bank", "aptd.bank.v0"];
 
-  function all() {
+    function all() {
     try { var b = JSON.parse(localStorage.getItem(LS) || "{}"); return b && typeof b === "object" ? b : {}; }
     catch (e) { return {}; }
   }
   function save(b) { try { localStorage.setItem(LS, JSON.stringify(b)); return true; } catch (e) { return false; } }
+
+  /* A redeploy must never lose what he already paid to generate: anything
+     saved under an older bank key is folded into the current one on load. */
+  function migrate() {
+    var cur = all();
+    var changed = false;
+    OLD.forEach(function (k) {
+      var raw = null;
+      try { raw = localStorage.getItem(k); } catch (e) { return; }
+      if (!raw) return;
+      var old = null;
+      try { old = JSON.parse(raw); } catch (e) { old = null; }
+      if (old && typeof old === "object") {
+        Object.keys(old).forEach(function (bk) {
+          var src = old[bk] || {};
+          var items = src.items || [];
+          var label = (items[0] && (items[0].file || items[0].sourceName)) || bk;
+          label = String(label).slice(0, 160);
+          var bucket = cur[label] || (cur[label] = { items: [], seen: {}, addedAt: Date.now() });
+          bucket.seen = bucket.seen || {};
+          items.forEach(function (q) {
+            if (!q || !q.stem) return;
+            var h = norm(q.stem);
+            if (!h || bucket.seen[h]) return;
+            bucket.seen[h] = 1;
+            q.file = label;
+            q.part = q.part || 1;
+            q.partTotal = q.partTotal || 1;
+            q.lang = q.lang || "en";
+            bucket.items.push(q);
+            changed = true;
+          });
+        });
+      }
+      try { localStorage.removeItem(k); } catch (e) {}
+      changed = true;
+    });
+    if (changed) save(cur);
+  }
 
   /* every item is filed under the name of the file it came from, and tagged
      with the part of that file (one generation chunk) it was written from,
@@ -27,13 +68,25 @@ window.Bank = (function () {
       .replace(/\s+/g, " ").trim().slice(0, 180);
   }
 
+  /* every uploaded file is a saved source immediately, with 0 questions if
+     generation has not run or produced nothing */
+  function touch(file) {
+    var name = String(file || "").slice(0, 160);
+    if (!name) return;
+    var b = all();
+    var bucket = b[name] || (b[name] = { items: [], seen: {}, addedAt: Date.now() });
+    bucket.addedAt = bucket.addedAt || Date.now();
+    bucket.seen = bucket.seen || {};
+    save(b);
+  }
+
   function add(items, level) {
     var b = all();
     var added = 0;
     (items || []).forEach(function (q) {
       if (!q || !q.stem) return;
       var file = String(q.file || "unnamed").slice(0, 160);
-      var bucket = b[file] || (b[file] = { items: [], seen: {} });
+      var bucket = b[file] || (b[file] = { items: [], seen: {}, addedAt: Date.now() });
       bucket.seen = bucket.seen || {};
       var h = norm(q.stem);
       if (!h || bucket.seen[h]) return;         /* never replace, never duplicate */
@@ -67,23 +120,25 @@ window.Bank = (function () {
   function sources() {
     var b = all(), out = [];
     for (var f in b) {
-      var items = (b[f] && b[f].items) || [];
-      if (!items.length) continue;
+      if (!b[f] || typeof b[f] !== "object") continue;
+      var items = b[f].items || [];
       var parts = {};
       items.forEach(function (q) { var p = q.part || 1; parts[p] = (parts[p] || 0) + 1; });
       out.push({
-        file: f, count: items.length,
+        file: f,
+        count: items.length,
+        addedAt: b[f].addedAt || (items[0] && items[0].addedAt) || 0,
         parts: Object.keys(parts).sort(function (x, y) { return x - y; })
           .map(function (p) { return { part: parseInt(p, 10), count: parts[p] }; })
       });
     }
-    out.sort(function (x, y) { return y.count - x.count || (x.file < y.file ? -1 : 1); });
+    out.sort(function (x, y) { return (y.addedAt || 0) - (x.addedAt || 0) || (x.file < y.file ? -1 : 1); });
     return out;
   }
 
-  /* the pool for one exam, from the sources and parts he picked: items he has
-     not answered yet first, then the least recently used ones only if the
-     unseen pool runs short. The caller is told how many repeats that took. */
+  /* The pool for one exam. The source and the parts he picked decide what is
+     allowed in; the difficulty and the language only decide the order and are
+     reported as a mismatch, never used to empty the exam. */
   function pickExam(sel, n, level, lang) {
     var b = all(), pool = [];
     Object.keys(sel || {}).forEach(function (f) {
@@ -91,23 +146,32 @@ window.Bank = (function () {
       if (!bk || !bk.items) return;
       var want = sel[f];
       bk.items.forEach(function (q) {
-        if (level && q.level && q.level !== level) return;
-        if (lang && q.lang && q.lang !== lang) return;
         if (!want.all && !(want.parts && want.parts[q.part || 1])) return;
         pool.push(q);
       });
     });
+    function rank(q) {
+      var r = 0;
+      if (level && q.level === level) r += 2;
+      if (lang && q.lang === lang) r += 1;
+      return r;
+    }
     var unseen = pool.filter(function (q) { return !(q.usedCount > 0); })
-      .sort(function (x, y) { return (x.addedAt || 0) - (y.addedAt || 0); });
+      .sort(function (x, y) { return rank(y) - rank(x) || (x.addedAt || 0) - (y.addedAt || 0); });
     var used = pool.filter(function (q) { return q.usedCount > 0; })
-      .sort(function (x, y) { return (x.lastUsedAt || 0) - (y.lastUsedAt || 0); });
+      .sort(function (x, y) { return rank(y) - rank(x) || (x.lastUsedAt || 0) - (y.lastUsedAt || 0); });
     var items = unseen.slice(0, n), repeated = 0;
     if (items.length < n) {
       var extra = used.slice(0, n - items.length);
       repeated = extra.length;
       items = items.concat(extra);
     }
-    return { items: items, repeated: repeated, total: pool.length };
+    var offLevel = 0, offLang = 0;
+    items.forEach(function (q) {
+      if (level && q.level && q.level !== level) offLevel++;
+      if (lang && q.lang && q.lang !== lang) offLang++;
+    });
+    return { items: items, repeated: repeated, total: pool.length, offLevel: offLevel, offLang: offLang };
   }
 
   function markUsed(items) {
@@ -130,5 +194,6 @@ window.Bank = (function () {
     save(b);
   }
 
-  return { keyOf: keyOf, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, clear: clear, norm: norm };
+  migrate();
+  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, clear: clear, norm: norm, migrate: migrate };
 })();
