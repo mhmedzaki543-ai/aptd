@@ -181,8 +181,33 @@ window.Gemini = (function () {
     required: ["items"]
   };
 
-  /* the style rules measured from the handbook, never its question text */
-  function styleGuide() {
+  /* difficulty changes what the item asks for, not just a label */
+  var LEVELS = {
+    easy: "DIFFICULTY: easy. Test recall and definitions. Ask what a term means, which statement is accurate, or which of these is the definition. Distractors are clearly wrong to someone who read the material.",
+    medium: "DIFFICULTY: medium. Test application. Open with a short workplace situation and ask which action is best. Distractors are plausible and sound reasonable, but only one is the better choice.",
+    hard: "DIFFICULTY: hard. Test judgement. The situation carries competing constraints (time, budget, stakeholders) and the distractors are close: each would be defensible somewhere else but is wrong here. The correct answer needs the material's reasoning."
+  };
+
+  /* the handbook's own sample items, used as few-shot style reference.
+     Format only: the model is told never to reuse their topic, wording or
+     answers, and Bank.add() refuses them if it ever tried. */
+  function exemplarBlock() {
+    var ex = (window.EXEMPLARS || []).slice(0, 5);
+    if (!ex.length) return "";
+    return [
+      "STYLE EXEMPLARS — four real items from the exam itself, for FORMAT ONLY.",
+      "Copy their shape: how a stem opens, sentence length, how options are phrased and how",
+      "close the distractors sit. Do NOT reuse their topic, their wording or their answers,",
+      "and never output one of these items as your own.",
+      ""
+    ].concat(ex.map(function (e, i) {
+      return "EXAMPLE " + (i + 1) + "\n" + e.stem + "\n" +
+        e.options.map(function (o, k) { return "ABCD"[k] + ". " + o; }).join("\n");
+    })).join("\n");
+  }
+
+  /* the style rules measured from the handbook */
+  function styleGuide(level) {
     var T = window.TAXONOMY || { statements: [] };
     var stmts = (T.statements || []).map(function (s) { return s.code + " = " + (s.en || ""); }).join("\n");
     return [
@@ -201,8 +226,31 @@ window.Gemini = (function () {
       "keys (3 to 5 short key words), domain (one of: personal, professional, organizational),",
       "stmt (the statement code the item tests, from the list below).",
       "",
+      "MEASURED RULES (from the exam's own items):",
+      "- Stems 12 to 45 words, most 18 to 25. About 40% open with a workplace situation.",
+      "- Options 1 to 16 words, usually 3 to 7, grammatically parallel, one idea each.",
+      "- Exactly one defensible answer. Never 'all of the above' or 'none of the above'.",
+      "- Vary where the correct option sits. The correct option is not always the longest.",
+      "- One lead-in only: 'most likely', 'best', 'first' or 'primary'.",
+      "",
       "STATEMENT CODES (choose the one the item actually tests):",
-      stmts
+      stmts,
+      "",
+      "DIFFICULTY, CALIBRATED TO THE EXAM'S OWN SPREAD:",
+      "- Easy items look like a definition or a single-concept question with one clearly best",
+      "  action and three options that a reader of the material would rule out at once.",
+      "- Medium items open with a short workplace situation and ask which action is best; the",
+      "  three wrong options are plausible and sound reasonable.",
+      "- Hard items put competing constraints in the situation (time, budget, stakeholders) and",
+      "  offer two actions that would each be defensible somewhere else. The right one needs the",
+      "  material's own reasoning; the others are the right idea at the wrong stage or for the",
+      "  wrong cause.",
+      "",
+      LEVELS[level] || LEVELS.medium,
+      "",
+      exemplarBlock(),
+      "",
+      "Write items that could sit unnoticed in the exam above. Return JSON."
     ].join("\n");
   }
 
@@ -221,6 +269,39 @@ window.Gemini = (function () {
     return true;
   }
 
+  /* ---------------------------------------------------------------- format
+     Enforced, not hoped for. A generated item that fails any line here is
+     regenerated once; if it still fails it is dropped, and the reject count
+     is reported so the rate is visible. */
+  function words(x) { return String(x || "").trim().split(/\s+/).filter(Boolean).length; }
+
+  function formatCheck(q) {
+    var bad = [];
+    if (!q || typeof q !== "object") return ["not an object"];
+    var w = words(q.stem);
+    if (w < 12 || w > 45) bad.push("stem is " + w + " words (band 12-45)");
+    if (!Array.isArray(q.options) || q.options.length !== 4) {
+      bad.push("not four options");
+    } else {
+      q.options.forEach(function (o, i) {
+        var n = words(o);
+        if (n < 1 || n > 16) bad.push("option " + "ABCD"[i] + " is " + n + " words (1-16)");
+      });
+      if (q.options.some(function (o) { return /all of the above|none of the above|both a and b/i.test(String(o)); })) {
+        bad.push("banned phrase in the options");
+      }
+    }
+    if (!(typeof q.answer === "number" && q.answer >= 0 && q.answer <= 3)) bad.push("answer is not an index 0-3");
+    if (!Array.isArray(q.why) || q.why.length !== 4 ||
+        q.why.some(function (x) { return !x || String(x).trim().length < 8; })) {
+      bad.push("why is not four filled lines");
+    }
+    if (!q.concept || String(q.concept).trim().length < 20) bad.push("concept is too thin");
+    if (!Array.isArray(q.keys) || q.keys.length < 3 || q.keys.length > 5) bad.push("keys are not 3-5");
+    if (!/^\d\.\d\.\d+$/.test(String(q.stmt || ""))) bad.push("statement code is not in 1.3.9 form");
+    return bad;
+  }
+
   /* ---------------------------------------------------------------- run
      Sequential batches, one request at a time, so a free-tier quota hit
      loses at most the batch in flight. Everything generated so far is kept. */
@@ -229,38 +310,77 @@ window.Gemini = (function () {
     var items = job.items || [];
     var i = job.index || 0;
     var total = job.chunks.length;
+    job.stats = job.stats || { kept: 0, rejected: 0, retried: 0 };
 
     function emit(extra) {
-      var e = { index: i, total: total, items: items.length, failed: (job.failed || []).length };
+      var e = {
+        index: i, total: total, items: items.length, failed: (job.failed || []).length,
+        kept: job.stats.kept, rejected: job.stats.rejected, retried: job.stats.retried
+      };
       for (var k in extra) e[k] = extra[k];
       onEvent(e);
     }
 
-    if (i >= total) return Promise.resolve({ items: items, failed: job.failed || [], seen: seen });
+    if (i >= total) return Promise.resolve({ items: items, failed: job.failed || [], seen: seen, stats: job.stats });
     emit({ phase: "working" });
 
-    var prompt = styleGuide() +
+    var want = Math.max(3, Math.min(8, Math.ceil((job.count || 10) / Math.max(1, total)) + 1));
+    var base = styleGuide(job.level) +
       "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
-      "Write 4 to 6 items from this excerpt only. Return JSON.";
-
-    return call({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      "Write " + want + " items from this excerpt only, at the difficulty stated above. Return JSON.";
+    var body = {
+      contents: [{ role: "user", parts: [{ text: base }] }],
       generationConfig: { temperature: 0.7, responseMimeType: "application/json", responseSchema: SCHEMA }
-    }).then(function (res) {
-      if (res.__model && res.__model !== model()) { try { localStorage.setItem("aptd.gemini.lastmodel", res.__model); } catch (e) {} }
-      var parsed = JSON.parse(textOf(res) || "{}");
-      (parsed.items || []).forEach(function (q) {
-        if (!valid(q)) return;
-        var k = norm(q.stem);
-        if (seen[k]) return;                 /* skip duplicates */
-        seen[k] = 1;
+    };
+
+    function keep(list) {
+      var pass = [];
+      list.forEach(function (q) {
+        if (!valid(q)) { job.stats.rejected++; return; }
+        var bad = formatCheck(q);
+        if (bad.length) { job.stats.rejected++; return; }
+        var h = norm(q.stem);
+        if (seen[h]) return;                 /* no repeats, ever */
+        if (isExemplar(q.stem)) return;      /* never one of the reference items */
+        seen[h] = 1;
         q.src = "generated";
+        q.file = job.file || "unnamed";
+        q.part = i + 1;
+        q.partTotal = total;
         q.lang = /[\u0600-\u06FF]/.test(q.stem) ? "ar" : "en";
         q.id = "gen-" + Date.now().toString(36) + "-" + items.length;
         q.pair = q.id;
         q.oids = [q.id + "#0", q.id + "#1", q.id + "#2", q.id + "#3"];
         items.push(q);
+        job.stats.kept++;
+        pass.push(q);
       });
+      return pass;
+    }
+
+    return call(body).then(function (res) {
+      if (res.__model && res.__model !== model()) { try { localStorage.setItem("aptd.gemini.lastmodel", res.__model); } catch (e) {} }
+      var parsed = JSON.parse(textOf(res) || "{}");
+      var got = parsed.items || [];
+      var okCount = got.filter(function (q) { return valid(q) && !formatCheck(q).length; }).length;
+      keep(got);
+      if (okCount === got.length || !got.length) return null;
+
+      /* one regeneration for the items that failed the format check */
+      job.stats.retried++;
+      var fix = styleGuide(job.level) +
+        "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
+        "Your last set broke the format rules. Write " + want + " items from this excerpt again, and obey every rule:\n" +
+        "- stem 12 to 45 words; four options, each 1 to 16 words; one defensible answer;\n" +
+        "- why must be four filled lines, one per option; concept one or two sentences; keys 3 to 5.\n" +
+        "Return JSON.";
+      return call({
+        contents: [{ role: "user", parts: [{ text: fix }] }],
+        generationConfig: { temperature: 0.5, responseMimeType: "application/json", responseSchema: SCHEMA }
+      }).then(function (r2) {
+        keep(JSON.parse(textOf(r2) || "{}").items || []);
+      }).catch(function () { /* the retry is best effort; what passed is kept */ });
+    }).then(function () {
       job.index = i + 1;
       job.items = items; job.seen = seen;
       emit({ phase: "batch-done" });
@@ -275,12 +395,18 @@ window.Gemini = (function () {
     });
   }
 
+  /* an item identical to a style exemplar is refused outright */
+  function isExemplar(stem) {
+    var h = norm(stem);
+    return (window.EXEMPLARS || []).some(function (e) { return norm(e.stem) === h; });
+  }
+
   return {
     MODELS: MODELS,
     key: key, setKey: setKey, hasKey: hasKey,
     model: model, setModel: setModel,
     test: test, extract: extract, chunks: chunks,
-    styleGuide: styleGuide, valid: valid, run: run,
+    styleGuide: styleGuide, valid: valid, formatCheck: formatCheck, isExemplar: isExemplar, run: run,
     endpoint: function () { return BASE + model() + ":generateContent"; },
     lastModel: function () { try { return localStorage.getItem("aptd.gemini.lastmodel") || ""; } catch (e) { return ""; } }
   };

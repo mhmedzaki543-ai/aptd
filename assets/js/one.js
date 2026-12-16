@@ -1,0 +1,489 @@
+/* ==========================================================================
+   APTD Prep — the one page.
+   Setup (upload, count, difficulty, optional timer) -> generation -> exam ->
+   result. Everything else in the app is behind this file: the shell renders
+   this view and nothing else.
+   ========================================================================== */
+(function () {
+  var A = window.App, s = A.s;
+
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, bankKey: "", savedUsed: 0 };
+
+  function tr(en, ar) { return s.lang === "ar" ? ar : en; }
+  function one() { return s.one; }
+  function paint() {
+    var host = document.getElementById("oneBody");
+    if (host) { host.innerHTML = A.oneBody(); }
+    else A.render();
+  }
+
+  /* ---------------------------------------------------------------- setup */
+  A.oneSetup = function () {
+    var o = one();
+    var hasKey = window.Gemini && Gemini.hasKey();
+    var names = (o.files || []).map(function (f) { return A.esc(f.name); }).join(" · ");
+    var key = Bank.keyOf((o.files || []).map(function (f) { return f.name; }));
+    var saved = (o.files && o.files.length) ? Bank.count(key) : 0;
+
+    return '<div class="one-card">' +
+      "<h1>" + tr("APTD practice", "تدريب APTD") + "</h1>" +
+      '<p class="sub">' + tr("Upload what you want to be tested on, then start.", "ارفع اللي عايز تتاختبر فيه، وبعدين ابدأ.") + "</p>" +
+
+      '<label class="drop" for="oneFiles">' +
+        A.icon("upload", 22) +
+        '<b>' + tr("Upload the file you want to be tested on", "ارفع الملف اللي عايز تتاختبر فيه") + "</b>" +
+        '<span class="tiny muted">' + tr("PDF, DOCX or TXT · several files at once", "PDF أو DOCX أو TXT · كذا ملف مرة واحدة") + "</span>" +
+        (names ? '<span class="tiny" style="margin-block-start:6px">' + names + "</span>" : "") +
+      "</label>" +
+      '<input type="file" id="oneFiles" class="hide" data-file="one" multiple accept=".pdf,.docx,.txt">' +
+
+      '<div class="seg seg-wide">' +
+        '<button data-act="one:src:saved" aria-pressed="' + (o.src === "saved") + '">' + tr("Use saved questions", "استخدم المحفوظ") + "</button>" +
+        '<button data-act="one:src:new" aria-pressed="' + (o.src !== "saved") + '">' + tr("Generate new questions", "ولّد أسئلة جديدة") + "</button>" +
+      "</div>" +
+
+      (o.src === "saved" ? savedList(o) : "") +
+
+      '<div class="one-row">' +
+        '<div class="one-field"><label for="oneCount">' + tr("Questions", "عدد الأسئلة") + "</label>" +
+          '<div class="row" style="gap:8px"><input class="input" id="oneCount" type="number" min="1" max="60" value="' + o.count + '" data-bind="oneCount" style="max-width:96px">' +
+            [10, 25, 50].map(function (n) { return '<button class="btn btn-sm" data-act="one:count:' + n + '">' + n + "</button>"; }).join("") +
+          "</div></div>" +
+        '<div class="one-field"><label>' + tr("Difficulty", "الصعوبة") + "</label>" +
+          '<div class="seg">' +
+            ["easy", "medium", "hard"].map(function (lv) {
+              return '<button data-act="one:level:' + lv + '" aria-pressed="' + (o.level === lv) + '">' + tr(lv, lv === "easy" ? "سهل" : lv === "medium" ? "متوسط" : "صعب") + "</button>";
+            }).join("") +
+          "</div></div>" +
+      "</div>" +
+
+      '<div class="one-field"><label>' + tr("Feedback", "تصحيح الإجابات") + "</label>" +
+        '<div class="seg seg-wide">' +
+          '<button data-act="one:mode:immediate" aria-pressed="' + (o.mode !== "end") + '">' + tr("After each question", "بعد كل سؤال") + "</button>" +
+          '<button data-act="one:mode:end" aria-pressed="' + (o.mode === "end") + '">' + tr("At the end", "في الآخر") + "</button>" +
+        "</div></div>" +
+
+      (hasKey ? "" :
+        '<div class="one-key"><div class="tiny muted" style="margin-block-end:6px">' +
+          tr("Paste your Gemini API key once. It stays in this browser.", "الصق مفتاح Gemini مرة واحدة. بيفضل في المتصفح ده.") + "</div>" +
+          '<div class="row" style="gap:8px"><input class="input" id="gk" type="password" placeholder="AIza..." dir="ltr" style="flex:1 1 auto">' +
+          '<button class="btn" data-act="gem:save">' + tr("Save", "حفظ") + "</button></div></div>") +
+
+      '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' + ((o.files && o.files.length) ? "" : " disabled") + ">" +
+        tr("Start", "ابدأ") + "</button>" +
+
+      '<div class="one-foot">' +
+        '<label class="one-check one-check-quiet"><input type="checkbox" id="oneTimer"' + (o.timer ? " checked" : "") + ' data-bind="oneTimer"> ' +
+          tr("Timer, 75 seconds a question", "مؤقت، ٧٥ ثانية للسؤال") + "</label>" +
+        '<span class="one-saved">' + tr(saved + " questions already saved for this source",
+                                                saved + " سؤال محفوظ للمصدر ده") + "</span>" +
+      "</div>" +
+      (o.message ? '<div class="one-msg">' + A.esc(o.message) + "</div>" : "") +
+      "</div>";
+  };
+
+  /* the saved sources, with counts, and the parts inside each one */
+  function savedList(o) {
+    var srcs = Bank.sources();
+    if (!srcs.length) {
+      return '<div class="bank-empty">' + tr("Nothing is saved yet. Upload a file below and generate questions once.",
+                                            "مفيش محفوظ لسه. ارفع ملف تحت وولّد أسئلة مرة.") + "</div>";
+    }
+    var rows = srcs.map(function (src, i) {
+      var chosen = o.sel[src.file] || {};
+      var on = !!chosen.all || !!(chosen.parts && Object.keys(chosen.parts).length);
+      var parts = (src.parts.length > 1 ? '<div class="bank-parts">' + src.parts.map(function (pt) {
+        var sel = !!(chosen.parts && chosen.parts[pt.part]);
+        return '<button class="chip' + (sel ? " chip-on" : "") + '" data-act="one:part:' + i + ":" + pt.part + '">' +
+          tr("Part " + pt.part, "جزء " + pt.part) + ' <span class="muted">' + pt.count + "</span></button>";
+      }).join("") + "</div>" : "");
+      return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
+        '<label class="bank-pick"><input type="checkbox" data-act="one:sel:' + i + '"' + (on ? " checked" : "") + ">" +
+          '<span class="bank-name" dir="' + A.dirOf(src.file) + '">' + A.esc(src.file) + "</span>" +
+          '<span class="bank-count">' + src.count + " " + tr("questions", "سؤال") + "</span></label>" +
+        parts +
+        "</div>";
+    }).join("");
+    return '<div class="bank-list"><div class="bank-head">' + tr("Saved sources", "المصادر المحفوظة") + "</div>" + rows + "</div>";
+  }
+
+  /* ---------------------------------------------------------------- generating */
+  A.oneGen = function () {
+    var o = one();
+    var pct = o.total ? Math.round((o.index / o.total) * 100) : 0;
+    return '<div class="one-card">' +
+      "<h1>" + tr("Writing your questions", "بيجهّز أسئلتك") + "</h1>" +
+      '<p class="sub">' + tr("This runs on the material you uploaded.", "بيشتغل على المادة اللي رفعتها.") + "</p>" +
+      '<div class="bar" style="margin-block-start:16px"><span style="width:' + pct + '%"></span></div>' +
+      '<div class="row-wrap" style="justify-content:space-between;margin-block-start:8px">' +
+        '<span class="tiny muted">' + (o.total ? tr("part " + Math.min(o.index, o.total) + " of " + o.total, "جزء " + Math.min(o.index, o.total) + " من " + o.total) : tr("reading the files…", "بيقرأ الملفات…")) + "</span>" +
+        '<span class="tiny"><b>' + (o.items || 0) + "</b> " + tr("questions", "سؤال") +
+          (o.rejected ? ' <span class="muted">· ' + tr(o.rejected + " rejected by the format check", o.rejected + " مرفوض في فحص الصيغة") + "</span>" : "") + "</span></div>" +
+      (o.failed && o.failed.length
+        ? '<div class="one-msg">' + A.esc(tr(o.failed.length + " part(s) failed: " + (o.failed[0].message || ""),
+                                              "فشل " + o.failed.length + " جزء: " + (o.failed[0].message || ""))) + "</div>" +
+          '<div class="row" style="gap:8px"><button class="btn" data-act="one:retry">' + tr("Retry", "أعد المحاولة") + "</button>" +
+          '<button class="btn btn-primary" data-act="one:go">' + tr("Start with what we have", "ابدأ باللي موجود") + "</button></div>"
+        : "") +
+      "</div>";
+  };
+
+  /* ---------------------------------------------------------------- exam */
+  A.oneExam = function () {
+    var st = s.oneExam;
+    if (!st) return A.oneSetup();
+    var q = st.questions[st.idx];
+    var picked = st.answers[st.idx];
+    var checked = !!st.checked[st.idx];
+
+    var opts = q.options.map(function (text, i) {
+      var cls = "opt", sel = picked === i;
+      if (checked) {
+        if (i === q.answer) cls += " correct";
+        else if (sel) cls += " wrong";
+        else cls += " dim";
+      } else if (sel) cls += " sel";
+      return '<button class="' + cls + '" data-act="one:pick:' + i + '"' + (checked ? " disabled" : "") + ">" +
+        '<span class="k">' + "ABCD"[i] + '</span><span class="tx" dir="' + A.dirOf(text) + '">' + A.esc(text) + "</span></button>";
+    }).join("");
+
+    var fb = "";
+    if (checked) {
+      var ok = picked === q.answer;
+      fb = '<div class="fb ' + (ok ? "ok" : "bad") + '">' +
+        '<div class="fb-head">' + A.icon(ok ? "check" : "x", 18) + (ok ? tr("Correct", "صح") : tr("Not quite", "مش دقيق")) + "</div>" +
+        '<div class="fb-why"><b>' + tr("Why the answer is right", "ليه الإجابة صح") + ":</b> " + A.esc(q.why[q.answer]) + "</div>" +
+        (picked != null && !ok ? '<div class="fb-why"><b>' + tr("Why yours is not", "ليه اختيارك مش الأفضل") + ":</b> " + A.esc(q.why[picked]) + "</div>" : "") +
+        '<div class="fb-why"><b>' + tr("The other options", "الاختيارات التانية") + ":</b>" +
+          [0, 1, 2, 3].filter(function (i) { return i !== q.answer && i !== picked; }).map(function (i) {
+            return '<div class="fb-other"><span class="k">' + "ABCD"[i] + "</span><span>" + A.esc(q.why[i]) + "</span></div>";
+          }).join("") + "</div>" +
+        (q.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + tr("The idea behind it", "الفكرة من السؤال") + "</div>" + A.esc(q.concept) + "</div>" : "") +
+        (q.keys && q.keys.length ? '<div class="keys"><div class="keys-label">' + A.icon("spark", 12) + " " + tr("Key words", "كلمات مفتاحية") + '</div><div class="keys-row">' +
+          q.keys.map(function (k) { return '<span class="key">' + A.esc(k) + "</span>"; }).join("") + "</div></div>" : "") +
+        "</div>";
+    }
+
+    return '<div class="one-card">' +
+      '<div class="row-wrap" style="justify-content:space-between;gap:10px">' +
+        '<div class="tiny muted">' + tr("Question " + (st.idx + 1) + " of " + st.questions.length, "سؤال " + (st.idx + 1) + " من " + st.questions.length) + "</div>" +
+        '<div class="row" style="gap:8px">' +
+          (s.one.timer ? '<span class="timer js-one-timer">' + A.icon("clock", 14) + ' <span class="js-one-timer-text">' + A.fmtClock(A.oneRemaining()) + "</span></span>" : "") +
+          A.qLangSwitch(A.qLangNow(q)) +
+        "</div></div>" +
+      '<div class="bar" style="margin-block-start:10px"><span style="width:' + Math.round(((st.idx + 1) / st.questions.length) * 100) + '%"></span></div>' +
+      '<div class="qstem" dir="' + A.dirOf(q.stem) + '" style="margin-block-start:16px">' + A.esc(q.stem) + "</div>" +
+      '<div class="opts">' + opts + "</div>" + fb +
+      '<div class="row" style="margin-block-start:16px;justify-content:space-between">' +
+        '<button class="btn" data-act="one:prev"' + (st.idx === 0 ? " disabled" : "") + ">" + A.icon("left") + " " + tr("Back", "السابق") + "</button>" +
+        (checked
+          ? (st.idx < st.questions.length - 1
+              ? '<button class="btn btn-primary" data-act="one:next">' + tr("Next", "التالي") + " " + A.icon("right") + "</button>"
+              : '<button class="btn btn-primary" data-act="one:finish">' + tr("See the result", "شوف النتيجة") + "</button>")
+          : '<button class="btn btn-primary" data-act="one:check"' + (picked == null ? " disabled" : "") + ">" + tr("Check", "تحقق") + "</button>") +
+      "</div>" +
+      '<div class="row" style="margin-block-start:10px;justify-content:center">' +
+        '<a class="small muted" data-act="one:quit" style="cursor:pointer">' + tr("Start over", "ابدأ من جديد") + "</a></div>" +
+      "</div>";
+  };
+
+  /* ---------------------------------------------------------------- result */
+  A.oneResult = function () {
+    var r = s.oneResult;
+    if (!r) return A.oneSetup();
+    var wrong = r.answers.filter(function (a) { return !a.ok; });
+    var rows = wrong.map(function (a, i) {
+      return '<details class="review-item"><summary>' +
+        '<span class="badge bad">' + (i + 1) + "</span>" +
+        '<span style="flex:1 1 auto;min-width:0"><span class="small" dir="' + A.dirOf(a.stem) + '" style="font-weight:650;display:block">' + A.esc(a.stem) + "</span></span></summary>" +
+        '<div class="review-body">' +
+          (a.opts || []).map(function (text, oi) {
+            var cls = "opt-line" + (oi === a.correct ? " is-answer" : (oi === a.chosen ? " is-picked-wrong" : ""));
+            return '<div class="' + cls + '"><span class="mk">' + "ABCD"[oi] + '</span><span class="tx" dir="' + A.dirOf(text) + '">' + A.esc(text) +
+              '<span class="why" dir="' + A.dirOf((a.whys && a.whys[oi]) || "") + '">' + A.esc((a.whys && a.whys[oi]) || "") + "</span></span></div>";
+          }).join("") +
+          (a.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + tr("The idea behind it", "الفكرة من السؤال") + "</div>" + A.esc(a.concept) + "</div>" : "") +
+        "</div></details>";
+    }).join("");
+
+    return '<div class="one-card">' +
+      "<h1>" + tr("Result", "النتيجة") + "</h1>" +
+      '<div class="one-score"><b>' + r.correct + "</b><span>/" + r.total + "</span></div>" +
+      '<p class="sub">' + tr(r.correct + " of " + r.total + " correct.", r.correct + " من " + r.total + " صح.") + "</p>" +
+      (wrong.length
+        ? '<div class="section-label" style="margin-block:16px 8px">' + tr("What you got wrong", "اللي غلطت فيه") + "</div>" + rows
+        : '<div class="card"><div class="empty"><b>' + tr("Nothing wrong. Every answer was right.", "مفيش غلط. كل الإجابات صح.") + "</b></div></div>") +
+      '<button class="btn btn-primary btn-lg btn-block" style="margin-block-start:16px" data-act="one:again">' + tr("New exam", "اختبار جديد") + "</button>" +
+      "</div>";
+  };
+
+  A.oneBody = function () {
+    var phase = one().phase;
+    if (phase === "gen") return A.oneGen();
+    if (phase === "exam") return A.oneExam();
+    if (phase === "result") return A.oneResult();
+    return A.oneSetup();
+  };
+
+  /* ---------------------------------------------------------------- timer */
+  A.oneRemaining = function () {
+    var st = s.oneExam;
+    if (!st || !st.deadline) return 0;
+    return Math.max(0, Math.round((st.deadline - Date.now()) / 1000));
+  };
+  A.oneTick = function () {
+    if (!s.one.timer || !s.oneExam || !s.oneExam.deadline) return;
+    var left = A.oneRemaining();
+    Array.prototype.forEach.call(document.querySelectorAll(".js-one-timer-text"), function (n) { n.textContent = A.fmtClock(left); });
+    if (left <= 0) { clearInterval(A.oneTimerId); A.oneFinish(); }
+  };
+  A.startOneTimer = function () {
+    clearInterval(A.oneTimerId);
+    if (!s.one.timer) return;
+    A.oneTimerId = setInterval(A.oneTick, 1000);
+  };
+
+  /* ---------------------------------------------------------------- start */
+  A.oneStart = function () {
+    var o = one();
+
+    /* option 1: test from what is already saved, from the sources and parts
+       he picked. Unseen items first, never a repeat inside one exam, and say
+       so plainly when the pool runs short. No key and no upload needed. */
+    if (o.src === "saved") {
+      if (!Object.keys(o.sel || {}).length) {
+        o.message = tr("Pick at least one saved source first.", "اختار مصدر محفوظ الأول.");
+        paint(); return;
+      }
+      var got = Bank.pickExam(o.sel, o.count, o.level);
+      if (!got.items.length) {
+        o.message = tr("Those sources have no saved questions at this difficulty yet.",
+                       "المصادر دي مفيش فيها أسئلة محفوظة بالمستوى ده لسه.");
+        paint(); return;
+      }
+      var notice = "";
+      if (got.items.length < o.count) {
+        notice = tr("You asked for " + o.count + " questions and " + got.items.length + " are saved for that choice.",
+                    "طلبت " + o.count + " سؤال والمحفوظ للاختيار ده " + got.items.length + ".");
+      }
+      if (got.repeated) {
+        notice += (notice ? " " : "") + tr(got.repeated + " of them you have answered before, because the unseen ones ran out.",
+                                          got.repeated + " منهم جاوبتهم قبل كده، لأن اللي لسه ما شفتهوش خلص.");
+      }
+      A.oneBegin(got.items, notice);
+      return;
+    }
+
+    /* option 2: generate new items from the files he uploaded */
+    if (!window.Gemini.hasKey()) { o.message = tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."); paint(); return; }
+    if (!o.files || !o.files.length) { o.message = tr("Choose a file first.", "اختار ملف الأول."); paint(); return; }
+
+    o.phase = "gen"; o.index = 0; o.total = 0; o.items = 0; o.failed = []; o.message = "";
+    paint();
+
+    var files = o.files.slice();
+    var all = [], failed = [];
+    var chain = Promise.resolve();
+    files.forEach(function (f, fi) {
+      chain = chain.then(function () {
+        o.message = tr("Reading " + f.name + "…", "بيقرأ " + f.name + "…");
+        paint();
+        return Gemini.extract(f).then(function (r) { return r.text || ""; }).then(function (text) {
+          var cs = Gemini.chunks(text, 6000);
+          if (!cs.length) return;
+          o.total = (o.total || 0) + cs.length;
+          paint();
+          /* one file at a time, so every item knows its file and its part */
+          var job = {
+            chunks: cs, items: [], seen: {}, index: 0, failed: [],
+            level: o.level, count: Math.max(1, o.count),
+            file: f.name,
+            sourceId: "gen-" + Date.now().toString(36) + "-" + fi,
+            sourceName: f.name.slice(0, 120)
+          };
+          return Gemini.run(job, function (e) {
+            o.index = e.index; o.items = all.length + e.items;
+            o.rejected = e.rejected || 0;
+            paint();
+          }).then(function (out) {
+            Bank.add(out.items, o.level);
+            all = all.concat(out.items);
+            failed = failed.concat(out.failed || []);
+            o.failed = failed;
+            paint();
+          });
+        });
+      });
+    });
+
+    chain.then(function () {
+      o.items = all.length;
+      if (!all.length) {
+        o.phase = "setup";
+        o.message = failed.length
+          ? tr("No questions came back: " + (failed[0].message || ""), "مفيش أسئلة رجعت: " + (failed[0].message || ""))
+          : tr("No questions came back. Check the key and try again.", "مفيش أسئلة رجعت. راجع المفتاح وجرّب تاني.");
+        paint(); return;
+      }
+      var seenNow = {};
+      var merged = all.filter(function (q) {
+        var h = Bank.norm(q.stem);
+        if (seenNow[h]) return false;
+        seenNow[h] = 1; return true;
+      });
+      var notice = "";
+      if (merged.length < o.count) {
+        notice = tr("You asked for " + o.count + " new questions and " + merged.length + " came back that were not already saved.",
+                    "طلبت " + o.count + " سؤال جديد ورجع " + merged.length + " مش محفوظين قبل كده.");
+      }
+      A.oneBegin(merged, notice);
+    }).catch(function (err) {
+      o.phase = "setup";
+      o.message = err.message || String(err);
+      paint();
+    });
+  };
+
+  A.one = function () { return s.one; };
+
+  A.oneBegin = function (items, notice) {
+    var o = one();
+    var seenStem = {};
+    items = (items || []).filter(function (q) {
+      var h = Bank.norm(q && q.stem);
+      if (!h || seenStem[h]) return false;
+      seenStem[h] = 1; return true;
+    });
+    /* the exam is the app's own exam view: feedback, key words, language
+       switch and the optional timer all live there already */
+    var pool = items.slice(0, Math.max(1, Math.min(o.count || 10, items.length))).map(function (q, i) {
+      return {
+        id: q.id || ("one-" + i), pair: q.pair || q.id || ("one-" + i), lang: q.lang || "en",
+        domain: q.domain, cap: (q.stmt || "").split(".").slice(0, 2).join(".") || q.cap || "2.2",
+        stmt: q.stmt || null, keys: q.keys, concept: q.concept, stem: q.stem,
+        options: q.options.slice(), why: q.why.slice(), answer: q.answer,
+        oids: q.oids || [0, 1, 2, 3].map(function (n) { return (q.id || "one-" + i) + "#" + n; }),
+        sourceId: q.sourceId, sourceName: q.sourceName || q.file, file: q.file, part: q.part
+      };
+    });
+    if (!pool.length) { o.phase = "setup"; o.message = tr("No questions came back.", "مفيش أسئلة رجعت."); paint(); return; }
+    if (window.Bank) Bank.markUsed(pool);
+    o.message = "";   /* never leave a stale "reading…" line on the card */
+    s.qLang = null;
+    s.exam = {
+      questions: pool, answers: [], checked: {}, flags: {}, idx: 0,
+      startedAt: Date.now(), durationSec: o.timer ? Math.max(60, pool.length * 75) : 0,
+      noTimer: !o.timer, mode: o.mode === "end" ? "end" : "immediate", lang: pool[0].lang,
+      notice: notice || "",
+      domains: Engine.DOMAINS.map(function (d) { return d.id; }), caps: Engine.ALL_CAPS.slice()
+    };
+    o.phase = "exam";
+    A.go("exam");
+  };
+
+  A.oneBeginOld = function (items) {
+    var o = one();
+    var want = Math.max(1, Math.min(o.count || 10, items.length));
+    var pool = items.slice(0, want).map(function (q, i) {
+      return {
+        id: q.id || ("one-" + i), pair: q.pair || q.id || ("one-" + i), lang: q.lang || "en",
+        domain: q.domain, cap: (q.stmt || "").split(".").slice(0, 2).join(".") || q.cap || "2.2",
+        stmt: q.stmt, keys: q.keys, concept: q.concept, stem: q.stem,
+        options: q.options.slice(), why: q.why.slice(), answer: q.answer,
+        oids: q.oids || [0, 1, 2, 3].map(function (n) { return (q.id || "one-" + i) + "#" + n; }),
+        sourceId: q.sourceId, sourceName: q.sourceName
+      };
+    });
+    s.oneExam = {
+      questions: pool, answers: [], checked: {}, idx: 0,
+      deadline: o.timer ? Date.now() + Math.max(1, o.count) * 75 * 1000 : null
+    };
+    o.phase = "exam";
+    A.startOneTimer();
+    paint();
+  };
+
+  A.oneFinish = function () {
+    var st = s.oneExam;
+    if (!st) return;
+    clearInterval(A.oneTimerId);
+    var answers = st.questions.map(function (q, i) {
+      var chosen = st.answers[i] == null ? null : st.answers[i];
+      return {
+        qid: q.id, stem: q.stem, opts: q.options, whys: q.why, chosen: chosen, correct: q.answer,
+        ok: chosen === q.answer, concept: q.concept, keys: q.keys, stmt: q.stmt, cap: q.cap,
+        lang: q.lang, pair: q.pair, sourceName: q.sourceName
+      };
+    });
+    var correct = answers.filter(function (a) { return a.ok; }).length;
+    s.oneResult = { total: answers.length, correct: correct, answers: answers };
+    one().phase = "result";
+    paint();
+  };
+
+  /* ---------------------------------------------------------------- events */
+  document.addEventListener("click", function (e) {
+    var node = e.target.closest("[data-act]");
+    if (!node) return;
+    var p = node.getAttribute("data-act").split(":");
+    if (p[0] !== "one") return;
+    var o = one();
+    var st = s.oneExam;
+
+    if (p[1] === "count") { o.count = parseInt(p[2], 10); paint(); return; }
+    if (p[1] === "level") { o.level = p[2]; paint(); return; }
+    if (p[1] === "mode") { o.mode = p[2]; paint(); return; }
+    if (p[1] === "src") { o.src = p[2]; o.message = ""; paint(); return; }
+    if (p[1] === "sel") {
+      var src = Bank.sources()[parseInt(p[2], 10)];
+      if (!src) return;
+      if (o.sel[src.file]) delete o.sel[src.file];
+      else o.sel[src.file] = { all: true, parts: {} };
+      paint(); return;
+    }
+    if (p[1] === "part") {
+      var src2 = Bank.sources()[parseInt(p[2], 10)];
+      if (!src2) return;
+      var pt = parseInt(p[3], 10);
+      var cur = o.sel[src2.file] || { all: false, parts: {} };
+      cur.parts = cur.parts || {};
+      if (cur.all) { cur.all = false; cur.parts = {}; }
+      if (cur.parts[pt]) delete cur.parts[pt]; else cur.parts[pt] = true;
+      if (!Object.keys(cur.parts).length) delete o.sel[src2.file];
+      else o.sel[src2.file] = cur;
+      paint(); return;
+    }
+    if (p[1] === "start") { A.oneStart(); return; }
+    if (p[1] === "retry") { A.oneStart(); return; }
+    if (p[1] === "go") { A.oneBegin((o.job && o.job.items) || []); return; }
+    if (p[1] === "pick") { if (!st || st.checked[st.idx]) return; st.answers[st.idx] = parseInt(p[2], 10); paint(); return; }
+    if (p[1] === "check") { if (!st || st.answers[st.idx] == null) return; st.checked[st.idx] = true; paint(); return; }
+    if (p[1] === "next") { if (st && st.idx < st.questions.length - 1) { st.idx++; paint(); } return; }
+    if (p[1] === "prev") { if (st && st.idx > 0) { st.idx--; paint(); } return; }
+    if (p[1] === "finish") { A.oneFinish(); return; }
+    if (p[1] === "again") { s.oneExam = null; s.oneResult = null; o.phase = "setup"; o.items = 0; o.failed = []; paint(); return; }
+    if (p[1] === "quit") {
+      if (!window.confirm(tr("Start over and lose this exam?", "تبدأ من جديد وتضيع الاختبار ده؟"))) return;
+      clearInterval(A.oneTimerId);
+      s.oneExam = null; o.phase = "setup"; paint(); return;
+    }
+  });
+
+  document.addEventListener("change", function (e) {
+    var t2 = e.target;
+    if (!t2.getAttribute) return;
+    if (t2.getAttribute("data-file") === "one") {
+      var files = Array.prototype.slice.call(t2.files || []);
+      if (!files.length) return;
+      one().files = files;
+      one().message = "";
+      paint();
+      return;
+    }
+    if (t2.getAttribute("data-bind") === "oneCount") {
+      one().count = Math.max(1, Math.min(60, parseInt(t2.value, 10) || 10));
+      return;
+    }
+    if (t2.getAttribute("data-bind") === "oneTimer") { one().timer = !!t2.checked; return; }
+  });
+})();

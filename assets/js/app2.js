@@ -102,6 +102,7 @@
   A.remaining = function () {
     var st = A.s.exam;
     if (!st) return 0;
+    if (st.noTimer) return 999999;      /* the timer is an optional toggle, off by default */
     return Math.max(0, st.durationSec - Math.round((Date.now() - st.startedAt) / 1000));
   };
 
@@ -171,12 +172,13 @@
         '<div><div class="card-title">' + t("exam.question", { i: st.idx + 1, n: st.questions.length }) + "</div>" +
         '<div class="card-sub">' + t("exam.answered", { a: answered, n: st.questions.length }) + "</div></div>" +
         '<div class="spacer"></div>' +
-        '<span class="only-mobile"><span class="timer js-timer">' + A.icon("clock", 15) +
-          '<span class="js-timer-text">' + Engine.fmtClock(A.remaining()) + "</span></span></span>" +
+        (st.noTimer ? "" : '<span class="only-mobile"><span class="timer js-timer">' + A.icon("clock", 15) +
+          '<span class="js-timer-text">' + Engine.fmtClock(A.remaining()) + "</span></span></span>") +
         A.qLangSwitch(A.qLangNow(q)) +
         '<button class="btn btn-sm btn-ghost" data-act="exam:exit">' + t("exam.exit") + "</button>" +
       "</div>" +
       '<div class="bar only-mobile" style="margin-block-end:16px"><span style="width:' + Math.round((st.idx + 1) / st.questions.length * 100) + '%"></span></div>' +
+      (st.notice ? '<div class="exam-notice">' + A.esc(st.notice) + "</div>" : "") +
       '<div class="card pad-lg">' +
         '<div class="qmeta"><span class="badge ' + Engine.domainColor(q.domain) + '">' + Engine.domainName(q.domain) + "</span>" +
           A.codeChip(q.stmt || q.cap) +
@@ -198,13 +200,13 @@
       "</div>" +
       "</div>" +   /* /.exam-main */
       '<aside class="exam-side">' +
-      '<div class="card only-desktop">' +
+      (st.noTimer ? "" : '<div class="card only-desktop">' +
         '<div class="section-label">' + t("exam.timeLeft") + "</div>" +
         '<div class="timer js-timer" style="margin-block-start:8px;font-size:20px;padding:10px 16px">' + A.icon("clock", 17) +
         '<span class="js-timer-text">' + Engine.fmtClock(A.remaining()) + "</span></div>" +
         '<div class="bar" style="margin-block-start:14px"><span style="width:' + Math.round((st.idx + 1) / st.questions.length * 100) + '%"></span></div>' +
         '<div class="tiny muted" style="margin-block-start:8px">' + t("exam.question", { i: st.idx + 1, n: st.questions.length }) + "</div>" +
-      "</div>" +
+      "</div>") +
       '<div class="card"><div class="row-wrap" style="justify-content:space-between">' +
         '<div class="section-label">' + t("exam.palette") + "</div>" +
         '<div class="tiny muted">' + t("exam.legend", {

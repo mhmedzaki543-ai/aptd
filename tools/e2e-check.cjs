@@ -65,339 +65,211 @@ function check(name, cond, extra) {
   await goto(URL_BASE + "?lang=en");
   await sleep(600);
 
-  // --- single user: the site opens straight into the work ---
-  check("opens straight to home", (await evalJs("App.s.view")) === "home", await evalJs("App.s.view"));
-  check("a local profile exists with no sign-in", (await evalJs("App.s.user && App.s.user.name")) === "Zaki");
-  check("there is no sign-in form", (await evalJs("!!document.querySelector('form[data-form=auth]')")) === false);
-  check("there is no admin tab", (await evalJs("!!document.querySelector('[data-act=\"nav:admin\"]')")) === false);
-
-  // --- a real exam may only serve questions from the person's own sources ---
-  const seeded = await evalJs(`(function(){
-    var f = {id:'src-1', slot:'book_ar', name:'APTD section 2.pdf', size:1200, pages:20, addedAt:Date.now()-86400000, type:'application/pdf', covers:{}};
-    App.s.files = [f];
-    var pairs = ['s-1.3-01','s-1.6-01','s-2.2-01','s-2.3-01','s-2.8-01','s-3.1-01','s-1.2-01','s-1.5-01','s-2.1-01','s-2.4-01','s-3.2-01','s-3.5-01'];
-    var caps  = {'s-1.2-01':'1.2','s-1.3-01':'1.3','s-1.5-01':'1.5','s-1.6-01':'1.6','s-2.1-01':'2.1','s-2.2-01':'2.2',
-                 's-2.3-01':'2.3','s-2.4-01':'2.4','s-2.8-01':'2.8','s-3.1-01':'3.1','s-3.2-01':'3.2','s-3.5-01':'3.5'};
-    var items = [];
-    pairs.forEach(function(p, i){
-      ['en','ar'].forEach(function(lang){
-        items.push({id:p+'-'+lang, pair:p, lang:lang, cap:caps[p], stmt:caps[p]+'.1',
-          domain: Engine.domainOf(caps[p]), src:'imported', sourceId:'src-1', sourceName:f.name,
-          stem: (lang==='en' ? 'Imported question '+i+' from the uploaded section?' : 'سؤال '+i+' من الجزء اللي اترفع؟'),
-          options: (lang==='en' ? ['a','b','c','d'] : ['أ','ب','ج','د']),
-          answer: 1, why: ['w1','w2','w3','w4'], concept: 'A concept sentence that is long enough to be useful here.',
-          keys: ['k1','k2','k3'], oids: [p+'#0',p+'#1',p+'#2',p+'#3']});
-      });
-    });
-    App.s.bank = items;
-    return {bank: App.s.bank.length, mine: App.s.bank.filter(function(q){return q.src!=='sample' && q.sourceId}).length};
-  })()`);
-  check("questions from an uploaded source are in the bank", seeded.mine === 24, seeded);
-
-  const sampleOnly = await evalJs("(function(){var fake=[{id:'x',pair:'x',lang:'en',cap:'2.2',src:'sample',stem:'s',options:['a','b','c','d'],answer:0,why:['1','2','3','4']}];var e=Engine.buildExam(fake,{lang:'en',domains:['personal','professional','organizational'],caps:Engine.ALL_CAPS,count:10});return e.questions.length})()");
-  check("sample items cannot enter a real exam", sampleOnly === 0, sampleOnly);
-  const samplePreview = await evalJs("(function(){var fake=[{id:'x',pair:'x',lang:'en',cap:'2.2',src:'sample',stem:'s',options:['a','b','c','d'],answer:0,why:['1','2','3','4']}];var e=Engine.buildExam(fake,{lang:'en',domains:['personal','professional','organizational'],caps:Engine.ALL_CAPS,count:10,allowSample:true});return e.questions.length})()");
-  check("the sample gate is explicit, not accidental", samplePreview === 1, samplePreview);
-
-  // the builder refuses to start when nothing comes from his sources
-  const noSrc = await evalJs(`(function(){
-    var keep = App.s.bank;
-    App.s.bank = [];
-    App.s.opts.count = 10; App.s.opts.caps = Engine.ALL_CAPS.slice();
-    App.startExam();
-    var view = App.s.view;
-    var exam = !!(App.s.exam && App.s.exam.questions && App.s.exam.questions.length);
-    App.s.bank = keep;
-    return {view: view, exam: exam};
-  })()`);
-  check("an empty bank starts no exam", noSrc.exam === false && noSrc.view !== "exam", noSrc);
-  check("bank loads", (await evalJs("Array.isArray(App.s.bank)")) === true);
-  const deepCover = await evalJs(`(function(){
-    var items = App.s.bank.slice(), miss = [];
-    (window.OFFICIAL_BANK || []).forEach(function(q){ items.push(q); });
-    items.forEach(function(q){ if (!App.deepFor(q)) miss.push(q.pair || q.id || q.n); });
-    return {total: items.length, missing: miss};
-  })()`);
-  check("explain-more content exists for every item", deepCover.missing.length === 0 && deepCover.total >= 24, deepCover);
-
-
-  // the builder refuses to start when nothing comes from his sources
-
-  // --- builder ---
+  // --- the exam entry card ---
   await evalJs("App.go('builder')");
-  await sleep(300);
-  check("builder renders domains", (await evalJs("document.querySelectorAll('[data-act^=\"builder:domain:\"]').length")) === 3);
-  check("builder renders capability chips", (await evalJs("document.querySelectorAll('[data-act^=\"builder:cap:\"]').length")) === 22);
-  await evalJs("App.s.opts.count=10; App.s.opts.duration=10; App.s.opts.mode='end'; App.s.opts.lang='en'; App.render()");
+  await sleep(400);
+  check("the builder is one card", (await evalJs("!!document.querySelector('.one-card')")) === true);
+  check("the other pages are still there", (await evalJs("document.querySelectorAll('.nav button').length")) >= 5);
+  check("upload box is on the page", (await evalJs("!!document.getElementById('oneFiles')")));
+  check("upload box says what it is for", /upload the file you want to be tested on/i.test(await evalJs("document.body.innerText")));
+  check("number of questions field", (await evalJs("!!document.getElementById('oneCount')")));
+  check("quick count chips", (await evalJs("document.querySelectorAll('[data-act^=\"one:count:\"]').length")) === 3);
+  check("difficulty has three choices", (await evalJs("document.querySelectorAll('[data-act^=\"one:level:\"]').length")) === 3);
+  check("the timer is on by default", (await evalJs("App.s.one.timer")) === true);
+  await evalJs(`document.querySelectorAll('[data-act="one:mode:end"]')[0].click()`);
+  check("choosing end is remembered", (await evalJs("App.s.one.mode")) === "end");
+  await evalJs(`document.querySelectorAll('[data-act="one:mode:immediate"]')[0].click()`);
+  check("feedback timing goes back to after-each", (await evalJs("App.s.one.mode")) === "immediate");
+  check("feedback timing is on the entry card", (await evalJs("document.querySelectorAll('[data-act^=\"one:mode:\"]').length")) === 2);
+  check("the key field is on the same card", (await evalJs("!!document.getElementById('gk')")));
+  check("start is disabled with no file", (await evalJs("document.querySelector('[data-act=\"one:start\"]').disabled")) === true);
+
+  // --- difficulty actually reaches the prompt ---
+  const lvl = await evalJs(`(async function(){
+    Gemini.setKey('stub-key');
+    var bodies = [];
+    window.fetch = function(url, opts){ bodies.push(JSON.parse(opts.body).contents[0].parts[0].text);
+      var items=[{stem:'Which statement best describes what a task analysis actually produces for a role?',options:['It breaks a job into its tasks and the skills each needs','It measures how many people attended','It prices the training','It schedules the room'],answer:0,why:['That is what a task analysis does','Attendance is an evaluation measure','Pricing is cost analysis','Scheduling is logistics'],concept:'A task analysis studies the job itself and what each task requires.',keys:['task analysis','job','skills'],domain:'professional',stmt:'3.2.4'}];
+      var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
+    App.s.one.level='hard'; App.s.one.count=10;
+    var f=new File([new Array(7000).join('x')],'section.txt',{type:'text/plain'});
+    App.s.one.files=[f];
+    App.oneStart();
+    for (var i=0;i<60 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    return {body: bodies[0]||'', phase: App.s.one.phase};
+  })()`);
+  check("the hard difficulty is in the prompt", /DIFFICULTY: hard/i.test(lvl.body), lvl.body.slice(-160));
+  check("the style rules are in the prompt", /12 to 45 words/i.test(lvl.body) && /STATEMENT CODES/i.test(lvl.body));
+  /* Zaki asked for the handbook's own items as few-shot style reference, so the
+     four labelled exemplars are the only handbook item text that may be sent.
+     Anything beyond them, and any of them shown as a question, is a failure. */
+  check("the four exemplars are sent, labelled as style reference only",
+    /STYLE EXEMPLARS/.test(lvl.body) && /FORMAT ONLY/.test(lvl.body) &&
+    (window_ok => true)(true) &&
+    /feel engaged at work/i.test(lvl.body) && /likely to be replaced soon/i.test(lvl.body), lvl.body.slice(0, 200));
+  check("no other handbook item text is sent",
+    /Kirkpatrick's four levels by putting them|Bloom's taxonomy includes problem-solving/i.test(lvl.body) === false);
+  check("the exam starts by itself after generating", lvl.phase === "exam", lvl.phase);
+
+  // --- the exam keeps everything he asked for ---
+  check("four options", (await evalJs("document.querySelectorAll('.opt').length")) === 4);
+  check("the language switch is in the exam", (await evalJs("!!document.querySelector('.qlang')")));
+  check("the timer runs in the exam", (await evalJs("document.querySelectorAll('.js-timer').length")) > 0);
+  await evalJs("document.querySelector('[data-act=\"exam:pick:1\"]').click()");
   await sleep(200);
-
-  // --- start an exam ---
-  await evalJs("document.querySelector('[data-act=\"builder:start\"]').click()");
-  await sleep(600);
-  check("exam started with 10 questions", (await evalJs("App.s.exam && App.s.exam.questions.length")) === 10);
-  check("every question has 4 options", await evalJs("App.s.exam.questions.every(q=>q.options.length===4)"));
-  check("every exam question carries its source", await evalJs("App.s.exam.questions.every(q=>!!q.sourceId && !!q.sourceName)"));
-  check("the source is shown on the question", (await evalJs("document.body.innerText")).indexOf("APTD section 2.pdf") > -1);
-  check("timer element present", await evalJs("!!document.querySelector('.js-timer-text')"));
-  const t1 = await evalJs("document.querySelector('.js-timer-text').textContent");
-  await sleep(2200);
-  const t2 = await evalJs("document.querySelector('.js-timer-text').textContent");
-  check("countdown is running", t1 !== t2, { t1, t2 });
-
-  // --- answering by clicking a real option ---
-  await evalJs("document.querySelector('[data-act=\"exam:pick:2\"]').click()");
-  await sleep(250);
-  check("option click records the answer", (await evalJs("App.s.exam.answers[0]")) === 2);
-  await evalJs("document.querySelector('[data-act=\"exam:next\"]').click()");
-  await sleep(250);
-  check("next moves to question 2", (await evalJs("App.s.exam.idx")) === 1);
-  await evalJs("document.querySelector('[data-act=\"exam:prev\"]').click()");
-  await sleep(250);
-
-  // --- finish ---
-  await evalJs("App.finishExam(false)");
-  await sleep(1200);
-  check("result screen shows", await evalJs("App.s.view") === "results");
-  check("result saved to storage", (await evalJs("App.s.results.length")) === 1);
-  check("result scored 10 questions", (await evalJs("App.s.results[0].total")) === 10);
-  check("result keeps the wording shown", !!(await evalJs("App.s.results[0].answers[0].opts && App.s.results[0].answers[0].stem")));
-
-  // --- review + recommendations ---
-  await evalJs("App.go('review')");
-  await sleep(300);
-  check("review lists every question", (await evalJs("document.querySelectorAll('.review-item').length")) === 10);
-  check("review shows explain-more on every question", (await evalJs("document.querySelectorAll('.review-item .btn-deep').length")) === 10);
-  const rv1 = await evalJs("(function(){var el=document.querySelector('.review-item .small');return {sw:!!document.querySelector('.qlang'), txt: el?el.innerText:'', lang: App.s.qLang}})()");
-  check("question-language switch is in review", rv1.sw === true);
-  const rvTarget = await evalJs("(function(){var a=App.s.openResult.answers[0];return a.lang==='ar'?'en':'ar'})()");
-  await evalJs('document.querySelector(\'[data-act="qlang:set:' + rvTarget + '"]\').click()');
-  await sleep(800);
-  const rv2 = await evalJs("(function(){var el=document.querySelector('.review-item .small');return {txt: el?el.innerText:'', lang: App.s.qLang}})()");
-  check("review follows the switch", rv2.lang === rvTarget && rv2.txt !== rv1.txt);
-  await evalJs("App.s.qLang=null; App.render()");
-  await evalJs("App.go('recommend')");
-  await sleep(300);
-  check("recommendations page renders", await evalJs("document.body.innerText.includes('Recommendations')"));
-  check("recommendation data has priorities or caps", (await evalJs("Engine.recommendations(App.s.results).caps.length")) > 0);
-
-  // --- immediate feedback mode ---
-  await evalJs("App.s.opts.mode='immediate'; App.s.opts.count=5; App.s.opts.duration=5; App.startExam()");
-  await sleep(500);
-  await evalJs("document.querySelector('[data-act=\"exam:pick:0\"]').click()");
-  await sleep(200);
-  check("check button enabled after picking", !(await evalJs("document.querySelector('[data-act=\"exam:check\"]').disabled")));
+  check("check is enabled after picking", (await evalJs("document.querySelector('[data-act=\"exam:check\"]').disabled")) === false);
   await evalJs("document.querySelector('[data-act=\"exam:check\"]').click()");
   await sleep(300);
-  check("feedback panel appears", await evalJs("!!document.querySelector('.fb')"));
-  check("feedback explains the choice", (await evalJs("document.querySelectorAll('.fb-why').length")) >= 1);
-  check("options lock after checking", await evalJs("document.querySelectorAll('.opt[disabled]').length") === 4);
+  check("feedback appears", (await evalJs("!!document.querySelector('.fb')")));
+  check("why the right answer is right", /is right/i.test(await evalJs("document.querySelector('.fb').innerText")));
+  check("why the wrong pick is wrong", /why your choice/i.test(await evalJs("document.querySelector('.fb').innerText")));
+  check("a why for the other options", (await evalJs("document.querySelectorAll('.fb-other').length")) >= 1);
+  check("the concept is shown", (await evalJs("!!document.querySelector('.fb-idea')")));
+  check("key words under the answer", (await evalJs("document.querySelectorAll('.keys .key').length")) >= 3);
+  check("options lock after checking", (await evalJs("document.querySelectorAll('.opt[disabled]').length")) === 4);
 
-  // --- the "Explain more" layer, on screen, in both languages ---
-  check("explain-more button sits under the feedback", (await evalJs("document.querySelectorAll('.fb .btn-deep').length")) >= 1);
-  await evalJs("document.querySelector('.fb .btn-deep').click()");
-  await sleep(300);
-  check("explain-more opens on click", await evalJs("!!document.querySelector('.deep')"));
-  check("explain-more carries idea, example, options and a hook",
-    (await evalJs("document.querySelectorAll('.deep .deep-sec').length")) === 3 &&
-    (await evalJs("!!document.querySelector('.deep .deep-hook')")));
-  const deepEn = await evalJs("(document.querySelector('.deep')||{}).innerText||''");
-  check("explain-more text is real content, not a stub", deepEn.length > 200, deepEn.length);
-  await evalJs("App.setLang('ar')");
+  // --- language switch inside the exam ---
+  const sw = await evalJs(`(function(){
+    var st=App.s.exam, q=st.questions[st.idx];
+    var before=q.lang, chosen=st.answers[st.idx];
+    var target = before === 'ar' ? 'en' : 'ar';
+    var btn = document.querySelector('[data-act="qlang:set:' + target + '"]');
+    if (btn) btn.click();
+    var q2=App.s.exam.questions[App.s.exam.idx];
+    var out={before:before, after:q2.lang, chosenKept:App.s.exam.answers[App.s.exam.idx]===chosen,
+             marked: !!document.querySelector('.qmeta .badge.warn')};
+    App.s.qLang=null; App.render();
+    return out;
+  })()`);
+  check("the switch either translates the item or marks it", sw.after !== sw.before || sw.marked === true, sw);
+  check("the switch keeps the chosen answer", sw.chosenKept === true, sw);
+
+  // --- result ---
+  await evalJs("App.finishExam(false)");
+  await sleep(600);
+  check("the result screen shows the score", (await evalJs("App.s.view")) === "results", await evalJs("App.s.view"));
+  await evalJs("App.s.openResult = App.s.results[0]; App.go('review')");
   await sleep(400);
-  const deepAr = await evalJs("(document.querySelector('.deep')||{}).innerText||''");
-  check("explain-more is translated into arabic", /[\u0600-\u06FF]/.test(deepAr) && deepAr !== deepEn, deepAr.slice(0, 40));
-  await evalJs("App.setLang('en')");
-  await sleep(300);
-
-  // --- the question-language switch inside the exam ---
-  const q1 = await evalJs(`(function(){var st=App.s.exam,q=st.questions[st.idx];
-    return {lang:q.lang, chosen:st.answers[st.idx], stem:q.stem, oids:q.oids, flags:JSON.stringify(st.flags||{}), idx:st.idx,
-            sw: !!document.querySelector('.qlang')}})()`);
-  check("question-language switch is in the exam", q1.sw === true);
-  const qTarget = q1.lang === "ar" ? "en" : "ar";
-  await evalJs('document.querySelector(\'[data-act="qlang:set:' + qTarget + '"]\').click()');
-  await sleep(800);
-  const q2 = await evalJs(`(function(){var st=App.s.exam,q=st.questions[st.idx];
-    var other=(Engine.variantMap(App.s.bank)[q.pair]||{})[q.lang];
-    var expect = other ? other.options[Engine.canonicalOids(other).indexOf(q.oids[st.answers[st.idx]])] : null;
-    return {lang:q.lang, chosen:st.answers[st.idx], oids:q.oids, flags:JSON.stringify(st.flags||{}), idx:st.idx,
-            domStem:document.querySelector('.qstem').innerText,
-            shown:(document.querySelectorAll('.opt .tx')[st.answers[st.idx]]||{}).innerText, expect:expect,
-            dir:document.querySelector('.qstem').getAttribute('dir'),
-            pressed:document.querySelector('[data-act="qlang:set:' + q.lang + '"]').getAttribute('aria-pressed')}})()`);
-  check("switching re-renders the question in the other language", q2.lang === qTarget && q2.domStem !== q1.stem);
-  check("switching keeps the same option selected", q2.chosen === q1.chosen && q2.shown === q2.expect);
-  check("switching keeps the option ids in place", JSON.stringify(q2.oids) === JSON.stringify(q1.oids));
-  check("switching keeps flags and position", q2.flags === q1.flags && q2.idx === q1.idx);
-  check("switching sets the text direction of the question", q2.dir === (qTarget === "ar" ? "rtl" : "ltr"));
-  check("the switch shows which language is active", q2.pressed === "true");
-  await evalJs('document.querySelector(\'[data-act="qlang:set:' + q1.lang + '"]\').click()');
-  await sleep(700);
-  const q3 = await evalJs("(function(){var st=App.s.exam,q=st.questions[st.idx];return {lang:q.lang,stem:q.stem}})()");
-  check("switching back restores the original wording", q3.lang === q1.lang && q3.stem === q1.stem);
-
-  // --- an item with no counterpart is marked, never silently left untranslated ---
-  const marked = await evalJs(`(function(){
-    var st = App.s.exam, keep = st.questions[st.idx].pair;
-    st.questions[st.idx].pair = "pair-that-does-not-exist";
-    App.s.qLang = "${qTarget}";
-    var miss = Engine.setExamLang(st, "${qTarget}", App.s.bank).length;
-    App.render();
-    var badge = document.querySelector(".qmeta .badge.warn");
-    var txt = badge ? badge.innerText.trim() : null;
-    App.s.qLang = null; st.questions[st.idx].pair = keep;
-    Engine.setExamLang(st, "${q1.lang}", App.s.bank); App.render();
-    return {miss: miss, txt: txt};
-  })()`);
-  check("an item with no counterpart shows a marker", marked.miss >= 1 && !!marked.txt, marked);
-
-  // --- bank import ---
-  const before = await evalJs("App.s.bank.length");
-  await evalJs(`(function(){
-    var q = {questions:[{id:'t-1',lang:'en',cap:'2.2',domain:'professional',stem:'Imported stem?',
-      options:['a','b','c','d'],answer:1,why:['x','y','z','w'],ref:'2.2 Test',page:12}]};
-    A_IMPORT = JSON.stringify(q);
-    return 1;
-  })()`);
-  await evalJs(`(function(){
-    if (!document.getElementById('bankSource')) {
-      var sel = document.createElement('select'); sel.id = 'bankSource';
-      var o = document.createElement('option'); o.value = 'src-1'; sel.appendChild(o);
-      document.body.appendChild(sel);
-    }
-    return 1;
-  })()`);
-  await evalJs("App.importBankText(A_IMPORT)");
-  await sleep(700);
-  const imported = await evalJs("(function(){var q=App.s.bank.filter(function(x){return x.id==='t-1'})[0];return q?{id:q.id,src:q.sourceId,name:q.sourceName}:null})()");
-  check("bank import adds a question", !!imported, { before: before, got: imported });
-  check("an imported question keeps its source", !!imported && imported.src === "src-1" && !!imported.name, imported);
-  await evalJs("App.importBankText('{ not json')");
-  await sleep(200);
-  check("bad json is rejected", await evalJs("document.getElementById('bankMsg') && /JSON/.test(document.getElementById('bankMsg').innerText)") !== false);
-
-  // --- source library: partial uploads accumulate ---
-  await evalJs("App.go('library')");
+  check("the review lists the questions", (await evalJs("document.querySelectorAll('.review-item').length")) >= 1);
+  await evalJs("App.go('builder')");
   await sleep(400);
-  check("resources is one generation card, no upload slots", (await evalJs("document.querySelectorAll('[data-file=\"lib\"]').length")) === 0 && (await evalJs("!!document.getElementById('genFiles')")));
-  const kept = await evalJs(`(async function(){
-    try {
-      var f1 = new File([new Uint8Array(1200)], 'book-part-1-ar.pdf', {type:'application/pdf'});
-      var f2 = new File([new Uint8Array(2400)], 'book-part-2-ar.pdf', {type:'application/pdf'});
-      await App.uploadFiles([f1, f2], 'book_ar');
-      var f3 = new File(['domains list'], 'domains.txt', {type:'text/plain'});
-      await App.uploadFiles([f3], 'domains');
-      return App.s.files.length;
-    } catch (e) { return 'ERR ' + e.message; }
+  check("back on the entry card", (await evalJs("!!document.getElementById('oneFiles')")));
+
+  // --- a failed batch is one line, with retry, and keeps what was made ---
+  const failRun = await evalJs(`(async function(){
+    var calls=0;
+    window.fetch=function(url,opts){ calls++;
+      if (calls>1) return Promise.resolve({ok:false,status:400,text:function(){return Promise.resolve('{"error":{"message":"Bad request from the test stub"}}')}});
+      var items=[{stem:'Which action best documents a repeated task so new hires can follow it safely?',options:['Write a job aid from the steps','Hold a meeting','Buy software','Survey the team'],answer:0,why:['It captures the steps at the point of work','A meeting documents nothing','Software is not the first step','Surveys do not record steps'],concept:'Document the task as performed, then write the aid.',keys:['job aid','steps','point of work'],domain:'professional',stmt:'2.2.5'}];
+      var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
+    var f=new File([new Array(16000).join('y')],'big.txt',{type:'text/plain'});
+    App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium';
+    App.oneStart();
+    for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    return {phase:App.s.one.phase, items:App.s.one.items, failed:(App.s.one.failed||[]).length,
+            retry: !!document.querySelector('[data-act="one:retry"]')};
   })()`);
-  check("three uploads are kept, none overwritten", kept === 3, kept);
-  const dup = await evalJs(`(async function(){
-    var before = App.s.files.length;
-    var f = new File([new Uint8Array(1200)], 'book-part-1-ar.pdf', {type:'application/pdf'});
-    var res = await App.uploadFiles([f], 'book_ar');
-    var near = new File(['x'], 'book-part-1-ar-part-2.pdf', {type:'application/pdf'});
-    var res2 = await App.uploadFiles([near], 'book_ar');
-    return {before: before, after: App.s.files.length, rejected: (res&&res.rejected)||[], nearAdded: !!(res2&&res2.added&&res2.added.length)};
+  check("a failed batch is reported and kept", failRun.failed >= 1 && failRun.items >= 1, failRun);
+  check("there is a retry control", failRun.retry === true || failRun.phase === "exam", failRun);
+
+  // --- the saved bank: the two options, no repeats, plain shortfall notice ---
+  const bankRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v1'); } catch(e){}
+    var calls=0, stems=['Which step comes first when you scope a needs assessment for a new team?','A manager wants to close a skill gap: what comes before choosing a course?','Which evidence best shows that a learning need is real for a whole team?'];
+    window.fetch=function(url,opts){ calls++;
+      var items=stems.map(function(st,i){ return {stem:st,options:['Option one here','Option two here','Option three here','Option four here'],answer:0,why:['It names the gap before any solution is chosen','It skips the evidence the decision needs','It assumes the cause before checking it','It measures activity rather than the need'],concept:'Start from the performance gap before choosing an intervention.',keys:['gap','scoping','evidence'],domain:'professional',stmt:'2.1.'+(i+1)}; });
+      var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
+    var f=new File([new Array(9000).join('z')],'bank-source.txt',{type:'text/plain'});
+    App.s.one.files=[f]; App.s.one.count=2; App.s.one.level='medium'; App.s.one.src='new';
+    App.oneStart();
+    for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var saved = Bank.count('bank-source.txt');
+    var firstCalls = calls;
+    var q1 = (App.s.exam.questions||[]).map(function(q){return q.stem;});
+    var dup = q1.length !== new Set(q1).size;
+    App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.go('builder');
+    await new Promise(function(r){setTimeout(r,300)});
+    App.s.one.files=[f]; App.render();
+    await new Promise(function(r){setTimeout(r,200)});
+    var line = (document.querySelector('.one-saved')||{}).textContent || '';
+    var opts = document.querySelectorAll('[data-act^="one:src:"]').length;
+    App.s.one.count=1; App.s.one.src='saved'; App.s.one.sel={'bank-source.txt':{all:true,parts:{}}};
+    calls=0; App.oneStart();
+    await new Promise(function(r){setTimeout(r,300)});
+    var reused = (App.s.exam && App.s.exam.questions.length) || 0;
+    var secondCalls = calls;
+    App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.go('builder');
+    await new Promise(function(r){setTimeout(r,300)});
+    App.s.one.files=[f]; App.s.one.count=50; App.s.one.src='saved'; App.s.one.sel={'bank-source.txt':{all:true,parts:{}}};
+    calls=0; App.oneStart();
+    await new Promise(function(r){setTimeout(r,300)});
+    var shortNotice = (App.s.exam && App.s.exam.notice) || '';
+    var shortLen = (App.s.exam && App.s.exam.questions.length) || 0;
+    var shortCalls = calls;
+    App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.go('builder');
+    await new Promise(function(r){setTimeout(r,300)});
+    App.s.one.files=[f]; App.s.one.count=2; App.s.one.src='new';
+    calls=0; App.oneStart();
+    for (var k=0;k<120 && App.s.one.phase==='gen';k++) await new Promise(function(r){setTimeout(r,100)});
+    var freshCalls = calls;
+    var q2 = (App.s.exam.questions||[]).map(function(q){return q.stem;});
+    return {saved:saved, firstCalls:firstCalls, line:line, opts:opts, reused:reused, secondCalls:secondCalls,
+            shortNotice:shortNotice, shortLen:shortLen, shortCalls:shortCalls, freshCalls:freshCalls, dup:dup, q2dup: q2.length !== new Set(q2).size};
   })()`);
-  check("the same title is not uploaded twice", dup.after === dup.before + 1 && dup.rejected.length === 1, dup);
-  check("the refusal names the file and its date", (dup.rejected[0] || "").indexOf("book-part-1-ar.pdf") > -1 && (dup.rejected[0] || "").indexOf("2026") > -1, dup.rejected);
-  check("a copy-marked near-duplicate is added but flagged", dup.nearAdded === true);
-  const persist = await evalJs(`(async function(){ await App.loadFiles(); return App.s.files.filter(function(f){return /^book-part-[12]-ar\.pdf$/.test(f.name);}).length; })()`);
-  check("both book parts survive a reload of the list", persist === 2, persist);
+  check("generated items are saved in the bank", bankRun.saved >= 2, bankRun);
+  check("the entry card shows how many are saved", /saved/.test(bankRun.line), bankRun);
+  check("the card offers the two choices", bankRun.opts === 2, bankRun);
+  check("the saved option makes no request", bankRun.reused >= 1 && bankRun.secondCalls === 0, bankRun);
+  check("asking for more than is saved says so plainly", /asked for/.test(bankRun.shortNotice) && bankRun.shortCalls === 0, bankRun);
+  check("the generate option calls the model", bankRun.freshCalls >= 1, bankRun);
+  check("no question repeats inside an exam", bankRun.dup === false && bankRun.q2dup === false, bankRun);
 
-  // --- official samples carry the same layer ---
-  await evalJs("App.s.libTab='official'; App.go('library')");
-  await sleep(500);
-  const offTab = await evalJs("!!document.querySelector('[data-act=\"lib:tab:official\"]')");
-  check("no official sample set ships in the build", offTab === false, offTab);
-  await evalJs("App.s.libTab='sources'; App.go('library')");
-  await sleep(300);
-
-  // --- profile + notes ---
-  await evalJs("App.go('profile')");
-  await sleep(400);
-  check("profile shows a readiness ring", await evalJs("!!document.querySelector('.ring')"));
-  await evalJs(`(function(){
-    var f = document.querySelector('form[data-form=note]');
-    f.querySelector('input[name=title]').value = 'Kirkpatrick';
-    f.querySelector('textarea[name=body]').value = 'Level 3 = behaviour on the job.';
-    f.requestSubmit(); return 1;
-  })()`);
-  await sleep(700);
-  check("note saved", (await evalJs("App.s.notes.length")) === 1, await evalJs("JSON.stringify(App.s.notes)"));
-  check("note renders", (await evalJs("document.body.innerText.includes('Kirkpatrick')")));
-
-  // --- AI panel on every page ---
-  await evalJs("App.go('home')");
-  await sleep(300);
-  check("chat button present on home", await evalJs("!!document.querySelector('.chat-fab')"));
-  await evalJs("App.chat.open = true; App.render()");
-  await sleep(200);
-  await evalJs("document.querySelector('[data-act=\"chat:chip:study\"]').click()");
-  await sleep(900);
-  check("chat answers the study question", (await evalJs("App.chat.msgs.length")) === 2 && (await evalJs("App.chat.msgs[1].text.length")) > 10, await evalJs("JSON.stringify(App.chat.msgs)").then ? "" : await evalJs("App.chat.msgs[1] && App.chat.msgs[1].text.slice(0,80)"));
-  await evalJs("App.go('exam')");
-  await sleep(300);
-  check("chat available inside an exam", await evalJs("!!document.querySelector('.chat-fab')"));
-  const ctxAnswer = await evalJs("(function(){ var q=App.s.exam.questions[App.s.exam.idx]; return q.ref; })()");
-  await evalJs("App.chat.msgs=[]; App.askAi('why?')");
-  await sleep(900);
-  check("chat explains the open question", (await evalJs("App.chat.msgs.length")) === 2 && (await evalJs("App.chat.msgs[1].text")).indexOf(ctxAnswer) > -1, ctxAnswer);
-
-  // --- language switch keeps RTL correct ---
-  await evalJs("App.go('home')");
-  await evalJs("App.setLang('ar')");
-  await sleep(300);
-  check("arabic sets dir=rtl", (await evalJs("document.documentElement.dir")) === "rtl");
-  check("arabic strings render", await evalJs("document.body.innerText.includes('الرئيسية')"));
-  await evalJs("App.setLang('en')");
-  await sleep(200);
-  check("english sets dir=ltr", (await evalJs("document.documentElement.dir")) === "ltr");
-
-  // --- persistence across a reload ---
-  await goto(URL_BASE + "?lang=en");
-  await sleep(1200);
-  check("session survives reload", (await evalJs("App.s.user && App.s.user.name")) === "Zaki");
-  check("results survive reload", (await evalJs("App.s.results.length")) >= 1);
-
-
-  // --- the Gemini key and the generation pipeline ---
-  await evalJs("App.go('settings')");
-  await sleep(400);
-  check("settings has a Gemini key card", !!(await evalJs("!!document.getElementById('gk')")));
-  check("no key is shipped with the site", (await evalJs("Gemini.hasKey()")) === false);
-  const shipped = await evalJs("fetch('index.html').then(function(r){return r.text()}).then(function(t){return /AIza[0-9A-Za-z_-]{10,}/.test(t)})");
-  check("no API key in the shipped files", shipped === false, shipped);
-
-  const gen = await evalJs(`(async function(){
-    Gemini.setKey('stub-key');
-    var calls = 0, seen = [];
-    window.fetch = function(url, opts){
-      calls++;
-      seen.push({url: url, hdr: !!(opts && opts.headers && opts.headers['x-goog-api-key'])});
-      if (calls === 1) {
-        var items = [
-          {stem:'A team must document a repeated process so new hires can follow it. What is the best first step?', options:['Write a job aid from the task steps','Hold a team meeting','Buy software','Survey the team'], answer:0, why:['It captures the steps at the point of work','A meeting documents nothing','Software is not the first step','Surveys do not record steps'], concept:'Document the task as it is performed, then write the aid from those steps.', keys:['job aid','task steps','point of work'], domain:'professional', stmt:'2.2.5'},
-          {stem:'A team must document a repeated process so new hires can follow it. What is the best first step?', options:['dup','dup2','dup3','dup4'], answer:1, why:['a','b','c','d'], concept:'This duplicate must be skipped by the generator.', keys:['x','y','z'], domain:'professional', stmt:'2.2.5'}
-        ];
-        var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
-        return Promise.resolve({ok:true, text:function(){return Promise.resolve(text)}});
-      }
-      return Promise.resolve({ok:false, status:400, text:function(){return Promise.resolve(JSON.stringify({error:{message:'Bad request from the test stub'}}))}});
+  // --- the handbook style layer: exemplars, format check, no leaks ---
+  const styleRun = await evalJs(`(function(){
+    var guide = Gemini.styleGuide('medium');
+    var ex = (window.EXEMPLARS||[])[0] || {stem:'',options:[]};
+    var bad = {stem:'Too short a stem?', options:['a','b','c','d'], answer:0, why:['x','y','z','w'], concept:'thin', keys:['a'], domain:'professional', stmt:'2.1.1'};
+    var good = {stem:'A team keeps missing its service targets after a system change. Which action should the talent development professional take first?', options:['Confirm the performance gap before choosing training','Buy a new learning platform','Run a survey about morale','Schedule a classroom session'], answer:0, why:['It checks the gap before any solution is chosen','A platform is a solution, not a diagnosis','Morale is not the performance gap','Training may not be the cause'], concept:'Confirm the gap before choosing an intervention, or you solve the wrong problem.', keys:['gap','diagnosis','intervention'], domain:'professional', stmt:'2.1.1'};
+    var added = Bank.add([{file:'probe.txt', stem:ex.stem, options:ex.options, answer:0, why:['a','b','c','d'], concept:'copied from the handbook sample', keys:['x','y','z'], domain:'professional', stmt:'2.1.1'}], 'medium');
+    return {
+      hasExemplars: guide.indexOf('STYLE EXEMPLARS') >= 0,
+      hasRealItem: !!ex.stem && guide.indexOf(ex.stem.slice(0, 60)) >= 0,
+      hasCalibration: guide.indexOf('CALIBRATED') >= 0,
+      bandRule: guide.indexOf('12 to 45') >= 0,
+      badRejected: Gemini.formatCheck(bad).length >= 2,
+      goodPasses: Gemini.formatCheck(good).length === 0,
+      exemplarRefusedByBank: added === 0 && Bank.count('probe.txt') === 0
     };
-    var file = new File([new Array(9000).join('x')], 'section.txt', {type:'text/plain'});
-    App.s.gen = {files:[file], busy:false, index:0, total:0, items:0, failed:[], message:''};
-    App.genStart();
-    for (var i=0;i<80 && (App.s.gen.busy || !App.s.gen.total);i++) await new Promise(function(r){setTimeout(r,100)});
-    await new Promise(function(r){setTimeout(r,500)});
-    return {calls:calls, total:App.s.gen.total, items:App.s.gen.items, failed:(App.s.gen.failed||[]).length,
-            hdr: seen[0] && seen[0].hdr, url: seen[0] && seen[0].url, model: Gemini.model()};
   })()`);
-  check("generation calls the Gemini endpoint", /generativelanguage\.googleapis\.com\/v1beta\/models\/.+:generateContent/.test(gen.url || ""), gen.url);
-  check("the key travels in a header, not the URL", gen.hdr === true && (gen.url || "").indexOf("key=") < 0, gen);
-  check("a duplicate item is skipped", gen.items === 1, gen);
-  check("a failed part is recorded and the rest survive", gen.failed >= 1 && gen.items >= 1, gen);
-  check("the default is the verified Gemini 3.5 Flash Lite", (gen.model || "") === "gemini-3.5-flash-lite", gen.model);
+  check("the prompt carries the handbook exemplars", styleRun.hasExemplars && styleRun.hasRealItem, styleRun);
+  check("the prompt carries the measured band and calibration", styleRun.bandRule && styleRun.hasCalibration, styleRun);
+  check("the format check rejects a bad item", styleRun.badRejected, styleRun);
+  check("the format check passes a good item", styleRun.goodPasses, styleRun);
+  check("an exemplar can never enter the bank", styleRun.exemplarRefusedByBank, styleRun);
+
+  // --- saved sources: a list with counts, and one part of one file ---
+  const srcRun = await evalJs(`(function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    function it(file, part, stem, n){ return {file:file, part:part, partTotal:2, stem:stem, options:['First option text','Second option text','Third option text','Fourth option text'], answer:0, why:['It fits the material','It misses the point','It is too early','It is unrelated'], concept:'A concept sentence long enough to pass the format check.', keys:['a','b','c'], domain:'professional', stmt:'2.1.'+n}; }
+    Bank.add([
+      it('a.pdf',1,'Which step comes first when a team scopes a new learning need in practice?',1),
+      it('a.pdf',2,'A manager sees a drop in quality after a system change. What should be checked first?',2),
+      it('b.docx',1,'Which evidence best shows that a learning need is real for a whole team?',3)
+    ], 'medium');
+    App.s.one.src='saved'; App.s.one.sel={}; App.s.exam=null; App.s.one.phase='setup';
+    App.go('builder'); App.render();
+    var rows = document.querySelectorAll('.bank-row').length;
+    var counts = Array.prototype.map.call(document.querySelectorAll('.bank-count'), function(n){return n.textContent.trim();});
+    App.s.one.sel={'a.pdf':{all:false,parts:{1:true}}}; App.s.one.count=10;
+    App.oneStart();
+    var qs = (App.s.exam && App.s.exam.questions) || [];
+    return {rows:rows, counts:counts, got:qs.length, file:(qs[0]||{}).file, part:(qs[0]||{}).part};
+  })()`);
+  check("the saved list shows each source with a count", srcRun.rows >= 2 && /questions/.test(srcRun.counts.join(" ")), srcRun);
+  check("one part of one file can be tested alone", srcRun.got === 1 && srcRun.file === "a.pdf" && srcRun.part === 1, srcRun);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

@@ -495,87 +495,10 @@ window.App = (function () {
 
   /* ---------------------------------------------------------------- builder */
   A.viewBuilder = function () {
-    var o = A.s.opts;
-    var bank = (A.s.bank || []).filter(function (q) { return q.src !== "sample"; });
-    var avail = bank.filter(function (q) {
-      return (o.lang === "mixed" || q.lang === o.lang) &&
-        o.domains.indexOf(q.domain || Engine.domainOf(q.cap)) > -1 &&
-        o.caps.indexOf(q.cap) > -1;
-    }).length;
-    var allOn = o.domains.length === Engine.DOMAINS.length;
-
-    var domainRows = Engine.DOMAINS.map(function (d) {
-      var on = o.domains.indexOf(d.id) > -1;
-      var n = bank.filter(function (q) {
-        return (q.domain || Engine.domainOf(q.cap)) === d.id && (o.lang === "mixed" || q.lang === o.lang);
-      }).length;
-      return '<button class="pick ck-row" data-act="builder:domain:' + d.id + '" role="checkbox" aria-checked="' + on + '">' +
-        '<div class="t"><span class="ck' + (on ? " on" : "") + '" aria-hidden="true">' + (on ? A.icon("check", 12) : "") + "</span>" +
-        '<span class="badge ' + d.color + '">' + d.weight + "%</span></div>" +
-        '<div style="font-weight:700;font-size:13.5px">' + Engine.domainName(d.id) + "</div>" +
-        '<div class="w tiny muted">' + n + " " + (A.s.lang === "ar" ? "سؤال" : "questions") + "</div></button>";
-    }).join("");
-
-    var capGroups = Engine.DOMAINS.filter(function (d) { return o.domains.indexOf(d.id) > -1; }).map(function (d) {
-      var chips = d.caps.map(function (c) {
-        var on = o.caps.indexOf(c) > -1;
-        return '<button class="chip" data-act="builder:cap:' + c + '" aria-pressed="' + on + '">' +
-          '<span class="mono" style="font-size:10.5px;opacity:.65">' + c + "</span>" + Engine.capName(c) + "</button>";
-      }).join("");
-      return '<div style="margin-block-start:12px"><div class="row-wrap" style="justify-content:space-between">' +
-        '<div class="section-label">' + Engine.domainName(d.id) + "</div>" +
-        '<div class="row" style="gap:6px">' +
-          '<button class="btn btn-sm btn-ghost" data-act="builder:caps:' + d.id + ':all">' + t("builder.all") + "</button>" +
-          '<button class="btn btn-sm btn-ghost" data-act="builder:caps:' + d.id + ':none">' + t("builder.none") + "</button>" +
-        "</div></div>" +
-        '<div class="row-wrap" style="gap:7px;margin-block-start:8px">' + chips + "</div></div>";
-    }).join("");
-
-    return '<div class="page-head"><div><h1>' + t("builder.title") + '</h1><p>' + t("builder.sub") + "</p></div></div>" +
-      '<div class="stack">' +
-
-        '<div class="card"><div class="row-wrap" style="justify-content:space-between;gap:10px">' +
-          '<div class="card-title">' + t("builder.domains") + "</div>" +
-          '<button class="btn btn-sm ' + (allOn ? "btn-primary" : "btn-ghost") + '" data-act="builder:domains:' + (allOn ? "none" : "all") + '" role="checkbox" aria-checked="' + allOn + '">' +
-            '<span class="ck' + (allOn ? " on" : "") + '" aria-hidden="true">' + (allOn ? A.icon("check", 12) : "") + "</span> " + t("builder.selectAll") + "</button>" +
-        "</div>" +
-        '<div class="grid cols-3" style="margin-block-start:12px">' + domainRows + "</div>" +
-        capGroups + "</div>" +
-
-        '<div class="grid cols-2">' +
-          '<div class="card"><div class="row" style="justify-content:space-between">' +
-            '<div class="card-title">' + t("builder.count") + '</div>' +
-            '<div style="font-size:24px;font-weight:800;font-variant-numeric:tabular-nums" id="countVal">' + o.count + "</div></div>" +
-            '<input type="range" min="5" max="115" step="5" value="' + o.count + '" data-bind="count" style="margin-block-start:14px">' +
-            '<div class="row-wrap" style="gap:6px;margin-block-start:10px">' +
-              [10, 25, 50, 115].map(function (n) { return '<button class="btn btn-sm" data-act="builder:count:' + n + '">' + n + "</button>"; }).join("") +
-            "</div></div>" +
-          '<div class="card"><div class="row" style="justify-content:space-between">' +
-            '<div class="card-title">' + t("builder.duration") + '</div>' +
-            '<div style="font-size:24px;font-weight:800;font-variant-numeric:tabular-nums" id="durVal">' + o.duration +
-              '<small style="font-size:13px;font-weight:600;color:var(--muted)"> ' + t("common.min") + "</small></div></div>" +
-            '<input type="range" min="10" max="180" step="5" value="' + o.duration + '" data-bind="duration" style="margin-block-start:14px">' +
-            '<div class="row-wrap" style="gap:6px;margin-block-start:10px">' +
-              [30, 60, 120].map(function (n) { return '<button class="btn btn-sm" data-act="builder:duration:' + n + '">' + n + "</button>"; }).join("") +
-            "</div></div>" +
-        "</div>" +
-
-        '<div class="card"><div class="row-wrap" style="justify-content:space-between;gap:12px">' +
-          '<div><div class="card-title">' + t("builder.lang") + "</div>" +
-            '<div class="seg" style="margin-block-start:10px;max-width:420px">' +
-              '<button data-act="builder:lang:ar" aria-pressed="' + (o.lang === "ar") + '">العربية</button>' +
-              '<button data-act="builder:lang:en" aria-pressed="' + (o.lang === "en") + '">English</button>' +
-              '<button data-act="builder:lang:mixed" aria-pressed="' + (o.lang === "mixed") + '">' + t("builder.mixed") + "</button>" +
-            "</div></div>" +
-          '<div class="row" style="gap:12px;align-items:center">' +
-            (avail ? '<div class="tiny muted">' + avail + " " + (A.s.lang === "ar" ? "سؤال متاح" : "available") + "</div>"
-                   : '<div class="tiny muted">' + t("builder.nothingYet") + "</div>") +
-            '<button class="btn btn-primary btn-lg" data-act="builder:start">' + A.icon("right") + " " + t("builder.start") + "</button>" +
-          "</div></div>" +
-        "</div>" +
-
-        '<div class="row" style="justify-content:flex-end"><a class="small muted" data-act="nav:library" style="cursor:pointer">' + t("builder.upload") + "</a></div>" +
-      "</div>";
+    /* one card: upload, how many, how hard, start. Generation runs inline
+       here and the exam opens by itself. */
+    if (A.oneSetup) return A.one().phase === "gen" ? A.oneGen() : A.oneSetup();
+    return '<div class="card"><div class="empty"><b>' + t("builder.title") + "</b></div></div>";
   };
 
   return A;
