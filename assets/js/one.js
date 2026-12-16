@@ -67,7 +67,7 @@
 
       '<div class="one-row">' +
         '<div class="one-field"><label for="oneCount">' + tr("Questions", "عدد الأسئلة") + "</label>" +
-          '<div class="row" style="gap:8px"><input class="input" id="oneCount" type="number" min="1" max="60" value="' + o.count + '" data-bind="oneCount" style="max-width:96px">' +
+          '<div class="row" style="gap:8px"><input class="input" id="oneCount" type="number" min="1" max="150" value="' + o.count + '" data-bind="oneCount" style="max-width:96px">' +
             [10, 25, 50].map(function (n) { return '<button class="btn btn-sm" data-act="one:count:' + n + '">' + n + "</button>"; }).join("") +
           "</div></div>" +
         '<div class="one-field"><label>' + tr("Difficulty", "الصعوبة") + "</label>" +
@@ -674,7 +674,11 @@
       else o.sel[src2.file] = cur;
       paint(); return;
     }
-    if (p[1] === "start") { A.oneStart(); return; }
+    if (p[1] === "start") {
+      var ci = document.getElementById("oneCount");
+      if (ci) { var cv = parseInt(ci.value, 10); if (!isNaN(cv)) one().count = Math.max(1, Math.min(150, cv)); }
+      A.oneStart(); return;
+    }
     if (p[1] === "retry") { A.oneStart(); return; }
     if (p[1] === "go") { A.oneBegin((o.job && o.job.items) || []); return; }
     if (p[1] === "pick") { if (!st || st.checked[st.idx]) return; st.answers[st.idx] = parseInt(p[2], 10); paint(); return; }
@@ -704,7 +708,7 @@
       return;
     }
     if (t2.getAttribute("data-bind") === "oneCount") {
-      one().count = Math.max(1, Math.min(60, parseInt(t2.value, 10) || 10));
+      one().count = Math.max(1, Math.min(150, parseInt(t2.value, 10) || 10));
       return;
     }
     if (t2.getAttribute("data-bind") === "oneTimer") { one().timer = !!t2.checked; return; }

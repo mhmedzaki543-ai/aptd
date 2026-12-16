@@ -464,10 +464,25 @@ window.Gemini = (function () {
       onEvent(e);
     }
 
-    if (i >= total) return Promise.resolve({ items: items, failed: job.failed || [], seen: seen, stats: job.stats });
+    var target = Math.max(1, job.count || 10);
+    while (i < total && items.length >= target) i++;
+    if (i >= total) {
+      var short = target - items.length;
+      var rounds = job.topUps || 0;
+      if (short > 0 && rounds < Math.ceil(target / 8) + 2 && total > 0) {
+        job.topUps = rounds + 1;
+        i = 0;
+      } else {
+        job.index = i; job.items = items; job.seen = seen;
+        return Promise.resolve({ items: items, failed: job.failed || [], seen: seen, stats: job.stats });
+      }
+    }
     emit({ phase: "working" });
 
-    var want = Math.max(3, Math.min(8, Math.ceil((job.count || 10) / Math.max(1, total)) + 1));
+    var remaining = Math.max(1, target - items.length);
+    var leftChunks = Math.max(1, total - i);
+    var want = Math.max(1, Math.min(8, Math.ceil(remaining / leftChunks)));
+    if (job.topUps) want = Math.max(1, Math.min(8, remaining));
     var base = styleGuide(job.level, job.outLang, {
       avoid: job.avoid, focus: focusFor((job.seed || 0) + i), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms
     }) +
