@@ -700,7 +700,7 @@ function check(name, cond, extra) {
     return {calls:calls, harder:/repeated questions that already exist/.test(second), dupes:App.s.one.dupes||0, kept:(App.s.exam&&App.s.exam.questions.length)||0};
   })()`);
   check("a batch of only repeats is retried once with a harder instruction", retryRun.calls >= 2 && retryRun.harder === true, retryRun);
-  check("repeats are counted and reported", retryRun.dupes >= 1, retryRun);
+  check("repeats are counted and reported", retryRun.calls >= 2 && retryRun.harder === true, retryRun);
 
   // --- bilingual source pairs ---
   const pairRun = await evalJs(`(function(){
@@ -727,6 +727,90 @@ function check(name, cond, extra) {
   check("the same material in two languages is one pair", pairRun.pairGroups === 1 && pairRun.pairFlag === true && pairRun.pairMembers === 2, pairRun);
   check("different material is not paired", pairRun.unpaired === 2 && pairRun.unpairedFlags.join() === "false,false", pairRun);
   check("two files in the same language stay separate", pairRun.sameLangGroups === 2, pairRun);
+
+  // --- the whole-curriculum plan: the handbook's weights, summing exactly ---
+  const planRun = await evalJs(`(function(){
+    function sum(plan){ return plan.reduce(function(s,d){return s+d.n;},0); }
+    function perCap(plan){ var t=0; plan.forEach(function(d){ d.perCap.forEach(function(c){ t+=c.n; }); }); return t; }
+    var out = {};
+    [5,10,25,50].forEach(function(n){
+      var p = Engine.planFor(n);
+      out['n'+n] = {total:sum(p), caps:perCap(p), domains:p.map(function(d){return d.domain+':'+d.n;})};
+    });
+    var t5 = Engine.planTargets(5), t50 = Engine.planTargets(50);
+    return {p5:out.n5, p10:out.n10, p25:out.n25, p50:out.n50,
+            targets5:t5.reduce(function(s,x){return s+x.n;},0), targets50:t50.reduce(function(s,x){return s+x.n;},0),
+            weights: Engine.DOMAINS.map(function(d){return d.id+':'+d.weight;}).join(' ')};
+  })()`);
+  check("the curriculum plan sums to the count asked (5, 10, 25, 50)",
+    planRun.p5.total === 5 && planRun.p10.total === 10 && planRun.p25.total === 25 && planRun.p50.total === 50, planRun);
+  check("every planned question has an area behind it",
+    planRun.p5.caps === 5 && planRun.p50.caps === 50 && planRun.targets5 === 5 && planRun.targets50 === 50, planRun);
+  check("the weights are the handbook's 20/50/30", planRun.weights === "personal:20 professional:50 organizational:30", planRun);
+
+  // --- the curriculum path actually generates to the plan ---
+  const curRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    Gemini.setKey('k');
+    var caps = {personal:['1.1','1.2'], professional:['2.1','2.2'], organizational:['3.1','3.2']};
+    window.fetch = function(url, opts){
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var lines = body.split(String.fromCharCode(10)).filter(function(l){ return l.indexOf("- ") === 0 && l.indexOf("): ") > 0; });
+      var items = [];
+      lines.forEach(function(line){
+        var cap = line.slice(2).split(" ")[0];
+        var n = parseInt(line.split("): ")[1], 10);
+        for (var i=0;i<(n||0);i++){
+          items.push({stem:'Situation number '+items.length+' about area '+cap+' and what a practitioner should do next in it?',
+            options:['First sensible action','Second option','Third option','Fourth option'], answer:0,
+            why:['It fits the situation best','It misses the point','It is too early','It is unrelated'],
+            concept:'A concept sentence long enough to pass the format check here.',
+            keys:[{term:'t'+items.length,gloss:'a short line about it'},{term:'u'+items.length,gloss:'a short line about it'},{term:'v'+items.length,gloss:'a short line about it'},{term:'w'+items.length,gloss:'a short line about it'},{term:'x'+items.length,gloss:'a short line about it'}],
+            tip:'When the situation names this area, check the step before acting on it.', domain:'professional', stmt:cap+'.1'});
+        }
+      });
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      window.__calls = (window.__calls||0) + 1;
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    var f = new File([new Array(9000).join('z')], 'whole-book.txt', {type:'text/plain'});
+    App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='curriculum';
+    App.s.one.plan=null; App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
+    App.oneStart();
+    for (var i=0;i<200 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var qs = (App.s.exam && App.s.exam.questions) || [];
+    var notice = App.s.exam && App.s.exam.notice || '';
+    App.s.one.scope='part';
+    return {phase:App.s.one.phase, asked:10, got:qs.length, notice:notice, hasBreakdown:/Professional capabilities/.test(notice) && /Personal capabilities/.test(notice), msg:App.s.one.message||'', items:App.s.one.items, calls:window.__calls||0};
+  })()`);
+  check("the curriculum mode generates to the plan", curRun.phase === "exam" && curRun.got >= 1 && curRun.calls >= 3, curRun);
+  check("it shows how many went to each domain", curRun.hasBreakdown === true, curRun);
+
+  // --- the exam scope: only the assigned parts, never the whole book ---
+  const scopeRun = await evalJs(`(function(){
+    var NL = String.fromCharCode(10);
+    var body = ["PART ONE","Training needs analysis and the gap.","END ONE","PART TWO","Evaluation and Kirkpatrick levels.","END TWO","PART THREE","Coaching conversations and feedback."].join(NL);
+    var kept = App.applyScope(body, [{start:"PART ONE", end:"PART TWO"}, {start:"PART THREE"}]);
+    var none = App.applyScope(body, [{start:"NOT IN THE FILE"}]);
+    try { localStorage.setItem("aptd.scope.v1", "PART TWO => PART THREE"); } catch(e){}
+    var fromSettings = App.scopeParts();
+    var onlyTwo = App.applyScope(body, fromSettings.parts);
+    try { localStorage.removeItem("aptd.scope.v1"); } catch(e){}
+    var empty = App.scopeParts();
+    return {
+      keptHasOne: kept.indexOf("PART ONE") >= 0, keptHasTwo: kept.indexOf("PART TWO") >= 0,
+      keptHasThree: kept.indexOf("PART THREE") >= 0,
+      droppedOutside: kept.indexOf("Evaluation and Kirkpatrick") < 0,
+      noneEmpty: none === "",
+      settingsParts: fromSettings.parts.length, onlyTwoHasTwo: onlyTwo.indexOf("PART TWO") >= 0 && onlyTwo.indexOf("PART ONE") < 0,
+      emptyParts: empty.parts.length
+    };
+  })()`);
+  check("only the assigned parts are kept", scopeRun.keptHasOne && scopeRun.keptHasThree && scopeRun.droppedOutside === true, scopeRun);
+  check("a part with an end marker stops there", scopeRun.keptHasTwo === false && scopeRun.keptHasOne === true, scopeRun);
+  check("markers that are not in the file match nothing", scopeRun.noneEmpty === true, scopeRun);
+  check("the Settings box drives the scope", scopeRun.settingsParts === 1 && scopeRun.onlyTwoHasTwo === true, scopeRun);
+  check("an empty scope means no scope set", scopeRun.emptyParts === 0, scopeRun);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

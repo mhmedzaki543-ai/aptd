@@ -199,6 +199,41 @@ window.Engine = (function () {
     return { questions: questions, available: pool.length };
   }
 
+  /* The plan for a whole-curriculum exam: the handbook's own domain weights
+     (personal 20, professional 50, organizational 30), and inside each domain
+     an even spread across its areas, because the outline gives percentages
+     only at domain level. Every count is an integer and the plan sums exactly
+     to the number asked for. */
+  function planFor(count) {
+    var wanted = Math.max(1, Math.min(200, parseInt(count, 10) || 10));
+    var totalW = DOMAINS.reduce(function (s, d) { return s + d.weight; }, 0) || 1;
+    var plan = DOMAINS.map(function (d) {
+      return { domain: d.id, weight: d.weight, n: Math.floor(wanted * d.weight / totalW), caps: d.caps.slice() };
+    });
+    var assigned = plan.reduce(function (s, a) { return s + a.n; }, 0);
+    var rest = wanted - assigned;
+    plan.slice().sort(function (a, b) { return b.weight - a.weight; }).forEach(function (a) {
+      if (rest <= 0) return;
+      a.n++; rest--;
+    });
+    plan.forEach(function (a) {
+      var per = Math.floor(a.n / a.caps.length), rem = a.n % a.caps.length;
+      a.perCap = a.caps.map(function (c, i) { return { cap: c, n: per + (i < rem ? 1 : 0) }; });
+    });
+    return plan;
+  }
+
+  /* the same plan as a flat list of {cap, domain, n} targets, zeros dropped */
+  function planTargets(count) {
+    var out = [];
+    planFor(count).forEach(function (d) {
+      d.perCap.forEach(function (c) {
+        if (c.n > 0) out.push({ cap: c.cap, domain: d.domain, n: c.n });
+      });
+    });
+    return out;
+  }
+
   function score(exam, answers) {
     var now = Date.now();
     var res = {
@@ -336,6 +371,6 @@ window.Engine = (function () {
     domainOf: domainOf, domainMeta: domainMeta, domainName: domainName, domainColor: domainColor,
     capName: capName, fmtClock: fmtClock, shuffle: shuffle, shuffled: shuffled,
     canonicalOids: canonicalOids, variantMap: variantMap, relabel: relabel, setExamLang: setExamLang,
-    buildExam: buildExam, score: score, recommendations: recommendations, coverage: coverage
+    buildExam: buildExam, score: score, planFor: planFor, planTargets: planTargets, recommendations: recommendations, coverage: coverage
   };
 })();

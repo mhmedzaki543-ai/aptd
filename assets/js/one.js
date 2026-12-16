@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, dropAsk: null, srcAsk: null, bankKey: "", savedUsed: 0 };
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "part", plan: null, bankKey: "", savedUsed: 0 };
 
   function tr(en, ar) { return s.lang === "ar" ? ar : en; }
   /* the generation language: his pick, defaulting to the interface language */
@@ -64,6 +64,21 @@
       "</div>" +
 
       (o.src === "saved" ? savedList(o) : "") +
+
+      (o.src === "saved" || o.scope !== "curriculum" ? "" :
+        '<div class="one-saved">' + A.esc((function () {
+          var sc = scopeParts();
+          return sc.parts.length
+            ? tr("Exam scope: " + sc.parts.length + " assigned part(s) of the book.", "المجال: " + sc.parts.length + " جزء محدد من الكتاب.")
+            : tr("No assigned parts set yet, so the whole file is used.", "مفيش أجزاء محددة لسه، فبيستخدم الملف كله.");
+        })()) + "</div>") +
+
+      (o.src === "saved" ? "" :
+        '<div class="one-field"><label>' + tr("Scope", "المجال") + "</label>" +
+          '<div class="seg seg-wide">' +
+            '<button data-act="one:scope:part" aria-pressed="' + (o.scope !== "curriculum") + '">' + tr("This file", "الملف ده") + "</button>" +
+            '<button data-act="one:scope:curriculum" aria-pressed="' + (o.scope === "curriculum") + '">' + tr("المنهج كله", "المنهج كله") + "</button>" +
+          "</div></div>") +
 
       '<div class="one-row">' +
         '<div class="one-field"><label for="oneCount">' + tr("Questions", "عدد الأسئلة") + "</label>" +
@@ -382,6 +397,11 @@
     });
 
     chain = chain.then(function () {
+      if (o.scope === "curriculum") {
+        return curriculumRun(o, texts, seed).then(function (res) {
+          all = res.items; failed = res.failed; o.failed = failed;
+        });
+      }
       /* the same material uploaded twice, once per language, is one source
          pair: the Arabic version carries ATD's own terms, so both are used */
       var groups = groupSources(texts);
@@ -445,6 +465,13 @@
         notice = tr("You asked for " + o.count + " new questions and " + merged.length + " came back that were not already saved.",
                     "طلبت " + o.count + " سؤال جديد ورجع " + merged.length + " مش محفوظين قبل كده.");
       }
+      if (o.plan && o.plan.length) {
+        var bd = A.curriculumBreakdown(merged, o.plan);
+        notice += (notice ? " " : "") + bd.map(function (x) {
+          return Engine.domainName(x.domain) + " " + x.got + "/" + x.want;
+        }).join(" · ");
+        o.plan = null;
+      }
       if (o.dupes) {
         notice += (notice ? " " : "") + tr(o.dupes + " were dropped as repeats of questions you already have.",
                                           o.dupes + " اتشالوا لأنهم مكررين لأسئلة عندك بالفعل.");
@@ -454,6 +481,140 @@
       o.phase = "setup";
       o.message = err.message || String(err);
       paint();
+    });
+  };
+
+  /* the assigned parts, from the Settings box if he filled it, else the file */
+  function scopeParts() {
+    var fromFile = (window.EXAM_SCOPE && window.EXAM_SCOPE.parts) || [];
+    var raw = null;
+    try { raw = localStorage.getItem("aptd.scope.v1"); } catch (e) { raw = null; }
+    if (!raw) return { parts: fromFile, label: (window.EXAM_SCOPE && window.EXAM_SCOPE.label) || "", source: "file" };
+    var parts = [];
+    raw.split("\n").forEach(function (line) {
+      line = String(line || "").trim();
+      if (!line) return;
+      var bits = line.split("=>");
+      var start = (bits[0] || "").trim();
+      var end = (bits[1] || "").trim();
+      if (start) parts.push({ start: start, end: end || "" });
+    });
+    return { parts: parts, label: "", source: "settings" };
+  }
+
+  /* keep only the assigned parts of the merged book, in the order they appear */
+  function applyScope(text, parts) {
+    var body = String(text || "");
+    var out = [];
+    (parts || []).forEach(function (pt) {
+      var i = body.indexOf(pt.start);
+      if (i < 0) return;
+      var j = pt.end ? body.indexOf(pt.end, i + pt.start.length) : -1;
+      out.push(body.slice(i, j > i ? j : body.length));
+    });
+    return out.join("\n\n");
+  }
+
+  A.applyScope = applyScope;
+  A.scopeParts = scopeParts;
+
+  /* The whole curriculum: the handbook's own domain weights, an even spread
+     across the areas inside each domain, generated to that plan and then
+     checked area by area. */
+  function curriculumRun(o, texts, seed) {
+    var all = [], failed = [];
+    var whole = (texts || []).map(function (t) { return t.text || ""; }).join("\n\n");
+    var sc = scopeParts();
+    var scoped = sc.parts.length ? applyScope(whole, sc.parts) : "";
+    var outside = sc.parts.length && !scoped;
+    var joined = outside
+      ? whole
+      : (scoped || whole);
+    o.scopeState = outside
+      ? tr("The assigned parts were not found in this file, so the whole file is used. Check the scope markers.",
+           "أجزاء المنهج مش موجودة في الملف ده، فبيستخدم الملف كله. راجع علامات الأجزاء.")
+      : (scoped
+        ? tr("Scope: " + sc.parts.length + " assigned part(s) only.", "المجال: " + sc.parts.length + " جزء محدد بس.")
+        : tr("No assigned parts set, so the whole file is used.", "مفيش أجزاء محددة، فبيستخدم الملف كله."));
+    var cs = Gemini.chunks(joined, 6000);
+    if (!cs.length) {
+      o.phase = "setup";
+      o.message = tr("No readable text in those files.", "مفيش نص مقروء في الملفات دي.");
+      paint();
+      return Promise.resolve();
+    }
+    var plan = Engine.planFor(o.count);
+    o.plan = plan;
+    var want = {};
+    Engine.planTargets(o.count).forEach(function (t) { want[t.cap] = t.n; });
+    var fileLabel = (o.files || []).map(function (f) { return f.name; }).join(" + ").slice(0, 160);
+    var chain = Promise.resolve();
+
+    plan.forEach(function (dom, di) {
+      var n = dom.n;
+      if (!n) return;
+      chain = chain.then(function () {
+        var capPlan = dom.perCap.filter(function (c) { return c.n > 0; })
+          .map(function (c) { return "- " + c.cap + " (" + Engine.capName(c.cap) + "): " + c.n; }).join("\n");
+        var job = {
+          chunks: cs, items: [], seen: {}, index: 0, failed: [],
+          level: o.level, count: n, outLang: outLang(o),
+          file: fileLabel, seed: seed + di * 11,
+          capPlan: capPlan, domainTarget: dom.domain,
+          avoid: recentStems(fileLabel),
+          stmtSlice: stmtSlice(seed + di * 11),
+          sourceId: "gen-cur-" + dom.domain,
+          sourceName: fileLabel
+        };
+        return Gemini.run(job, function (e) {
+          o.index = e.index; o.total = e.total; o.items = all.length + e.items;
+          o.rejected = e.rejected || 0; o.dupes = e.dupes || 0;
+          paint();
+        }).then(function (out) {
+          Bank.add(out.items, o.level);
+          all = all.concat(out.items);
+          failed = failed.concat(out.failed || []);
+          o.failed = failed;
+          paint();
+        });
+      });
+    });
+
+    /* top up any capability that came back short */
+    return chain.then(function () {
+      var have = {};
+      all.forEach(function (q) { have[q.cap] = (have[q.cap] || 0) + 1; });
+      var short = Object.keys(want).filter(function (c) { return (have[c] || 0) < want[c]; });
+      var top = Promise.resolve();
+      short.slice(0, 8).forEach(function (c, si) {
+        top = top.then(function () {
+          var need = want[c] - (have[c] || 0);
+          if (need <= 0) return;
+          var job = {
+            chunks: cs, items: [], seen: {}, index: 0, failed: [],
+            level: o.level, count: need, outLang: outLang(o),
+            file: fileLabel, seed: seed + 97 + si,
+            capTarget: c, avoid: recentStems(fileLabel),
+            stmtSlice: stmtSlice(seed + 97 + si),
+            sourceId: "gen-top-" + c, sourceName: fileLabel
+          };
+          return Gemini.run(job, function (e) { o.items = all.length + e.items; paint(); }).then(function (out) {
+            Bank.add(out.items, o.level);
+            all = all.concat(out.items);
+            have[c] = (have[c] || 0) + out.items.length;
+          });
+        });
+      });
+      return top;
+    }).then(function () { return { items: all, failed: failed }; });
+  }
+
+  /* how many of each domain the exam actually got, for the plain line after */
+  A.curriculumBreakdown = function (items, plan) {
+    var have = {};
+    (items || []).forEach(function (q) { have[q.domain] = (have[q.domain] || 0) + 1; });
+    return (plan || []).map(function (d) {
+      return { domain: d.domain, want: d.n, got: have[d.domain] || 0 };
     });
   };
 
@@ -653,6 +814,7 @@
       o.srcAsk = null; o.message = ""; paint(); return;
     }
     if (p[1] === "srcaskcancel") { o.srcAsk = null; paint(); return; }
+    if (p[1] === "scope") { o.scope = p[2]; o.message = ""; paint(); return; }
     if (p[1] === "sel") {
       o.offerNew = false;
       var src = Bank.sources()[parseInt(p[2], 10)];

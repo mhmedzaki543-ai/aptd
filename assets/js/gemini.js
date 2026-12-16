@@ -288,6 +288,15 @@ window.Gemini = (function () {
       "",
       exemplarBlock(),
       "",
+      (opts.capPlan
+        ? "THIS RUN COVERS ONE DOMAIN. Write exactly the number of items listed for each capability,\n" +
+          "no more and no fewer, and label every item with the capability it was written for:\n" + opts.capPlan
+        : ""),
+      (opts.capTarget
+        ? "CAPABILITY FOR THIS RUN: every item must test capability " + opts.capTarget +
+          (opts.domainTarget ? " in the " + opts.domainTarget + " domain" : "") +
+          ". Do not write items about other capabilities, however good they are."
+        : ""),
       (opts.focus ? "FOCUS FOR THIS RUN: " + opts.focus : ""),
       (opts.stmtSlice && opts.stmtSlice.length
         ? "STATEMENTS TO DRAW FROM THIS RUN (a different slice each run):\n" + opts.stmtSlice.join("\n")
@@ -484,7 +493,8 @@ window.Gemini = (function () {
     var want = Math.max(1, Math.min(8, Math.ceil(remaining / leftChunks)));
     if (job.topUps) want = Math.max(1, Math.min(8, remaining));
     var base = styleGuide(job.level, job.outLang, {
-      avoid: job.avoid, focus: focusFor((job.seed || 0) + i), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms
+      avoid: job.avoid, focus: focusFor((job.seed || 0) + i), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
+      capTarget: job.capTarget, domainTarget: job.domainTarget, capPlan: job.capPlan
     }) +
       "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
       "Write " + want + " items from this excerpt only, at the difficulty stated above.\n" +
@@ -541,7 +551,8 @@ window.Gemini = (function () {
       /* one regeneration for the items that failed the format check */
       job.stats.retried++;
       var fix = styleGuide(job.level, job.outLang, {
-        avoid: job.avoid, focus: focusFor((job.seed || 0) + i + 3), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms
+        avoid: job.avoid, focus: focusFor((job.seed || 0) + i + 3), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
+        capTarget: job.capTarget, domainTarget: job.domainTarget, capPlan: job.capPlan
       }) +
         "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
         (repeatedOnly
