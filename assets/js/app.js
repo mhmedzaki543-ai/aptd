@@ -56,6 +56,27 @@ window.App = (function () {
      Arabic interface does not render its punctuation at the wrong end. */
   A.dirOf = function (text) { return /[\u0600-\u06FF]/.test(text || "") ? "rtl" : "ltr"; };
 
+  /* the key words, as a list: the term in bold, its gloss next to it.
+     Older items stored plain strings, so both shapes render. */
+  A.keysBlock = function (keys) {
+    if (!keys || !keys.length) return "";
+    var rows = keys.map(function (k) {
+      if (typeof k === "string") {
+        return '<li><b dir="' + A.dirOf(k) + '">' + A.esc(k) + "</b></li>";
+      }
+      return '<li><b dir="' + A.dirOf(k.term || "") + '">' + A.esc(k.term || "") + "</b>" +
+        '<span class="gloss" dir="' + A.dirOf(k.gloss || "") + '">' + A.esc(k.gloss || "") + "</span></li>";
+    }).join("");
+    return '<div class="keys"><div class="keys-label">' + A.icon("spark", 12) + " " + t("exam.keys") + '</div><ul class="keys-list">' + rows + "</ul></div>";
+  };
+
+  /* the one line he can carry into the exam */
+  A.tipBlock = function (tip) {
+    if (!tip) return "";
+    return '<div class="tip"><div class="tip-label">' + A.icon("target", 12) + " " + t("exam.tip") + "</div>" +
+      '<div class="tip-body" dir="' + A.dirOf(tip) + '">' + A.esc(tip) + "</div></div>";
+  };
+
   A.$$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
   A.toast = function (msg) {

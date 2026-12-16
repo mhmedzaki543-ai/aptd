@@ -198,8 +198,8 @@
         '<div class="review-body">' + opts +
         '<details class="atd-ref"><summary class="tiny muted">' + t("exam.atdRef") + "</summary>" +
         '<div class="tiny muted" dir="ltr" style="text-align:start;margin-block-start:4px">' + A.esc(q.ref) + "</div></details>" +
-        (q.keys && q.keys.length ? '<div class="keys"><div class="keys-label">' + A.icon("spark", 12) + " " + t("exam.keys") +
-          '</div><div class="keys-row">' + q.keys.map(function (k) { return '<span class="key" dir="ltr">' + A.esc(k) + "</span>"; }).join("") + "</div></div>" : "") +
+        A.keysBlock(q.keys) +
+        A.tipBlock(q.tip) +
         (q.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + t("exam.idea") + '</div><span dir="ltr">' + A.esc(q.concept) + "</span></div>" : "") +
         (A.deepButton ? A.deepButton(q) : "") +
         (q.note ? '<div class="tiny muted" dir="ltr" style="text-align:start">' + A.esc(q.note) + "</div>" : "") +

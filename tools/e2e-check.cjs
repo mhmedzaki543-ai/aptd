@@ -89,7 +89,7 @@ function check(name, cond, extra) {
     Gemini.setKey('stub-key');
     var bodies = [];
     window.fetch = function(url, opts){ bodies.push(JSON.parse(opts.body).contents[0].parts[0].text);
-      var items=[{stem:'Which statement best describes what a task analysis actually produces for a role?',options:['It breaks a job into its tasks and the skills each needs','It measures how many people attended','It prices the training','It schedules the room'],answer:0,why:['That is what a task analysis does','Attendance is an evaluation measure','Pricing is cost analysis','Scheduling is logistics'],concept:'A task analysis studies the job itself and what each task requires.',keys:['task analysis','job','skills'],domain:'professional',stmt:'3.2.4'}];
+      var items=[{stem:'Which statement best describes what a task analysis actually produces for a role?',options:['It breaks a job into its tasks and the skills each needs','It measures how many people attended','It prices the training','It schedules the room'],answer:0,why:['That is what a task analysis does','Attendance is an evaluation measure','Pricing is cost analysis','Scheduling is logistics'],concept:'A task analysis studies the job itself and what each task requires.',keys:[{term:'task analysis', gloss:'the meaning of task analysis in this situation'},{term:'job', gloss:'the meaning of job in this situation'},{term:'skills', gloss:'the meaning of skills in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],domain:'professional',stmt:'3.2.4',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}];
       var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
       return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
     App.s.one.level='hard'; App.s.one.count=10;
@@ -126,7 +126,7 @@ function check(name, cond, extra) {
   check("why the wrong pick is wrong", /why your choice/i.test(await evalJs("document.querySelector('.fb').innerText")));
   check("a why for the other options", (await evalJs("document.querySelectorAll('.fb-other').length")) >= 1);
   check("the concept is shown", (await evalJs("!!document.querySelector('.fb-idea')")));
-  check("key words under the answer", (await evalJs("document.querySelectorAll('.keys .key').length")) >= 3);
+  check("key words under the answer, each with a gloss", (await evalJs("document.querySelectorAll('.keys-list li').length")) >= 5 && (await evalJs("document.querySelectorAll('.keys-list .gloss').length")) >= 5);
   check("options lock after checking", (await evalJs("document.querySelectorAll('.opt[disabled]').length")) === 4);
 
   // --- language switch inside the exam ---
@@ -161,7 +161,7 @@ function check(name, cond, extra) {
     var calls=0;
     window.fetch=function(url,opts){ calls++;
       if (calls>1) return Promise.resolve({ok:false,status:400,text:function(){return Promise.resolve('{"error":{"message":"Bad request from the test stub"}}')}});
-      var items=[{stem:'Which action best documents a repeated task so new hires can follow it safely?',options:['Write a job aid from the steps','Hold a meeting','Buy software','Survey the team'],answer:0,why:['It captures the steps at the point of work','A meeting documents nothing','Software is not the first step','Surveys do not record steps'],concept:'Document the task as performed, then write the aid.',keys:['job aid','steps','point of work'],domain:'professional',stmt:'2.2.5'}];
+      var items=[{stem:'Which action best documents a repeated task so new hires can follow it safely?',options:['Write a job aid from the steps','Hold a meeting','Buy software','Survey the team'],answer:0,why:['It captures the steps at the point of work','A meeting documents nothing','Software is not the first step','Surveys do not record steps'],concept:'Document the task as performed, then write the aid.',keys:[{term:'job aid', gloss:'the meaning of job aid in this situation'},{term:'steps', gloss:'the meaning of steps in this situation'},{term:'point of work', gloss:'the meaning of point of work in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],domain:'professional',stmt:'2.2.5',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}];
       var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
       return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
     var f=new File([new Array(16000).join('y')],'big.txt',{type:'text/plain'});
@@ -179,7 +179,7 @@ function check(name, cond, extra) {
     try { localStorage.removeItem('aptd.bank.v1'); } catch(e){}
     var calls=0, stems=['Which step comes first when you scope a needs assessment for a new team?','A manager wants to close a skill gap: what comes before choosing a course?','Which evidence best shows that a learning need is real for a whole team?'];
     window.fetch=function(url,opts){ calls++;
-      var items=stems.map(function(st,i){ return {stem:st,options:['Option one here','Option two here','Option three here','Option four here'],answer:0,why:['It names the gap before any solution is chosen','It skips the evidence the decision needs','It assumes the cause before checking it','It measures activity rather than the need'],concept:'Start from the performance gap before choosing an intervention.',keys:['gap','scoping','evidence'],domain:'professional',stmt:'2.1.'+(i+1)}; });
+      var items=stems.map(function(st,i){ return {stem:st,options:['Option one here','Option two here','Option three here','Option four here'],answer:0,why:['It names the gap before any solution is chosen','It skips the evidence the decision needs','It assumes the cause before checking it','It measures activity rather than the need'],concept:'Start from the performance gap before choosing an intervention.',keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'scoping', gloss:'the meaning of scoping in this situation'},{term:'evidence', gloss:'the meaning of evidence in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],domain:'professional',stmt:'2.1.'+(i+1),tip:'When the situation names a performance gap, check the cause before choosing any solution.'}; });
       var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
       return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
     var f=new File([new Array(9000).join('z')],'bank-source.txt',{type:'text/plain'});
@@ -231,9 +231,9 @@ function check(name, cond, extra) {
   const styleRun = await evalJs(`(function(){
     var guide = Gemini.styleGuide('medium');
     var ex = (window.EXEMPLARS||[])[0] || {stem:'',options:[]};
-    var bad = {stem:'Too short a stem?', options:['a','b','c','d'], answer:0, why:['x','y','z','w'], concept:'thin', keys:['a'], domain:'professional', stmt:'2.1.1'};
-    var good = {stem:'A team keeps missing its service targets after a system change. Which action should the talent development professional take first?', options:['Confirm the performance gap before choosing training','Buy a new learning platform','Run a survey about morale','Schedule a classroom session'], answer:0, why:['It checks the gap before any solution is chosen','A platform is a solution, not a diagnosis','Morale is not the performance gap','Training may not be the cause'], concept:'Confirm the gap before choosing an intervention, or you solve the wrong problem.', keys:['gap','diagnosis','intervention'], domain:'professional', stmt:'2.1.1'};
-    var added = Bank.add([{file:'probe.txt', stem:ex.stem, options:ex.options, answer:0, why:['a','b','c','d'], concept:'copied from the handbook sample', keys:['x','y','z'], domain:'professional', stmt:'2.1.1'}], 'medium');
+    var bad = {stem:'Too short a stem?', options:['a','b','c','d'], answer:0, why:['x','y','z','w'], concept:'thin', keys:[{term:'a', gloss:'the meaning of a in this situation'},{term:'term2', gloss:'a short line saying what term 2 means here'},{term:'term3', gloss:'a short line saying what term 3 means here'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}], domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'};
+    var good = {stem:'A team keeps missing its service targets after a system change. Which action should the talent development professional take first?', options:['Confirm the performance gap before choosing training','Buy a new learning platform','Run a survey about morale','Schedule a classroom session'], answer:0, why:['It checks the gap before any solution is chosen','A platform is a solution, not a diagnosis','Morale is not the performance gap','Training may not be the cause'], concept:'Confirm the gap before choosing an intervention, or you solve the wrong problem.', keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'diagnosis', gloss:'the meaning of diagnosis in this situation'},{term:'intervention', gloss:'the meaning of intervention in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}], domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'};
+    var added = Bank.add([{file:'probe.txt', stem:ex.stem, options:ex.options, answer:0, why:['a','b','c','d'], concept:'copied from the handbook sample', keys:[{term:'x', gloss:'the meaning of x in this situation'},{term:'y', gloss:'the meaning of y in this situation'},{term:'z', gloss:'the meaning of z in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}], domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
     return {
       hasExemplars: guide.indexOf('STYLE EXEMPLARS') >= 0,
       hasRealItem: !!ex.stem && guide.indexOf(ex.stem.slice(0, 60)) >= 0,
@@ -253,7 +253,7 @@ function check(name, cond, extra) {
   // --- saved sources: a list with counts, and one part of one file ---
   const srcRun = await evalJs(`(function(){
     try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
-    function it(file, part, stem, n){ return {file:file, part:part, partTotal:2, stem:stem, options:['First option text','Second option text','Third option text','Fourth option text'], answer:0, why:['It fits the material','It misses the point','It is too early','It is unrelated'], concept:'A concept sentence long enough to pass the format check.', keys:['a','b','c'], domain:'professional', stmt:'2.1.'+n}; }
+    function it(file, part, stem, n){ return {file:file, part:part, partTotal:2, stem:stem, options:['First option text','Second option text','Third option text','Fourth option text'], answer:0, why:['It fits the material','It misses the point','It is too early','It is unrelated'], concept:'A concept sentence long enough to pass the format check.', keys:[{term:'a', gloss:'the meaning of a in this situation'},{term:'b', gloss:'the meaning of b in this situation'},{term:'c', gloss:'the meaning of c in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}], domain:'professional', stmt:'2.1.'+n, tip:'When the situation names a performance gap, check the cause before choosing any solution.'}; }
     Bank.add([
       it('a.pdf',1,'Which step comes first when a team scopes a new learning need in practice?',1),
       it('a.pdf',2,'A manager sees a drop in quality after a system change. What should be checked first?',2),
@@ -279,7 +279,7 @@ function check(name, cond, extra) {
     var btns = document.querySelectorAll('[data-act^="one:out:"]').length;
     var ar = Gemini.styleGuide('medium','ar'), en = Gemini.styleGuide('medium','en');
     window.fetch=function(){
-      var items=[{stem:'Which action should a talent development professional take first when a team misses its targets?',options:['Check the performance gap','Buy a platform','Run a survey','Book a room'],answer:0,why:['It finds the cause before the fix','A platform is not a diagnosis','A survey measures opinion','A room solves nothing'],concept:'Find the performance gap before choosing an intervention.',keys:['gap','cause','intervention'],domain:'professional',stmt:'2.1.1'}];
+      var items=[{stem:'Which action should a talent development professional take first when a team misses its targets?',options:['Check the performance gap','Buy a platform','Run a survey','Book a room'],answer:0,why:['It finds the cause before the fix','A platform is not a diagnosis','A survey measures opinion','A room solves nothing'],concept:'Find the performance gap before choosing an intervention.',keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'cause', gloss:'the meaning of cause in this situation'},{term:'intervention', gloss:'the meaning of intervention in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],domain:'professional',stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}];
       var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
       return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
     var f=new File([new Array(9000).join('q')],'english-source.txt',{type:'text/plain'});
@@ -311,9 +311,9 @@ function check(name, cond, extra) {
     var msg = (document.querySelector('.one-msg')||{}).textContent || '';
     var offer = !!document.querySelector('[data-act="one:src:new"]');
     var stillHere = App.s.one.phase === 'setup' && !App.s.exam;
-    Bank.add([{file:'mixed.pdf', part:1, partTotal:1, stem:'Which action should a manager take first when a team keeps missing its targets?', options:['Check the gap','Buy a tool','Run a survey','Book a room'], answer:0, why:['It finds the cause first','A tool is not a diagnosis','A survey is opinion','A room changes nothing'], concept:'Find the performance gap before choosing an intervention.', keys:['gap','cause','action'], domain:'professional', stmt:'2.1.1', level:'easy', lang:'en'}], 'easy');
+    Bank.add([{file:'mixed.pdf', part:1, partTotal:1, stem:'Which action should a manager take first when a team keeps missing its targets?', options:['Check the gap','Buy a tool','Run a survey','Book a room'], answer:0, why:['It finds the cause first','A tool is not a diagnosis','A survey is opinion','A room changes nothing'], concept:'Find the performance gap before choosing an intervention.', keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'cause', gloss:'the meaning of cause in this situation'},{term:'action', gloss:'the meaning of action in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}], domain:'professional', stmt:'2.1.1', level:'easy', lang:'en'}], 'easy');
     var pick = Bank.pickExam({'mixed.pdf':{all:true}}, 5, 'hard', 'ar');
-    try { localStorage.setItem('aptd.bank.v1', JSON.stringify({'old-set':{items:[{id:'old-1',stem:'An old saved item about scoping a needs assessment for a new team',options:['a','b','c','d'],answer:0,why:['x','y','z','w'],concept:'old concept sentence that is long enough',keys:['a','b','c'],domain:'professional',stmt:'2.1.1',lang:'en'}]}})); } catch(e){}
+    try { localStorage.setItem('aptd.bank.v1', JSON.stringify({'old-set':{items:[{id:'old-1',stem:'An old saved item about scoping a needs assessment for a new team',options:['a','b','c','d'],answer:0,why:['x','y','z','w'],concept:'old concept sentence that is long enough',keys:[{term:'a', gloss:'the meaning of a in this situation'},{term:'b', gloss:'the meaning of b in this situation'},{term:'c', gloss:'the meaning of c in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],domain:'professional',stmt:'2.1.1',lang:'en'}]}})); } catch(e){}
     Bank.migrate();
     var migrated = Bank.sources().some(function(x){ return x.count > 0 && x.file !== 'empty-upload.pdf' && x.file !== 'mixed.pdf'; });
     return {afterTouch:afterTouch.count, hasDate:!!afterTouch.addedAt, msg:msg, offer:offer, stillHere:stillHere,
@@ -331,8 +331,8 @@ function check(name, cond, extra) {
       stem:'Which action should a manager take first when a team keeps missing its targets?',
       options:['Check the performance gap','Buy a tool','Run a survey','Book a room'], answer:2,
       why:['It finds the cause first','A tool is not a diagnosis','A survey measures opinion','A room changes nothing'],
-      concept:'Find the performance gap before choosing an intervention.', keys:['gap','cause','action'],
-      domain:'professional', stmt:'2.1.1'}], 'medium');
+      concept:'Find the performance gap before choosing an intervention.', keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'cause', gloss:'the meaning of cause in this situation'},{term:'action', gloss:'the meaning of action in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],
+      domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
     App.s.one.src='saved'; App.s.one.sel={'tr.pdf':{all:true,parts:{}}}; App.s.one.count=1;
     App.s.one.outLang='en'; App.s.qLang=null; App.s.exam=null; App.go('builder');
     App.oneStart();
@@ -347,7 +347,13 @@ function check(name, cond, extra) {
       var out = {stem:'أي إجراء يجب أن يتخذه المدير أولاً عندما يستمر الفريق في تفويت أهدافه؟',
         options:['تحقق من فجوة الأداء','اشتر أداة','أجر استبياناً','احجز قاعة'],
         why:['يكشف السبب أولاً','الأداة ليست تشخيصاً','الاستبيان يقيس الرأي','القاعة لا تغير شيئاً'],
-        concept:'تحقق من فجوة الأداء قبل اختيار أي تدخل.', keys:['الفجوة','السبب','الإجراء']};
+        concept:'تحقق من فجوة الأداء قبل اختيار أي تدخل.',
+        keys:[{term:'الفجوة', gloss:'الفرق بين الأداء الحالي والمطلوب هنا'},
+              {term:'السبب', gloss:'الشيء الذي أدى إلى ظهور الفجوة'},
+              {term:'الإجراء', gloss:'الخطوة العملية التي تعالج السبب'},
+              {term:'الأداء', gloss:'ما يفعله الفريق فعلاً على أرض الواقع'},
+              {term:'التدخل', gloss:'الحل الذي يختاره المدرب بعد فهم السبب'}],
+        tip:'لما الموقف يذكر فجوة في الأداء، افحص السبب قبل اختيار أي حل.'};
       var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify(out)}]}}]});
       return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}});
     };
@@ -374,7 +380,7 @@ function check(name, cond, extra) {
     Bank.version = realVersion;
     return {diag:diag, label:label, firstCalls:firstCalls, lang:lang1, stemOk:/أي إجراء/.test(stem1),
             answerKept:ans1 === beforeAnswer, orderKept:opts1[0] === 'تحقق من فجوة الأداء' && opts1.length === 4,
-            whyOk:why1.length === 4 && keys1.length === 3, labelNow:labelNow,
+            whyOk:why1.length === 4 && keys1.length >= 5, labelNow:labelNow,
             backLang:backLang, backStemOk:backStem === beforeStem, cachedCalls:cachedCalls,
             banked:!!banked, errLine:errLine, untouched:afterFail === englishStem && !!englishStem};
   })()`);
@@ -393,8 +399,8 @@ function check(name, cond, extra) {
       stem:'Which action should a manager take first when a team keeps missing its targets?',
       options:['Check the performance gap','Buy a tool','Run a survey','Book a room'], answer:0,
       why:['It finds the cause first','A tool is not a diagnosis','A survey measures opinion','A room changes nothing'],
-      concept:'Find the performance gap before choosing an intervention.', keys:['gap','cause','action'],
-      domain:'professional', stmt:'2.1.1'}], 'medium');
+      concept:'Find the performance gap before choosing an intervention.', keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'cause', gloss:'the meaning of cause in this situation'},{term:'action', gloss:'the meaning of action in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],
+      domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
     Gemini.setKey('');                       /* no key at all */
     App.s.one.files=[]; App.s.one.src='saved'; App.s.one.sel={}; App.s.one.count=1;
     App.s.exam=null; App.s.one.phase='setup'; App.go('builder'); App.render();
@@ -462,8 +468,8 @@ function check(name, cond, extra) {
       stem:'Which action should a manager take first when a team keeps missing its targets?',
       options:['Check the gap','Buy a tool','Run a survey','Book a room'], answer:0,
       why:['It finds the cause first','A tool is not a diagnosis','A survey is opinion','A room changes nothing'],
-      concept:'Find the performance gap before choosing an intervention.', keys:['gap','cause','action'],
-      domain:'professional', stmt:'2.1.1'}], 'medium');
+      concept:'Find the performance gap before choosing an intervention.', keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'cause', gloss:'the meaning of cause in this situation'},{term:'action', gloss:'the meaning of action in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],
+      domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
     App.render();
     document.querySelectorAll('.file-x')[0].click();
     await new Promise(function(r){setTimeout(r,150)});
@@ -494,6 +500,135 @@ function check(name, cond, extra) {
   check("cancel changes nothing", dropRun.afterCancel.rows === 1 && dropRun.afterCancel.bank === 1, dropRun);
   check("removing the file can keep its questions", dropRun.kept.rows === 0 && dropRun.kept.bank === 1, dropRun);
   check("the questions are deleted only when he says so", dropRun.gone.rows === 0 && dropRun.gone.bank === 0, dropRun);
+
+  // --- saved sources can be deleted, and paid-for questions are protected ---
+  const srcDel = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    Bank.touch('zero-questions.pdf');
+    Bank.add([{id:'sd-1', file:'paid-source.txt', part:1, partTotal:1, lang:'en', level:'medium',
+      stem:'Which action should a manager take first when a team keeps missing its targets?',
+      options:['Check the gap','Buy a tool','Run a survey','Book a room'], answer:0,
+      why:['It finds the cause first','A tool is not a diagnosis','A survey is opinion','A room changes nothing'],
+      concept:'Find the performance gap before choosing an intervention.', keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'cause', gloss:'the meaning of cause in this situation'},{term:'action', gloss:'the meaning of action in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],
+      domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
+    App.s.one.src='saved'; App.s.one.sel={}; App.s.one.srcAsk=null; App.s.exam=null;
+    App.s.one.phase='setup'; App.go('builder'); App.render();
+    var crosses = document.querySelectorAll('[data-act^="one:srcdel:"]').length;
+    var before = Bank.sources().length;
+    // a source with no questions goes at once
+    var zi = Bank.sources().map(function(x){return x.file;}).indexOf('zero-questions.pdf');
+    document.querySelector('[data-act="one:srcdel:' + zi + '"]').click();
+    await new Promise(function(r){setTimeout(r,150)});
+    var afterZero = {n:Bank.sources().length, gone:Bank.sources().map(function(x){return x.file;}).indexOf('zero-questions.pdf') < 0, panel:!!document.querySelector('.drop-ask')};
+    // a source with questions asks first
+    var pi = Bank.sources().map(function(x){return x.file;}).indexOf('paid-source.txt');
+    App.s.one.sel={'paid-source.txt':{all:true,parts:{}}}; App.render();
+    document.querySelector('[data-act="one:srcdel:' + pi + '"]').click();
+    await new Promise(function(r){setTimeout(r,150)});
+    var asked = {panel:!!document.querySelector('.drop-ask'), still:Bank.count('paid-source.txt'), text:(document.querySelector('.drop-ask')||{}).textContent||''};
+    // cancel keeps everything
+    document.querySelector('[data-act="one:srcaskcancel"]').click();
+    await new Promise(function(r){setTimeout(r,120)});
+    var cancelled = {panel:!!document.querySelector('.drop-ask'), still:Bank.count('paid-source.txt'), ticked:!!App.s.one.sel['paid-source.txt']};
+    // confirming deletes the source and drops the tick
+    document.querySelector('[data-act="one:srcdel:' + pi + '"]').click();
+    await new Promise(function(r){setTimeout(r,120)});
+    document.querySelector('[data-act="one:srcaskdel"]').click();
+    await new Promise(function(r){setTimeout(r,150)});
+    var confirmed = {bank:Bank.count('paid-source.txt'), listed:Bank.sources().map(function(x){return x.file;}).indexOf('paid-source.txt') >= 0, ticked:!!App.s.one.sel['paid-source.txt']};
+    return {crosses:crosses, before:before, afterZero:afterZero, asked:asked, cancelled:cancelled, confirmed:confirmed};
+  })()`);
+  check("every saved source has a delete cross", srcDel.crosses >= 2, srcDel);
+  check("a source with no questions is deleted at once", srcDel.afterZero.gone === true && srcDel.afterZero.panel === false, srcDel);
+  check("deleting a source with questions asks first", srcDel.asked.panel === true && srcDel.asked.still === 1 && /paid-source/.test(srcDel.asked.text), srcDel);
+  check("cancel changes nothing", srcDel.cancelled.panel === false && srcDel.cancelled.still === 1 && srcDel.cancelled.ticked === true, srcDel);
+  check("confirming empties that source and drops its tick", srcDel.confirmed.bank === 0 && srcDel.confirmed.listed === false && srcDel.confirmed.ticked === false, srcDel);
+
+  // --- the generate-new shortcut never lingers ---
+  const offerRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    /* the card's own HTML, so the check reads the render condition itself */
+    function shortcuts(){ return (App.oneBody().match(/data-act="one:src:new"/g) || []).length; }
+    Bank.touch('nothing-saved.pdf');
+    Bank.add([{id:'o-1', file:'has-questions.txt', part:1, partTotal:1, lang:'en', level:'medium',
+      stem:'Which action should a manager take first when a team keeps missing its targets?',
+      options:['Check the gap','Buy a tool','Run a survey','Book a room'], answer:0,
+      why:['It finds the cause first','A tool is not a diagnosis','A survey is opinion','A room changes nothing'],
+      concept:'Find the performance gap before choosing an intervention.', keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'cause', gloss:'the meaning of cause in this situation'},{term:'action', gloss:'the meaning of action in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],
+      domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
+    App.s.one.src='saved'; App.s.one.sel={}; App.s.one.offerNew=false; App.s.one.message='';
+    App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
+    // a start on a source that holds nothing: the shortcut appears (2 = the switch + the shortcut)
+    App.s.one.sel={'nothing-saved.pdf':{all:true,parts:{}}};
+    App.oneStart();
+    await new Promise(function(r){setTimeout(r,200)});
+    var offered = shortcuts() === 2 && !!App.s.one.offerNew;
+    // tick a source that has questions: the shortcut goes, from the state alone
+    App.s.one.sel={'has-questions.txt':{all:true,parts:{}}};
+    var goneOnTick = shortcuts() === 1;
+    // clear the selection without a new Start: still gone
+    App.s.one.sel={};
+    var goneOnUntick = shortcuts() === 1;
+    // an unusable choice again: back it comes
+    App.s.one.sel={'nothing-saved.pdf':{all:true,parts:{}}};
+    var backWhenUnusable = shortcuts() === 2;
+    App.s.one.offerNew=false; App.s.one.sel={}; App.s.one.src='new'; App.s.one.message=''; App.render();
+    return {offered:offered, goneOnTick:goneOnTick, goneOnUntick:goneOnUntick, backWhenUnusable:backWhenUnusable};
+  })()`);
+  check("the shortcut appears only when the choice has no questions", offerRun.offered === true && offerRun.backWhenUnusable === true, offerRun);
+  check("it disappears as soon as a usable source is ticked", offerRun.goneOnTick === true, offerRun);
+  check("it does not linger after the selection is cleared", offerRun.goneOnUntick === true, offerRun);
+
+  // --- key words carry a gloss, and every item carries a tip ---
+  const glossRun = await evalJs(`(function(){
+    function base(over){
+      var q = {stem:'A team keeps missing its service targets after a system change. Which action should the talent development professional take first?',
+        options:['Confirm the performance gap before choosing training','Buy a new learning platform','Run a survey about morale','Schedule a classroom session'],
+        answer:0, why:['It checks the gap before any solution is chosen','A platform is a solution, not a diagnosis','Morale is not the performance gap','Training may not be the cause'],
+        concept:'Confirm the gap before choosing an intervention, or you solve the wrong problem.',
+        keys:[{term:'performance gap', gloss:'the difference between what the team does now and what it must do'},
+              {term:'diagnosis', gloss:'finding the cause before choosing any fix'},
+              {term:'intervention', gloss:'the action chosen to close the gap'},
+              {term:'root cause', gloss:'the reason the gap exists in the first place'},
+              {term:'evidence', gloss:'what you look at before deciding'}],
+        tip:'When the situation mentions a gap in results, check the cause before choosing any training.',
+        domain:'professional', stmt:'2.1.1'};
+      for (var k in over) q[k] = over[k];
+      return q;
+    }
+    var good = base({});
+    var noGloss = base({keys:[{term:'a', gloss:''},{term:'b', gloss:'x'},{term:'c', gloss:'y'},{term:'d', gloss:'z'},{term:'e', gloss:'w'}]});
+    var fourKeys = base({keys:[{term:'a', gloss:'one line here'},{term:'b', gloss:'one line here'},{term:'c', gloss:'one line here'},{term:'d', gloss:'one line here'}]});
+    var noTip = base({tip:''});
+    var strings = base({keys:['gap','cause','action','evidence','result']});
+    return {
+      goodValid: Gemini.valid(good), goodClean: Gemini.formatCheck(good).length === 0,
+      noGlossFails: Gemini.valid(noGloss) === false && Gemini.formatCheck(noGloss).length > 0,
+      fourFails: Gemini.formatCheck(fourKeys).length > 0,
+      noTipFails: Gemini.valid(noTip) === false && Gemini.formatCheck(noTip).length > 0,
+      stringsFail: Gemini.valid(strings) === false,
+      prompt: Gemini.styleGuide('medium','en').indexOf('5 to 8 key words') >= 0 && Gemini.styleGuide('medium','en').indexOf('tip (one or two sentences') >= 0
+    };
+  })()`);
+  check("an item with glossed key words and a tip passes", glossRun.goodValid === true && glossRun.goodClean === true, glossRun);
+  check("a key with no gloss fails validation", glossRun.noGlossFails === true, glossRun);
+  check("four key words are not enough", glossRun.fourFails === true, glossRun);
+  check("an item with no tip fails", glossRun.noTipFails === true, glossRun);
+  check("bare string keys are refused now", glossRun.stringsFail === true, glossRun);
+  check("the prompt asks for 5-8 glossed keys and a tip", glossRun.prompt === true, glossRun);
+
+  const shown = await evalJs(`(function(){
+    var q = {keys:[{term:'performance gap', gloss:'the difference between now and what is needed'},
+                  {term:'diagnosis', gloss:'finding the cause first'},
+                  {term:'intervention', gloss:'the action that closes the gap'},
+                  {term:'root cause', gloss:'why the gap exists'},
+                  {term:'evidence', gloss:'what you check before deciding'}],
+             tip:'When the situation mentions a gap in results, check the cause before choosing any training.'};
+    var html = App.keysBlock(q.keys) + App.tipBlock(q.tip);
+    return {rows:(html.match(/<li>/g)||[]).length, glosses:(html.match(/class="gloss"/g)||[]).length, tip:/class="tip"/.test(html) && /check the cause/.test(html), bold:/<b /.test(html)};
+  })()`);
+  check("the answer shows a glossed list of key words", shown.rows === 5 && shown.glosses === 5 && shown.bold === true, shown);
+  check("the tip gets its own block", shown.tip === true, shown);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

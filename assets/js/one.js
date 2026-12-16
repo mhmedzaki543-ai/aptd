@@ -107,7 +107,8 @@
                                                 saved + " سؤال محفوظ للمصدر ده") + "</span>" +
       "</div>" +
       (o.message ? '<div class="one-msg">' + A.esc(o.message) + "</div>" : "") +
-      (o.offerNew ? '<button class="btn btn-block" style="margin-block-start:8px" data-act="one:src:new">' +
+      (o.offerNew && o.src === "saved" && Object.keys(o.sel || {}).length > 0 && !savedHasQuestions(o)
+        ? '<button class="btn btn-block" style="margin-block-start:8px" data-act="one:src:new">' +
         tr("Generate new questions", "ولّد أسئلة جديدة") + "</button>" : "") +
       "</div>";
   };
@@ -125,6 +126,15 @@
     o.dropAsk = null;
     o.message = "";
     paint();
+  }
+
+  /* is the current saved selection able to give him at least one question?
+     The generate-new shortcut is offered only when it cannot. */
+  function savedHasQuestions(o) {
+    if (!window.Bank) return false;
+    try {
+      return Bank.pickExam(o.sel || {}, 1, o.level, outLang(o)).items.length > 0;
+    } catch (e) { return false; }
   }
 
   /* the saved sources, with counts, and the parts inside each one */
@@ -437,7 +447,7 @@
       return {
         id: q.id || ("one-" + i), pair: q.pair || q.id || ("one-" + i), lang: q.lang || "en",
         domain: q.domain, cap: (q.stmt || "").split(".").slice(0, 2).join(".") || q.cap || "2.2",
-        stmt: q.stmt || null, keys: q.keys, concept: q.concept, stem: q.stem,
+        stmt: q.stmt || null, keys: q.keys, tip: q.tip, concept: q.concept, stem: q.stem,
         options: q.options.slice(), why: q.why.slice(), answer: q.answer,
         oids: q.oids || [0, 1, 2, 3].map(function (n) { return (q.id || "one-" + i) + "#" + n; }),
         sourceId: q.sourceId, sourceName: q.sourceName || q.file, file: q.file, part: q.part
@@ -465,7 +475,7 @@
       return {
         id: q.id || ("one-" + i), pair: q.pair || q.id || ("one-" + i), lang: q.lang || "en",
         domain: q.domain, cap: (q.stmt || "").split(".").slice(0, 2).join(".") || q.cap || "2.2",
-        stmt: q.stmt, keys: q.keys, concept: q.concept, stem: q.stem,
+        stmt: q.stmt, keys: q.keys, tip: q.tip, concept: q.concept, stem: q.stem,
         options: q.options.slice(), why: q.why.slice(), answer: q.answer,
         oids: q.oids || [0, 1, 2, 3].map(function (n) { return (q.id || "one-" + i) + "#" + n; }),
         sourceId: q.sourceId, sourceName: q.sourceName
@@ -488,7 +498,7 @@
       var chosen = st.answers[i] == null ? null : st.answers[i];
       return {
         qid: q.id, stem: q.stem, opts: q.options, whys: q.why, chosen: chosen, correct: q.answer,
-        ok: chosen === q.answer, concept: q.concept, keys: q.keys, stmt: q.stmt, cap: q.cap,
+        ok: chosen === q.answer, concept: q.concept, keys: q.keys, tip: q.tip, stmt: q.stmt, cap: q.cap,
         lang: q.lang, pair: q.pair, sourceName: q.sourceName
       };
     });

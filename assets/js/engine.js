@@ -226,7 +226,7 @@ window.Engine = (function () {
         qid: q.id, pair: q.pair, lang: q.lang, cap: q.cap, domain: d,
         sourceId: q.sourceId || null, sourceName: q.sourceName || null,
         file: q.file || q.sourceName || null, part: q.part || null, partTotal: q.partTotal || null,
-        ref: q.ref, page: q.page, stmt: q.stmt || null, keys: q.keys || null, concept: q.concept || null, dco: q.dco || (window.TAXONOMY && q.stmt ? TAXONOMY.letter(q.stmt) : null),
+        ref: q.ref, page: q.page, stmt: q.stmt || null, keys: q.keys || null, tip: q.tip || null, concept: q.concept || null, dco: q.dco || (window.TAXONOMY && q.stmt ? TAXONOMY.letter(q.stmt) : null),
         chosen: chosen, correct: q.answer, ok: ok,
         /* the option order this person actually saw, so the review stays accurate */
         stem: q.stem, opts: q.options, whys: q.why, oids: q.oids || null

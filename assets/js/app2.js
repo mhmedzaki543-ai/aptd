@@ -80,6 +80,7 @@
     out.opts = slots.map(function (i) { return other.options[i]; });
     out.whys = slots.map(function (i) { return (other.why && other.why[i]) || ""; });
     out.keys = other.keys || null;
+    out.tip = other.tip || null;
     out.concept = other.concept || a.concept;
     out.correct = slots.indexOf(other.answer);
     out.ok = out.chosen != null && out.chosen === out.correct;
@@ -142,12 +143,8 @@
           }).join("") + "</div>" : "") +
         (q.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + t("exam.idea") + "</div>" + A.esc(q.concept) + "</div>" : "") +
         A.stmtLine(q.stmt, "exam.stmt") +
-        (function () {
-          var k = q.keys;
-          if (!k || !k.length) return "";
-          return '<div class="keys"><div class="keys-label">' + A.icon("spark", 12) + " " + t("exam.keys") + '</div><div class="keys-row">' +
-            k.map(function (x) { return '<span class="key">' + A.esc(x) + "</span>"; }).join("") + "</div></div>";
-        })() +
+        A.keysBlock(q.keys) +
+        A.tipBlock(q.tip) +
         (A.deepButton ? A.deepButton(q) : "") +
         "</div>";
     }
@@ -442,7 +439,7 @@
         (a.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + t("exam.idea") + "</div>" + A.esc(a.concept) + "</div>" : "") +
         A.stmtLine(a.stmt || a.cap, "exam.stmt") +
         (A.deepButton ? A.deepButton(a) : "") +
-        (function(){var k=a.keys;if(!k||!k.length)return '';return '<div class="keys"><div class="keys-label">' + A.icon("spark",12) + ' ' + t("exam.keys") + '</div>' +'<div class="keys-row">' + k.map(function(x){return '<span class="key">' + A.esc(x) + '</span>'}).join('') + '</div></div>';})() +
+        A.keysBlock(a.keys) + A.tipBlock(a.tip) +
         "</div></details>";
     }).join("");
 

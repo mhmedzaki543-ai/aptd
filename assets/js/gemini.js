@@ -170,11 +170,22 @@ window.Gemini = (function () {
             answer: { type: "INTEGER" },
             why: { type: "ARRAY", items: { type: "STRING" } },
             concept: { type: "STRING" },
-            keys: { type: "ARRAY", items: { type: "STRING" } },
+            keys: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  term: { type: "STRING" },
+                  gloss: { type: "STRING" }
+                },
+                required: ["term", "gloss"]
+              }
+            },
+            tip: { type: "STRING" },
             domain: { type: "STRING" },
             stmt: { type: "STRING" }
           },
-          required: ["stem", "options", "answer", "why", "concept", "keys", "domain", "stmt"]
+          required: ["stem", "options", "answer", "why", "concept", "keys", "tip", "domain", "stmt"]
         }
       }
     },
@@ -210,8 +221,8 @@ window.Gemini = (function () {
   /* the language he picks on the card decides the language of everything the
      model writes, whatever language the source file is in */
   var LANGS = {
-    ar: "LANGUAGE: write EVERY part of every item in Modern Standard Arabic (فصحى مبسّطة), professional register: the stem, all four options, all four why lines, the concept sentence and the key words. This is not a translation of an English item: write it as an Arabic item with the same structure, the same difficulty and the same kind of reasoning. Do not leave any English word, option or phrase in the output. This overrides the language of the material.",
-    en: "LANGUAGE: write EVERY part of every item in plain professional English: the stem, all four options, all four why lines, the concept sentence and the key words. This overrides the language of the material, so an Arabic source still produces English items."
+    ar: "LANGUAGE: write EVERY part of every item in Modern Standard Arabic (فصحى مبسّطة), professional register: the stem, all four options, all four why lines, the concept sentence, the key words with their glosses, and the tip. This is not a translation of an English item: write it as an Arabic item with the same structure, the same difficulty and the same kind of reasoning. Do not leave any English word, option or phrase in the output. This overrides the language of the material.",
+    en: "LANGUAGE: write EVERY part of every item in plain professional English: the stem, all four options, all four why lines, the concept sentence, the key words with their glosses, and the tip. This overrides the language of the material, so an Arabic source still produces English items."
   };
 
   function styleGuide(level, outLang) {
@@ -232,7 +243,9 @@ window.Gemini = (function () {
       "",
       "EVERY ITEM MUST HAVE: stem, exactly 4 options, answer (0-3 index of the correct option),",
       "why (4 short strings, one per option: why it is right or wrong), concept (one or two sentences naming the principle),",
-      "keys (3 to 5 short key words), domain (one of: personal, professional, organizational),",
+      "keys (5 to 8 key words, each an object with term and gloss: the term, and one plain line saying what it means in this context, using the material's own wording where the material defines it),",
+      "tip (one or two sentences: the practical rule that makes this item solvable, phrased so he can carry it into the exam, such as 'when the situation mentions X, the best action is usually Y'; not a summary of the explanation),",
+      "domain (one of: personal, professional, organizational)",,
       "stmt (the statement code the item tests, from the list below).",
       "",
       "MEASURED RULES (from the exam's own items):",
@@ -272,7 +285,9 @@ window.Gemini = (function () {
     if (typeof q.answer !== "number" || q.answer < 0 || q.answer > 3) return false;
     if (!Array.isArray(q.why) || q.why.length !== 4) return false;
     if (!q.concept || String(q.concept).trim().length < 20) return false;
-    if (!Array.isArray(q.keys) || !q.keys.length) return false;
+    if (!Array.isArray(q.keys) || q.keys.length < 5) return false;
+    if (q.keys.some(function (k) { return !k || typeof k !== "object" || !k.term || !k.gloss; })) return false;
+    if (!q.tip || String(q.tip).trim().length < 20) return false;
     if (["personal", "professional", "organizational"].indexOf(q.domain) < 0) return false;
     if (!/^\d\.\d\.\d+$/.test(String(q.stmt || ""))) return false;
     return true;
@@ -306,7 +321,17 @@ window.Gemini = (function () {
       bad.push("why is not four filled lines");
     }
     if (!q.concept || String(q.concept).trim().length < 20) bad.push("concept is too thin");
-    if (!Array.isArray(q.keys) || q.keys.length < 3 || q.keys.length > 5) bad.push("keys are not 3-5");
+    if (!Array.isArray(q.keys) || q.keys.length < 5 || q.keys.length > 8) {
+      bad.push("keys are not 5-8");
+    } else {
+      q.keys.forEach(function (k, i) {
+        if (!k || typeof k !== "object" || !k.term || !k.gloss) { bad.push("key " + (i + 1) + " has no gloss"); return; }
+        if (words(k.term) > 6) bad.push("key " + (i + 1) + " term is too long");
+        if (words(k.gloss) < 3 || words(k.gloss) > 24) bad.push("key " + (i + 1) + " gloss is not one line");
+      });
+    }
+    if (!q.tip || String(q.tip).trim().length < 20) bad.push("no tip for the exam");
+    else if (words(q.tip) > 45) bad.push("tip is longer than two sentences");
     if (!/^\d\.\d\.\d+$/.test(String(q.stmt || ""))) bad.push("statement code is not in 1.3.9 form");
     return bad;
   }
@@ -321,9 +346,17 @@ window.Gemini = (function () {
       options: { type: "ARRAY", items: { type: "STRING" } },
       why: { type: "ARRAY", items: { type: "STRING" } },
       concept: { type: "STRING" },
-      keys: { type: "ARRAY", items: { type: "STRING" } }
+      keys: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: { term: { type: "STRING" }, gloss: { type: "STRING" } },
+          required: ["term", "gloss"]
+        }
+      },
+      tip: { type: "STRING" }
     },
-    required: ["stem", "options", "why", "concept", "keys"]
+    required: ["stem", "options", "why", "concept", "keys", "tip"]
   };
 
   function translate(q, toLang) {
@@ -333,14 +366,14 @@ window.Gemini = (function () {
     var prompt = [
       "Translate this multiple-choice item into " + target + ".",
       "RULES:",
-      "- Translate every part: the stem, all four options, all four why lines, the concept and the key words.",
+      "- Translate every part: the stem, all four options, all four why lines, the concept, the key words with their glosses, and the tip.",
       "- Keep the same meaning, the same professional register and the same technical terms.",
       "- Keep the options in exactly the same order. Option 1 stays option 1.",
       "- Do not answer the item, do not improve it, do not reorder anything, do not add or remove content.",
       "- The why lines stay attached to their own options.",
       "",
       "ITEM:",
-      JSON.stringify({ stem: q.stem, options: q.options, why: q.why, concept: q.concept, keys: q.keys })
+      JSON.stringify({ stem: q.stem, options: q.options, why: q.why, concept: q.concept, keys: q.keys, tip: q.tip })
     ].join("\n");
 
     return call({
@@ -350,12 +383,12 @@ window.Gemini = (function () {
       var out = JSON.parse(textOf(res) || "{}");
       if (!out || !out.stem || !Array.isArray(out.options) || out.options.length !== 4 ||
           !Array.isArray(out.why) || out.why.length !== 4 || !out.concept ||
-          !Array.isArray(out.keys) || !out.keys.length) {
+          !Array.isArray(out.keys) || !out.keys.length || !out.tip) {
         throw new Error("the translation came back incomplete");
       }
       return {
         stem: out.stem, options: out.options.slice(0, 4), why: out.why.slice(0, 4),
-        concept: out.concept, keys: out.keys.slice(0, 6)
+        concept: out.concept, keys: out.keys.slice(0, 8), tip: out.tip
       };
     });
   }
