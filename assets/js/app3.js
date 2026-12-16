@@ -127,6 +127,17 @@
     if (s.libTab === "official") return head + tabs + A.viewOfficial();
     if (s.libTab === "coverage" && A.viewCoverage) return head + tabs + A.viewCoverage();
 
+    /* Sources is one card now: pick files, generate, watch progress, retry.
+       The old five slots and their banners are gone. */
+    if (s.libTab === "sources" || !s.libTab) {
+      var n = (A.s.bank || []).filter(function (q) { return q.src !== "sample"; }).length;
+      return head + tabs +
+        '<div class="card"><div class="card-title">' + t("lib.sources") + "</div>" +
+        '<div class="card-sub">' + (n
+          ? (s.lang === "ar" ? n + " سؤال في البنك من موادك. تلاقيهم في تبويب بنك الأسئلة." : n + " questions in your bank from your material. They are in the Question bank tab.")
+          : (s.lang === "ar" ? "لسه مفيش أسئلة. اختار ملفات فوق وابدأ التوليد." : "No questions yet. Pick files above and start generating.")) + "</div></div>";
+    }
+
     var bySlot = {};
     SLOTS.forEach(function (k) { bySlot[k] = []; });
     s.files.forEach(function (f) { (bySlot[f.slot] = bySlot[f.slot] || []).push(f); });

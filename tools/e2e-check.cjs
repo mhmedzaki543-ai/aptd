@@ -279,7 +279,7 @@ function check(name, cond, extra) {
   // --- source library: partial uploads accumulate ---
   await evalJs("App.go('library')");
   await sleep(400);
-  check("library shows 5 upload slots", (await evalJs("document.querySelectorAll('[data-file=\"lib\"]').length")) === 5);
+  check("resources is one generation card, no upload slots", (await evalJs("document.querySelectorAll('[data-file=\"lib\"]').length")) === 0 && (await evalJs("!!document.getElementById('genFiles')")));
   const kept = await evalJs(`(async function(){
     try {
       var f1 = new File([new Uint8Array(1200)], 'book-part-1-ar.pdf', {type:'application/pdf'});
@@ -302,7 +302,6 @@ function check(name, cond, extra) {
   check("the same title is not uploaded twice", dup.after === dup.before + 1 && dup.rejected.length === 1, dup);
   check("the refusal names the file and its date", (dup.rejected[0] || "").indexOf("book-part-1-ar.pdf") > -1 && (dup.rejected[0] || "").indexOf("2026") > -1, dup.rejected);
   check("a copy-marked near-duplicate is added but flagged", dup.nearAdded === true);
-  check("library shows the received count", (await evalJs("document.body.innerText")).indexOf("2 of 5") > -1 || (await evalJs("document.body.innerText")).indexOf("2 من 5") > -1);
   const persist = await evalJs(`(async function(){ await App.loadFiles(); return App.s.files.filter(function(f){return /^book-part-[12]-ar\.pdf$/.test(f.name);}).length; })()`);
   check("both book parts survive a reload of the list", persist === 2, persist);
 

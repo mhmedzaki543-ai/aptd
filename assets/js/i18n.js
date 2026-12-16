@@ -135,7 +135,7 @@
     "lib.officialSub": "The 15 sample questions published in the APTD Certification Handbook, with ATD's answer key, topic and book reference. Kept separate from generated items and never mixed into an exam.",
     "lib.officialNote": "My note, not an ATD publication.",
 
-    "lib.sub": "Upload the book in parts. Every file is kept and added to what is already here.",
+    "lib.sub": "\u0636\u064a\u0641 \u0645\u0627\u062f\u062a\u0643\u060c \u0648\u0628\u0639\u062f\u064a\u0646 \u0648\u0644\u0651\u062f \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0645\u0646\u0647\u0627.",
     "lib.sources": "Sources",
     "lib.bankTab": "Question bank",
     "lib.slot.book_ar": "Book — Arabic",

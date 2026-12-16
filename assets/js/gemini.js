@@ -2,23 +2,26 @@
    APTD Prep — question generation with Gemini
    The key is typed by the user in Settings and kept in this browser only.
    It is never written to a file, never logged, never committed.
-   Model and endpoint checked against Google's own docs on 2026-12-16:
+   Endpoint and models verified against the live API on 2026-12-16:
      POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent
-     models: gemini-4-hydrogen (fast), gemini-4-neon, gemini-4-carbon
-     gemini-4-argon is retired and must not be used.
+     header x-goog-api-key, generationConfig.responseMimeType application/json
+     with a responseSchema. Default model gemini-3.5-flash-lite, with the
+     ordered fallbacks listed in MODELS below.
    ========================================================================== */
 window.Gemini = (function () {
   var LS_KEY = "aptd.gemini.key";
   var LS_MODEL = "aptd.gemini.model";
   var BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
-  /* Verified against the live API on 2026-12-16: gemini-3.5-flash-lite answers
-     with a responseSchema. gemini-2.5-* is retired (404). The others were
-     returning 503 UNAVAILABLE under load at the same moment, so they sit after
-     it as fallbacks. Order matters: the first working model is used. */
+  /* Verified against the live API with his key on 2026-12-16: a 6,000-character
+     chunk returned 4 valid items. Order matters and is deliberate:
+       gemini-3.5-flash-lite answered but also returned 503 UNAVAILABLE twice in
+       a row, so gemini-3.1-flash-lite (4.4s, valid JSON) sits immediately
+       after it. gemini-2.5-* is retired (404) and is not in this list. */
   var MODELS = [
-    { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite — default, verified" },
+    { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite — default" },
+    { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash Lite — fallback" },
+    { id: "gemini-flash-lite-latest", label: "Gemini Flash Lite Latest — fallback" },
     { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash — fallback" },
-    { id: "gemini-flash-latest", label: "Gemini Flash Latest — fallback" },
     { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash — fallback" }
   ];
 
