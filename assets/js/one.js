@@ -540,6 +540,7 @@
     }
     if (p[1] === "srcaskcancel") { o.srcAsk = null; paint(); return; }
     if (p[1] === "sel") {
+      o.offerNew = false;
       var src = Bank.sources()[parseInt(p[2], 10)];
       if (!src) return;
       if (o.sel[src.file]) delete o.sel[src.file];
@@ -547,6 +548,7 @@
       paint(); return;
     }
     if (p[1] === "part") {
+      o.offerNew = false;
       var src2 = Bank.sources()[parseInt(p[2], 10)];
       if (!src2) return;
       var pt = parseInt(p[3], 10);
