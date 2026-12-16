@@ -1,34 +1,67 @@
 rules_version = '2';
+/* ==========================================================================
+   APTD Prep — Firestore security rules
+   --------------------------------------------------------------------------
+   The owner role is enforced HERE, not in the page. A hidden Admin tab is
+   convenience; these rules are the boundary. Keep the address below identical
+   to APTD_CONFIG.adminEmails in config.js.
+
+   Registration is open: any Google account can create its own profile.
+   Everything else (results, notes, the question bank, settings) is gated to
+   signed-in accounts that are not disabled.
+   ========================================================================== */
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    /* Approved = signed in, has a profile, and the admin flipped the flag.
-       A stranger who finds the public URL can create an account but cannot read
-       the question bank or write results until approved. */
-    function approved() {
-      return request.auth != null
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true;
+    function signedIn() { return request.auth != null; }
+    function mail() { return request.auth.token.email.lower(); }
+    function isAdmin() { return signedIn() && mail() in [ "PASTE_ADMIN_EMAIL_HERE" ]; }
+    function profilePath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function hasProfile() { return signedIn() && exists(profilePath(request.auth.uid)); }
+    function isActive() {
+      return hasProfile() && get(profilePath(request.auth.uid)).data.disabled != true;
     }
 
     match /users/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-      allow create: if request.auth != null && request.auth.uid == uid
-                    && request.resource.data.approved == false;
-      allow update: if request.auth != null && request.auth.uid == uid
-                    && request.resource.data.approved == resource.data.approved;
-      allow delete: if false;
+      /* a person sees their own profile; the owner sees everyone */
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
 
-      match /results/{doc} { allow read, write: if approved() && request.auth.uid == uid; }
-      match /notes/{doc}   { allow read, write: if approved() && request.auth.uid == uid; }
+      /* open registration: you may create exactly your own profile, with the
+         address Google just proved, and you cannot make yourself an admin */
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.disabled == false
+        && (request.resource.data.role == "member"
+            || (request.resource.data.role == "admin" && isAdmin()));
+
+      /* you may rename yourself, but not approve, disable or promote yourself */
+      allow update: if (signedIn() && request.auth.uid == uid
+                        && request.resource.data.disabled == resource.data.disabled
+                        && request.resource.data.role == resource.data.role)
+                    || isAdmin();
+
+      allow delete: if isAdmin();
+
+      match /results/{doc} {
+        allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+        allow write: if isActive() && request.auth.uid == uid;
+      }
+      match /notes/{doc} {
+        allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+        allow write: if isActive() && request.auth.uid == uid;
+      }
     }
 
-    /* The question bank is readable only by approved signed-in users. */
+    /* The question bank and the site settings: readable by signed-in active
+       accounts only, writable by the owner only. This is what keeps the study
+       content behind a sign-in. */
     match /bank/{qid} {
-      allow read: if approved();
-      /* Tighten once everyone is set up:
-         allow write: if request.auth.uid == "PASTE_ADMIN_UID"; */
-      allow write: if approved();
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+    match /settings/{doc} {
+      allow read: if isActive();
+      allow write: if isAdmin();
     }
 
     match /{document=**} { allow read, write: if false; }

@@ -77,6 +77,8 @@ tools/validate-deep.mjs     coverage check for the "Explain more" layer (node)
 docs/ITEM-PATTERNS.md       how generated questions will match the real exam's style
 docs/EXPLANATIONS.md        the five-part shape every explanation must carry
 docs/EXPLAIN-MORE.md        the second explanation under every question, and its rules
+docs/BILINGUAL.md           the in-exam language switch and the rule every item must follow
+docs/SOURCES.md             why a real exam only serves questions from an uploaded source
 firestore.rules             rules for the Firebase mode
 DEPLOY.md                   hosting, accounts and the exact setup steps
 ```

@@ -53,6 +53,32 @@ list.forEach((q, i) => {
   }
 });
 
+/* --- bilingual pairs: every item must exist in both languages, with the same
+   option ids, or the in-exam language switch cannot carry a choice across --- */
+const pairs = {};
+list.forEach((q, i) => {
+  const key = q && (q.pair || q.id);
+  if (!key || !q || !q.lang) return;
+  const row = pairs[key] || (pairs[key] = {});
+  if (row[q.lang]) errors.push(`pair ${key}: two ${q.lang} items share this pair id (item ${i + 1})`);
+  row[q.lang] = q;
+});
+const langsInFile = new Set(list.map(q => q && q.lang).filter(Boolean));
+if (langsInFile.size > 1) {
+  Object.keys(pairs).forEach(key => {
+    const row = pairs[key];
+    const missing = ["en", "ar"].filter(l => !row[l]);
+    if (missing.length) errors.push(`pair ${key}: no ${missing.join(" and no ")} version, so the language switch cannot pair it`);
+    if (row.en && row.ar && row.en.oids && row.ar.oids && row.en.oids.join("|") !== row.ar.oids.join("|"))
+      errors.push(`pair ${key}: en and ar must use the same option ids (oids), in the same order`);
+  });
+}
+list.forEach((q, i) => {
+  if (!q || !q.oids) return;
+  if (!Array.isArray(q.oids) || q.oids.length !== 4 || new Set(q.oids).size !== 4)
+    errors.push(`item ${i + 1}${q.id ? " (" + q.id + ")" : ""}: oids must be 4 unique option ids`);
+});
+
 const total = list.length || 1;
 const share = answers.map(n => Math.round(n / total * 100));
 answers.forEach((n, i) => {

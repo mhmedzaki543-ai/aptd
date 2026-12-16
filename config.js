@@ -8,9 +8,9 @@
       Good for: trying it out, or one person studying on one device.
 
    2) "firebase" (free tier, ~10 minutes of setup)
-      Real accounts shared across devices. Each of the 7 people signs in on
-      their own phone or laptop and sees only their own exams and results.
-      Good for: the real 7-person cohort.
+      Real accounts shared across devices. People sign in with Google on their
+      own phone or laptop and see only their own exams and results. The owner
+      signs in with the same button and gets the dashboard.
 
    To switch to Firebase, fill in the block below from
    Firebase console > Project settings > Your apps > Web app > SDK setup.
@@ -22,8 +22,15 @@ window.APTD_CONFIG = {
   /* "local" or "firebase" */
   mode: "local",
 
-  /* Number of accounts allowed. Zaki asked for 7. */
-  seats: 7,
+  /* Registration is open: 0 means no cap. */
+  seats: 0,
+
+  /* The owner. Put Zaki's Google address here (exact, lower case). This is the
+     only place the admin is decided in the app, and firestore.rules carries the
+     same list, so the role is enforced by the backend, not by hiding a button. */
+  adminEmails: [
+    /* "zaki@gmail.com" */
+  ],
 
   /* Shown in the header. */
   productName: "APTD Prep",

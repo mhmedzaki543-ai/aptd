@@ -9,10 +9,12 @@
   /* ============================== EXAM ============================== */
   A.startExam = function (over) {
     var o = A.s.opts;
+    A.s.qLang = null;          /* the builder choice is the default; the switch is the override */
+    var preview = Store.isDemo();     /* sample items only ever run as a preview */
     var exam = Engine.buildExam(A.s.bank, {
-      lang: o.lang, domains: o.domains, caps: o.caps, count: o.count
+      lang: o.lang, domains: o.domains, caps: o.caps, count: o.count, allowSample: preview
     });
-    if (!exam.questions.length) { A.toast(t("builder.noQuestions")); return; }
+    if (!exam.questions.length) { A.s.builderNotice = A.missingAreas(o); A.go("builder"); return; }
     A.s.exam = {
       questions: exam.questions, answers: [], idx: 0, checked: {}, flags: {},
       mock: !!(over && over.mock),
@@ -35,6 +37,66 @@
     o.domains = Engine.DOMAINS.map(function (d) { return d.id; });
     o.caps = Engine.ALL_CAPS.slice();
     A.startExam({ mock: true });
+  };
+
+  /* the language the questions are shown in right now: the override if the
+     person used the switch, otherwise whatever each item shipped as */
+  A.qLangNow = function (item) {
+    return A.s.qLang || (item && item.lang) || A.s.lang;
+  };
+
+  A.qLangSwitch = function (active) {
+    var on = active || "en";
+    return '<div class="qlang" role="group" aria-label="' + t("exam.qlang") + '">' +
+      '<span class="qlang-lbl">' + t("exam.qlang") + "</span>" +
+      '<button data-act="qlang:set:ar" aria-pressed="' + (on === "ar") + '">ع</button>' +
+      '<button data-act="qlang:set:en" aria-pressed="' + (on === "en") + '">EN</button></div>';
+  };
+
+  A.setQLang = function (lang) {
+    A.s.qLang = lang;
+    var missing = 0;
+    if (A.s.view === "exam" && A.s.exam) {
+      missing = Engine.setExamLang(A.s.exam, lang, A.s.bank).length;
+      Store.saveExamState(A.s.exam);
+    }
+    A.render();
+    if (missing) A.toast(t("exam.noVariantN." + lang, { n: missing }));
+  };
+
+  /* one review row, in the language the person is reading the exam in */
+  A.reviewAnswer = function (a) {
+    var want = A.s.qLang;
+    if (!want || want === a.lang) return a;
+    var out = {};
+    for (var k in a) if (Object.prototype.hasOwnProperty.call(a, k)) out[k] = a[k];
+    var other = (Engine.variantMap(A.s.bank)[a.pair] || {})[want];
+    if (!other || !a.oids) { out.noVariant = true; out.wantLang = want; return out; }
+    var canon = Engine.canonicalOids(other);
+    var slots = a.oids.map(function (o) { return canon.indexOf(o); });
+    if (slots.some(function (i) { return i < 0; })) { out.noVariant = true; out.wantLang = want; return out; }
+    out.lang = other.lang;
+    out.stem = other.stem;
+    out.opts = slots.map(function (i) { return other.options[i]; });
+    out.whys = slots.map(function (i) { return (other.why && other.why[i]) || ""; });
+    out.keys = other.keys || null;
+    out.concept = other.concept || a.concept;
+    out.correct = slots.indexOf(other.answer);
+    out.ok = out.chosen != null && out.chosen === out.correct;
+    return out;
+  };
+
+  /* the areas the person ticked that have no question from their own sources */
+  A.missingAreas = function (o) {
+    var have = {};
+    (A.s.bank || []).forEach(function (q) {
+      if (q.src === "sample" || !q.sourceId) return;
+      if (o.lang !== "mixed" && q.lang !== o.lang) return;
+      have[q.cap] = (have[q.cap] || 0) + 1;
+    });
+    var empty = o.caps.filter(function (c) { return !have[c]; });
+    var total = o.caps.reduce(function (n, c) { return n + (have[c] || 0); }, 0);
+    return { empty: empty, total: total, caps: o.caps.slice() };
   };
 
   A.remaining = function () {
@@ -111,6 +173,7 @@
         '<div class="spacer"></div>' +
         '<span class="only-mobile"><span class="timer js-timer">' + A.icon("clock", 15) +
           '<span class="js-timer-text">' + Engine.fmtClock(A.remaining()) + "</span></span></span>" +
+        A.qLangSwitch(A.qLangNow(q)) +
         '<button class="btn btn-sm btn-ghost" data-act="exam:exit">' + t("exam.exit") + "</button>" +
       "</div>" +
       '<div class="bar only-mobile" style="margin-block-end:16px"><span style="width:' + Math.round((st.idx + 1) / st.questions.length * 100) + '%"></span></div>' +
@@ -118,6 +181,8 @@
         '<div class="qmeta"><span class="badge ' + Engine.domainColor(q.domain) + '">' + Engine.domainName(q.domain) + "</span>" +
           A.codeChip(q.stmt || q.cap) +
           '<span class="badge neutral">' + Engine.capName(q.cap) + "</span>" +
+          (q.sourceName ? '<span class="badge neutral tiny" title="' + A.esc(q.sourceName) + '">' + A.icon("book", 11) + " " + t("exam.from") + ": " + A.esc(q.sourceName) + "</span>" : "") +
+          (q.noVariant ? '<span class="badge warn tiny">' + A.icon("minus", 11) + " " + t("exam.noVariant." + q.wantLang) + "</span>" : "") +
           '<span style="flex:1 1 auto"></span>' +
           '<button class="btn btn-sm only-mobile ' + (st.flags && st.flags[st.idx] ? "btn-flag-on" : "btn-ghost") + '" data-act="exam:flag">' +
           A.icon("target", 13) + " " + (st.flags && st.flags[st.idx] ? t("exam.flagged") : t("exam.flag")) + "</button></div>" +
@@ -269,7 +334,8 @@
       return true;
     });
 
-    var rows = items.map(function (a, i) {
+    var rows = items.map(function (raw, i) {
+      var a = A.reviewAnswer(raw);
       var stem = a.stem, optsArr = a.opts, whyArr = a.whys;
       if (!optsArr) {                       /* older results stored no wording */
         var q = null;
@@ -299,7 +365,10 @@
         '<span class="badge ' + badge + '" aria-label="' + state + '">' + badgeIcon + "</span>" +
         '<span style="flex:1 1 auto;min-width:0"><span class="small" dir="' + A.dirOf(stem) + '" style="font-weight:650;display:block">' + A.esc(stem) + "</span>" +
         '<span class="row" style="gap:6px;margin-block-start:2px">' + A.codeChip(a.stmt || a.cap) +
-        '<span class="tiny muted">' + Engine.capName(a.cap) + "</span></span></span>" +
+        '<span class="tiny muted">' + Engine.capName(a.cap) + "</span>" +
+        (a.noVariant ? '<span class="badge warn tiny">' + t("exam.noVariant." + a.wantLang) + "</span>" : "") +
+        (a.sourceName ? '<span class="badge neutral tiny">' + A.icon("book", 11) + " " + A.esc(a.sourceName) + "</span>" : "") +
+        "</span></span>" +
         '<span class="row nowrap" style="gap:4px;flex:0 0 auto">' + letters + "</span></summary>" +
         '<div class="review-body">' + opts +
         (a.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + t("exam.idea") + "</div>" + A.esc(a.concept) + "</div>" : "") +
@@ -310,7 +379,8 @@
     }).join("");
 
     return '<div class="page-head"><div><h1>' + t("review.title") + "</h1><p>" + t("review.sub") + "</p></div>" +
-      '<button class="btn btn-sm btn-ghost" data-act="result:open:' + r.id + '">' + t("results.title") + "</button></div>" +
+      '<div class="row" style="gap:10px">' + A.qLangSwitch(A.s.qLang || r.lang) +
+      '<button class="btn btn-sm btn-ghost" data-act="result:open:' + r.id + '">' + t("results.title") + "</button></div></div>" +
       '<div class="seg" style="max-width:380px;margin-block-end:14px">' +
         '<button data-act="review:filter:all" aria-pressed="' + (A.s.reviewFilter === "all") + '">' + t("review.all") + "</button>" +
         '<button data-act="review:filter:wrong" aria-pressed="' + (A.s.reviewFilter === "wrong") + '">' + t("review.wrong") + "</button>" +
@@ -399,6 +469,13 @@
             '<div class="stack" style="gap:10px;margin-block-start:14px">' +
               '<label class="btn btn-block" for="bankFile" style="cursor:pointer">' + A.icon("upload") + " " + t("bank.choose") + "</label>" +
               '<input type="file" id="bankFile" accept=".json,application/json" class="hide" data-file="bank">' +
+              '<label class="tiny muted" for="bankSource">' + t("bank.sourceLbl") + "</label>" +
+              '<select class="input" id="bankSource">' +
+                ((A.s.files || []).length
+                  ? '<option value="">' + t("bank.sourcePick") + "</option>" +
+                    (A.s.files || []).map(function (f) { return '<option value="' + A.esc(f.id) + '">' + A.esc(f.name) + "</option>"; }).join("")
+                  : '<option value="">' + t("bank.sourceNone") + "</option>") +
+              "</select>" +
               '<textarea class="input" id="bankJson" placeholder="' + t("bank.paste") + '" spellcheck="false"></textarea>' +
               '<button class="btn btn-primary" data-act="bank:import">' + t("bank.importBtn") + "</button>" +
               '<div id="bankMsg"></div>' +
@@ -478,10 +555,40 @@
       var create = A.s.authTab === "create";
       if (create && name.length < 2) { A.s.authErr = t("auth.errName"); return A.render(); }
       if (login.length < 3) { A.s.authErr = t("auth.errEmail"); return A.render(); }
-      if (secret.length < 4) { A.s.authErr = t("auth.errPin"); return A.render(); }
-      var p = create ? Store.signUp(name, login, secret) : Store.signIn(login, secret);
-      p.then(function () { return afterAuth(); })
+      if (secret.length < 6) { A.s.authErr = t("auth.errPassword"); return A.render(); }
+      Promise.resolve()
+        .then(function () { return create ? Store.signUp(name, login, secret) : Store.signIn(login, secret); })
+        .then(function (u) {
+          if (create && u && u.recovery) { A.s.newRecovery = { login: login, code: u.recovery }; A.render(); return null; }
+          return afterAuth();
+        })
         .catch(function (err) { A.s.authErr = err.message || String(err); A.render(); });
+      return;
+    }
+
+    if (kind === "reset") {
+      var rl = (fd.get("login") || "").toString().trim();
+      var rc = (fd.get("code") || "").toString();
+      var rs = (fd.get("secret") || "").toString();
+      if (rs.length < 6) { A.s.authErr = t("auth.errPassword"); return A.render(); }
+      Store.resetWithCode(rl, rc, rs).then(function (r) {
+        A.s.authErr = "";
+        A.s.authTab = "signin";
+        A.s.noCode = false;
+        if (r && r.recovery) A.s.newRecovery = { login: rl, code: r.recovery };
+        A.toast(t("auth.resetOk"));
+        A.render();
+      }).catch(function (err) { A.s.authErr = err.message || String(err); A.render(); });
+      return;
+    }
+
+    if (kind === "resetdelete") {
+      var dl = (fd.get("login") || "").toString().trim();
+      if (!window.confirm(t("auth.deleteAsk"))) return;
+      Store.deleteLocalAccount(dl).then(function () {
+        A.s.authErr = ""; A.s.authTab = "signin"; A.s.noCode = false;
+        A.toast(t("auth.deleted")); A.render();
+      }).catch(function (err) { A.s.authErr = err.message || String(err); A.render(); });
       return;
     }
 
@@ -515,6 +622,17 @@
   });
   document.addEventListener("change", function (e) {
     if (e.target.getAttribute && e.target.getAttribute("data-bind")) A.render();
+    if (e.target.getAttribute && e.target.getAttribute("data-file") === "src") {
+      var sf = e.target.files && e.target.files[0];
+      if (!sf) return;
+      var slot = (A.s.opts && A.s.opts.lang === "en") ? "book_en" : "book_ar";
+      A.uploadFiles([sf], slot).then(function (res) {
+        if (res && res.rejected && res.rejected.length) A.toast(res.rejected[0]);
+        else A.toast(t("lib.uploaded", { n: 1 }));
+        A.render();
+      }).catch(function (err) { A.toast(err.message || String(err)); });
+      return;
+    }
     if (e.target.getAttribute && e.target.getAttribute("data-file") === "bank") {
       var f = e.target.files && e.target.files[0];
       if (!f) return;
@@ -549,6 +667,18 @@
       if (!q.ref) q.ref = q.cap + " " + Engine.capName(q.cap);
     }
 
+    /* provenance is required, and it is chosen, never guessed */
+    var srcEl = document.getElementById("bankSource");
+    var sourceId = srcEl ? srcEl.value : "";
+    if (!sourceId) return fail(t("bank.sourceReq"));
+    var srcFile = (A.s.files || []).filter(function (f) { return f.id === sourceId; })[0];
+    if (!srcFile) return fail(t("bank.sourceReq"));
+    list.forEach(function (q) {
+      q.sourceId = sourceId;
+      q.sourceName = srcFile.name;
+      if (!q.src) q.src = "imported";
+    });
+
     Store.importBank(list).then(function () {
       return refreshBankAndResults();
     }).then(function () {
@@ -572,7 +702,18 @@
         if (p[1] === "builder") { A.s.openResult = null; }
         A.go(p[1]); return;
       case "auth":
-        if (p[1] === "tab") { A.s.authTab = p[2]; A.s.authErr = ""; A.render(); return; }
+        if (p[1] === "google" && Store.signInGoogle) {
+          A.s.authErr = "";
+          Store.signInGoogle().then(function () { return afterAuth(); })
+            .catch(function (err) { A.s.authErr = err.message || String(err); A.render(); });
+          return;
+        }
+        if (p[1] === "tab") { A.s.authTab = p[2]; A.s.authErr = ""; A.s.noCode = false; A.s.newRecovery = null; A.render(); return; }
+        if (p[1] === "nocode") { A.s.noCode = true; A.s.authErr = ""; A.render(); return; }
+        if (p[1] === "recoveryDone") {
+          A.s.newRecovery = null;
+          return afterAuth();      /* the session was already created at sign-up */
+        }
         if (p[1] === "demo") { A.seedDemo("home").then(function () { A.afterLogin("home"); }); return; }
         return;
       case "dialog":
@@ -582,6 +723,11 @@
       case "builder": {
         var o = A.s.opts;
         if (p[1] === "lang") { o.lang = p[2]; A.render(); return; }
+        if (p[1] === "domains") {
+          if (p[2] === "all") { o.domains = Engine.DOMAINS.map(function (d) { return d.id; }); o.caps = Engine.ALL_CAPS.slice(); }
+          else { o.domains = [Engine.DOMAINS[0].id]; o.caps = Engine.DOMAINS[0].caps.slice(); }
+          A.render(); return;
+        }
         if (p[1] === "domain") {
           var di = o.domains.indexOf(p[2]);
           if (di > -1) o.domains.splice(di, 1); else o.domains.push(p[2]);
@@ -600,9 +746,23 @@
           A.render(); return;
         }
         if (p[1] === "count") { o.count = parseInt(p[2], 10); o.duration = Math.max(5, Math.round(o.count * 1.05)); A.render(); return; }
-        if (p[1] === "mock") { A.startMock(); return; }
+        if (p[1] === "preset") {
+          /* presets set the shape of the exam; the Start button is the only
+             thing on this screen that starts one */
+          o.domains = Engine.DOMAINS.map(function (d) { return d.id; });
+          o.caps = Engine.ALL_CAPS.slice();
+          o.mode = "end";
+          if (p[2] === "mock") { o.count = 115; o.duration = 120; }
+          else { o.count = 25; o.duration = 30; }
+          A.s.builderNotice = null;
+          A.render(); return;
+        }
         if (p[1] === "mode") { o.mode = p[2]; A.render(); return; }
         if (p[1] === "start") { A.startExam(); return; }
+        return;
+      }
+      case "qlang": {
+        A.setQLang(p[2] || p[1]);
         return;
       }
       case "exam": {

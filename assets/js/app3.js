@@ -46,14 +46,54 @@
   };
 
   /* ------------------------------------------------------------- upload */
+  /* Two titles are "the same upload" when they match after dropping the
+     extension, copy markers and punctuation. This is what stops the same book
+     section being added twice, which is what happened in the field. */
+  function titleKey(name) {
+    return String(name || "")
+      .toLowerCase()
+      .replace(/\.[a-z0-9]{2,5}$/i, "")
+      .replace(/\s*[-_ ]?copy(\s*\(?\d+\)?)?$/i, "")
+      .replace(/\s*\(\d+\)$/, "")
+      .replace(/\s*[-_ ]\d{1,2}$/, "")
+      .replace(/[\u0640\s\-_\.\(\)\[\]]+/g, "")
+      .trim();
+  }
+
+  function nearKey(name) {
+    /* looser: drops a trailing "part N" and every digit, so "book 2 - part 2"
+       and "book 2" land on the same key and the uploader gets a warning */
+    return titleKey(name)
+      .replace(/part[\u0640\s\-_]*[0-9]+$/i, "")
+      .replace(/[0-9]/g, "");
+  }
+
   A.uploadFiles = function (fileList, slot) {
     var files = Array.prototype.slice.call(fileList || []);
-    if (!files.length) return Promise.resolve();
+    if (!files.length) return Promise.resolve({ added: [], rejected: [], near: [] });
     var chain = Promise.resolve();
     var lastId = null, lastSlot = null;
+    var added = [], rejected = [], near = [];
     files.forEach(function (f) {
       chain = chain.then(function () {
         if (f.size > MAX_MB * 1048576) { A.toast(t("lib.tooBig", { mb: MAX_MB })); return; }
+        return Store.fileList().catch(function () { return []; }).then(function (existing) {
+          var key = titleKey(f.name);
+          var same = (existing || []).filter(function (x) { return titleKey(x.name) === key; })[0];
+          if (same) {
+            var msg = t("lib.dup", { name: same.name, date: A.fmtDate(same.addedAt) });
+            rejected.push(msg);
+            A.toast(msg);
+            return;
+          }
+          var close = (existing || []).filter(function (x) { return nearKey(x.name) === nearKey(f.name); })[0];
+          if (close) near.push({ name: f.name, existing: close.name, date: A.fmtDate(close.addedAt) });
+          return addOne(f, slot).then(function (r) { if (r) { added.push(r.id); if (/^book_/.test(r.slot)) { lastId = r.id; lastSlot = r.slot; } } });
+        });
+      });
+    });
+    function addOne(f, slot) {
+      return (function () {
         var target = slot || guessSlot(f.name);
         var rec = { slot: target, name: f.name, size: f.size, type: f.type || "", pages: null };
         var read = (f.type === "application/pdf" || /\.pdf$/i.test(f.name))
@@ -61,13 +101,15 @@
           : Promise.resolve();
         return read.then(function () { return Store.fileAdd(rec); }).then(function (id) {
           A.toast(t("lib.added", { name: f.name }));
-          if (/^book_/.test(target)) { lastId = id; lastSlot = target; }
+          return { id: id, slot: target };
         });
-      });
-    });
+      })();
+    }
     return chain.then(function () { return A.loadFiles(); }).then(function () {
       A.render();
       if (lastId && A.startTagging) A.startTagging(lastId);
+      near.forEach(function (n) { A.toast(t("lib.near", { name: n.existing, date: n.date })); });
+      return { added: added, rejected: rejected, near: near };
     });
   };
 
@@ -77,7 +119,9 @@
     var tabs = '<div class="seg" style="max-width:560px;margin-block-end:16px">' +
       '<button data-act="lib:tab:sources" aria-pressed="' + (s.libTab === "sources") + '">' + t("lib.sources") + "</button>" +
       '<button data-act="lib:tab:bank" aria-pressed="' + (s.libTab === "bank") + '">' + t("lib.bankTab") + "</button>" +
-      '<button data-act="lib:tab:official" aria-pressed="' + (s.libTab === "official") + '">' + t("lib.official") + "</button>" +
+      ((window.OFFICIAL_BANK && window.OFFICIAL_BANK.length)
+        ? '<button data-act="lib:tab:official" aria-pressed="' + (s.libTab === "official") + '">' + t("lib.official") + "</button>"
+        : "") +
       '<button data-act="lib:tab:coverage" aria-pressed="' + (s.libTab === "coverage") + '">' + t("res.tab") + "</button></div>";
     if (s.libTab === "bank") return head + tabs + A.viewBank();
     if (s.libTab === "official") return head + tabs + A.viewOfficial();

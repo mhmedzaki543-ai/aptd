@@ -18,7 +18,8 @@
     var bank = window.DEEP || {};
     var rec = bank[keyOf(item)];
     if (!rec) return null;
-    return rec[s.lang] || rec.en || null;
+    var want = s.qLang || s.lang;      /* the switch changes the question, so the deep text follows it */
+    return rec[want] || rec[s.lang] || rec.en || null;
   };
 
   function sec(label, text) {

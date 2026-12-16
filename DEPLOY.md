@@ -1,5 +1,9 @@
 # Putting it online, and the choices behind it
 
+> **Accounts changed:** sign-in is now Google, registration is open (no 7-seat
+> cap), and the owner has a dashboard. The exact console steps are in
+> `docs/FIREBASE-SETUP.md`. The app still runs with no setup in local mode.
+
 Three things to set up: hosting, accounts, and (optionally) the AI endpoint.
 Hosting and accounts are both free.
 

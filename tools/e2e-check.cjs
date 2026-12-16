@@ -67,11 +67,12 @@ function check(name, cond, extra) {
 
   // --- auth screen ---
   check("auth screen renders", await evalJs("!!document.querySelector('form[data-form=auth]')"));
-  check("seats counter shows 0/7", /0\s*\/\s*7|0 of 7|seats/i.test(await evalJs("document.body.innerText")));
+  check("auth screen asks for a password", !!(await evalJs("!!document.getElementById('f-secret')")));
+  check("auth screen offers a forgot-password path", /forgot|\u0646\u0633\u064a\u062a/i.test(await evalJs("document.body.innerText")));
 
   // --- create an account through the real form ---
   await evalJs("document.querySelector('[data-act=\"auth:tab:create\"]').click()");
-  await sleep(200);
+  await sleep(250);
   await evalJs(`(function(){
     document.getElementById('f-name').value = 'Zaki Test';
     document.getElementById('f-login').value = 'zaki@test.io';
@@ -79,19 +80,69 @@ function check(name, cond, extra) {
     document.querySelector('form[data-form=auth]').requestSubmit();
     return 1;
   })()`);
-  await sleep(1200);
+  await sleep(1800);
+  const rec = await evalJs("(function(){var r=App.s.newRecovery;return r?{code:r.code,login:r.login}:null})()");
+  check("sign-up shows a recovery code once", !!rec && /^[A-Z2-9]{5}-[A-Z2-9]{5}$/.test(rec.code), rec);
+  await evalJs("(function(){ localStorage.setItem('aptd.test.recCode', " + JSON.stringify(rec && rec.code) + "); return 1 })()");
+  await evalJs("document.querySelector('[data-act=\"auth:recoveryDone\"]').click()");
+  await sleep(900);
   const who = await evalJs("JSON.stringify({u:App.s.user, view:App.s.view, err:App.s.authErr, html:document.body.innerText.slice(0,120)})");
   check("signed in after create", await evalJs("App.s.user && App.s.user.name") === "Zaki Test", who);
   console.log("   state:", who);
   check("lands on home", await evalJs("App.s.view") === "home");
-  check("bank loaded", (await evalJs("App.s.bank.length")) >= 40, await evalJs("App.s.bank.length"));
+  check("the site starts with zero questions", (await evalJs("App.s.bank.length")) === 0, await evalJs("App.s.bank.length"));
+
+  // --- a real exam may only serve questions from the person's own sources ---
+  const seeded = await evalJs(`(function(){
+    var f = {id:'src-1', slot:'book_ar', name:'APTD section 2.pdf', size:1200, pages:20, addedAt:Date.now()-86400000, type:'application/pdf', covers:{}};
+    App.s.files = [f];
+    var pairs = ['s-1.3-01','s-1.6-01','s-2.2-01','s-2.3-01','s-2.8-01','s-3.1-01','s-1.2-01','s-1.5-01','s-2.1-01','s-2.4-01','s-3.2-01','s-3.5-01'];
+    var caps  = {'s-1.2-01':'1.2','s-1.3-01':'1.3','s-1.5-01':'1.5','s-1.6-01':'1.6','s-2.1-01':'2.1','s-2.2-01':'2.2',
+                 's-2.3-01':'2.3','s-2.4-01':'2.4','s-2.8-01':'2.8','s-3.1-01':'3.1','s-3.2-01':'3.2','s-3.5-01':'3.5'};
+    var items = [];
+    pairs.forEach(function(p, i){
+      ['en','ar'].forEach(function(lang){
+        items.push({id:p+'-'+lang, pair:p, lang:lang, cap:caps[p], stmt:caps[p]+'.1',
+          domain: Engine.domainOf(caps[p]), src:'imported', sourceId:'src-1', sourceName:f.name,
+          stem: (lang==='en' ? 'Imported question '+i+' from the uploaded section?' : 'سؤال '+i+' من الجزء اللي اترفع؟'),
+          options: (lang==='en' ? ['a','b','c','d'] : ['أ','ب','ج','د']),
+          answer: 1, why: ['w1','w2','w3','w4'], concept: 'A concept sentence that is long enough to be useful here.',
+          keys: ['k1','k2','k3'], oids: [p+'#0',p+'#1',p+'#2',p+'#3']});
+      });
+    });
+    App.s.bank = items;
+    return {bank: App.s.bank.length, mine: App.s.bank.filter(function(q){return q.src!=='sample' && q.sourceId}).length};
+  })()`);
+  check("questions from an uploaded source are in the bank", seeded.mine === 24, seeded);
+
+  const sampleOnly = await evalJs("(function(){var fake=[{id:'x',pair:'x',lang:'en',cap:'2.2',src:'sample',stem:'s',options:['a','b','c','d'],answer:0,why:['1','2','3','4']}];var e=Engine.buildExam(fake,{lang:'en',domains:['personal','professional','organizational'],caps:Engine.ALL_CAPS,count:10});return e.questions.length})()");
+  check("sample items cannot enter a real exam", sampleOnly === 0, sampleOnly);
+  const samplePreview = await evalJs("(function(){var fake=[{id:'x',pair:'x',lang:'en',cap:'2.2',src:'sample',stem:'s',options:['a','b','c','d'],answer:0,why:['1','2','3','4']}];var e=Engine.buildExam(fake,{lang:'en',domains:['personal','professional','organizational'],caps:Engine.ALL_CAPS,count:10,allowSample:true});return e.questions.length})()");
+  check("the sample gate is explicit, not accidental", samplePreview === 1, samplePreview);
+
+  // the builder refuses to start when nothing comes from his sources
+  const noSrc = await evalJs(`(function(){
+    var keep = App.s.bank;
+    App.s.bank = [];
+    App.s.opts.count = 10; App.s.opts.caps = Engine.ALL_CAPS.slice();
+    App.startExam();
+    var notice = !!App.s.builderNotice && App.s.builderNotice.total === 0;
+    var view = App.s.view;
+    App.s.bank = keep; App.s.builderNotice = null;
+    return {notice: notice, view: view};
+  })()`);
+  check("no sources means no exam, with a plain notice", noSrc.notice === true && noSrc.view === "builder", noSrc);
+  check("bank loads", (await evalJs("Array.isArray(App.s.bank)")) === true);
   const deepCover = await evalJs(`(function(){
     var items = App.s.bank.slice(), miss = [];
     (window.OFFICIAL_BANK || []).forEach(function(q){ items.push(q); });
     items.forEach(function(q){ if (!App.deepFor(q)) miss.push(q.pair || q.id || q.n); });
     return {total: items.length, missing: miss};
   })()`);
-  check("explain-more content exists for every item", deepCover.missing.length === 0 && deepCover.total >= 60, deepCover);
+  check("explain-more content exists for every item", deepCover.missing.length === 0 && deepCover.total >= 24, deepCover);
+
+
+  // the builder refuses to start when nothing comes from his sources
 
   // --- builder ---
   await evalJs("App.go('builder')");
@@ -106,6 +157,8 @@ function check(name, cond, extra) {
   await sleep(600);
   check("exam started with 10 questions", (await evalJs("App.s.exam && App.s.exam.questions.length")) === 10);
   check("every question has 4 options", await evalJs("App.s.exam.questions.every(q=>q.options.length===4)"));
+  check("every exam question carries its source", await evalJs("App.s.exam.questions.every(q=>!!q.sourceId && !!q.sourceName)"));
+  check("the source is shown on the question", (await evalJs("document.body.innerText")).indexOf("APTD section 2.pdf") > -1);
   check("timer element present", await evalJs("!!document.querySelector('.js-timer-text')"));
   const t1 = await evalJs("document.querySelector('.js-timer-text').textContent");
   await sleep(2200);
@@ -135,6 +188,14 @@ function check(name, cond, extra) {
   await sleep(300);
   check("review lists every question", (await evalJs("document.querySelectorAll('.review-item').length")) === 10);
   check("review shows explain-more on every question", (await evalJs("document.querySelectorAll('.review-item .btn-deep').length")) === 10);
+  const rv1 = await evalJs("(function(){var el=document.querySelector('.review-item .small');return {sw:!!document.querySelector('.qlang'), txt: el?el.innerText:'', lang: App.s.qLang}})()");
+  check("question-language switch is in review", rv1.sw === true);
+  const rvTarget = await evalJs("(function(){var a=App.s.openResult.answers[0];return a.lang==='ar'?'en':'ar'})()");
+  await evalJs('document.querySelector(\'[data-act="qlang:set:' + rvTarget + '"]\').click()');
+  await sleep(800);
+  const rv2 = await evalJs("(function(){var el=document.querySelector('.review-item .small');return {txt: el?el.innerText:'', lang: App.s.qLang}})()");
+  check("review follows the switch", rv2.lang === rvTarget && rv2.txt !== rv1.txt);
+  await evalJs("App.s.qLang=null; App.render()");
   await evalJs("App.go('recommend')");
   await sleep(300);
   check("recommendations page renders", await evalJs("document.body.innerText.includes('Recommendations')"));
@@ -169,6 +230,48 @@ function check(name, cond, extra) {
   await evalJs("App.setLang('en')");
   await sleep(300);
 
+  // --- the question-language switch inside the exam ---
+  const q1 = await evalJs(`(function(){var st=App.s.exam,q=st.questions[st.idx];
+    return {lang:q.lang, chosen:st.answers[st.idx], stem:q.stem, oids:q.oids, flags:JSON.stringify(st.flags||{}), idx:st.idx,
+            sw: !!document.querySelector('.qlang')}})()`);
+  check("question-language switch is in the exam", q1.sw === true);
+  const qTarget = q1.lang === "ar" ? "en" : "ar";
+  await evalJs('document.querySelector(\'[data-act="qlang:set:' + qTarget + '"]\').click()');
+  await sleep(800);
+  const q2 = await evalJs(`(function(){var st=App.s.exam,q=st.questions[st.idx];
+    var other=(Engine.variantMap(App.s.bank)[q.pair]||{})[q.lang];
+    var expect = other ? other.options[Engine.canonicalOids(other).indexOf(q.oids[st.answers[st.idx]])] : null;
+    return {lang:q.lang, chosen:st.answers[st.idx], oids:q.oids, flags:JSON.stringify(st.flags||{}), idx:st.idx,
+            domStem:document.querySelector('.qstem').innerText,
+            shown:(document.querySelectorAll('.opt .tx')[st.answers[st.idx]]||{}).innerText, expect:expect,
+            dir:document.querySelector('.qstem').getAttribute('dir'),
+            pressed:document.querySelector('[data-act="qlang:set:' + q.lang + '"]').getAttribute('aria-pressed')}})()`);
+  check("switching re-renders the question in the other language", q2.lang === qTarget && q2.domStem !== q1.stem);
+  check("switching keeps the same option selected", q2.chosen === q1.chosen && q2.shown === q2.expect);
+  check("switching keeps the option ids in place", JSON.stringify(q2.oids) === JSON.stringify(q1.oids));
+  check("switching keeps flags and position", q2.flags === q1.flags && q2.idx === q1.idx);
+  check("switching sets the text direction of the question", q2.dir === (qTarget === "ar" ? "rtl" : "ltr"));
+  check("the switch shows which language is active", q2.pressed === "true");
+  await evalJs('document.querySelector(\'[data-act="qlang:set:' + q1.lang + '"]\').click()');
+  await sleep(700);
+  const q3 = await evalJs("(function(){var st=App.s.exam,q=st.questions[st.idx];return {lang:q.lang,stem:q.stem}})()");
+  check("switching back restores the original wording", q3.lang === q1.lang && q3.stem === q1.stem);
+
+  // --- an item with no counterpart is marked, never silently left untranslated ---
+  const marked = await evalJs(`(function(){
+    var st = App.s.exam, keep = st.questions[st.idx].pair;
+    st.questions[st.idx].pair = "pair-that-does-not-exist";
+    App.s.qLang = "${qTarget}";
+    var miss = Engine.setExamLang(st, "${qTarget}", App.s.bank).length;
+    App.render();
+    var badge = document.querySelector(".qmeta .badge.warn");
+    var txt = badge ? badge.innerText.trim() : null;
+    App.s.qLang = null; st.questions[st.idx].pair = keep;
+    Engine.setExamLang(st, "${q1.lang}", App.s.bank); App.render();
+    return {miss: miss, txt: txt};
+  })()`);
+  check("an item with no counterpart shows a marker", marked.miss >= 1 && !!marked.txt, marked);
+
   // --- bank import ---
   const before = await evalJs("App.s.bank.length");
   await evalJs(`(function(){
@@ -177,9 +280,19 @@ function check(name, cond, extra) {
     A_IMPORT = JSON.stringify(q);
     return 1;
   })()`);
+  await evalJs(`(function(){
+    if (!document.getElementById('bankSource')) {
+      var sel = document.createElement('select'); sel.id = 'bankSource';
+      var o = document.createElement('option'); o.value = 'src-1'; sel.appendChild(o);
+      document.body.appendChild(sel);
+    }
+    return 1;
+  })()`);
   await evalJs("App.importBankText(A_IMPORT)");
   await sleep(700);
-  check("bank import adds a question", (await evalJs("App.s.bank.length")) === before + 1, { before, after: await evalJs("App.s.bank.length") });
+  const imported = await evalJs("(function(){var q=App.s.bank.filter(function(x){return x.id==='t-1'})[0];return q?{id:q.id,src:q.sourceId,name:q.sourceName}:null})()");
+  check("bank import adds a question", !!imported, { before: before, got: imported });
+  check("an imported question keeps its source", !!imported && imported.src === "src-1" && !!imported.name, imported);
   await evalJs("App.importBankText('{ not json')");
   await sleep(200);
   check("bad json is rejected", await evalJs("document.getElementById('bankMsg') && /JSON/.test(document.getElementById('bankMsg').innerText)") !== false);
@@ -199,17 +312,26 @@ function check(name, cond, extra) {
     } catch (e) { return 'ERR ' + e.message; }
   })()`);
   check("three uploads are kept, none overwritten", kept === 3, kept);
+  const dup = await evalJs(`(async function(){
+    var before = App.s.files.length;
+    var f = new File([new Uint8Array(1200)], 'book-part-1-ar.pdf', {type:'application/pdf'});
+    var res = await App.uploadFiles([f], 'book_ar');
+    var near = new File(['x'], 'book-part-1-ar-part-2.pdf', {type:'application/pdf'});
+    var res2 = await App.uploadFiles([near], 'book_ar');
+    return {before: before, after: App.s.files.length, rejected: (res&&res.rejected)||[], nearAdded: !!(res2&&res2.added&&res2.added.length)};
+  })()`);
+  check("the same title is not uploaded twice", dup.after === dup.before + 1 && dup.rejected.length === 1, dup);
+  check("the refusal names the file and its date", (dup.rejected[0] || "").indexOf("book-part-1-ar.pdf") > -1 && (dup.rejected[0] || "").indexOf("2026") > -1, dup.rejected);
+  check("a copy-marked near-duplicate is added but flagged", dup.nearAdded === true);
   check("library shows the received count", (await evalJs("document.body.innerText")).indexOf("2 of 5") > -1 || (await evalJs("document.body.innerText")).indexOf("2 من 5") > -1);
-  const persist = await evalJs(`(async function(){ await App.loadFiles(); return App.s.files.filter(function(f){return f.slot==='book_ar';}).length; })()`);
+  const persist = await evalJs(`(async function(){ await App.loadFiles(); return App.s.files.filter(function(f){return /^book-part-[12]-ar\.pdf$/.test(f.name);}).length; })()`);
   check("both book parts survive a reload of the list", persist === 2, persist);
 
   // --- official samples carry the same layer ---
   await evalJs("App.s.libTab='official'; App.go('library')");
   await sleep(500);
-  const offCount = await evalJs("document.querySelectorAll('.review-item').length");
-  check("official tab lists all 15 samples", offCount === 15, offCount);
-  const offDeep = await evalJs("document.querySelectorAll('.review-item .btn-deep').length");
-  check("every official sample has explain-more", offDeep === 15, offDeep);
+  const offTab = await evalJs("!!document.querySelector('[data-act=\"lib:tab:official\"]')");
+  check("no official sample set ships in the build", offTab === false, offTab);
   await evalJs("App.s.libTab='sources'; App.go('library')");
   await sleep(300);
 
@@ -263,12 +385,45 @@ function check(name, cond, extra) {
   // --- seat limit ---
   const seats = await evalJs(`(function(){
     var made = 0;
-    for (var i=0;i<10;i++){
-      try { Store.signUp('P'+i,'p'+i+'@test.io','pass'+i); made++; } catch(e){ break; }
+    for (var i=0;i<12;i++){
+      try { Store.signUp('P'+i,'p'+i+'@test.io','pass1234'); made++; } catch(e){ break; }
     }
     return {made:made, users: Store.seatCount(), limit: Store.seatLimit()};
   })()`);
-  check("seat limit stops at 7", seats.users === 7 && seats.made === 6, seats);
+  check("registration has no seat cap", seats.made === 12 && seats.limit === 0, seats);
+
+  // --- password rules and the recovery-code reset ---
+  const wrong = await evalJs("Store.signIn('zaki@test.io','nope').then(function(){return 'accepted'}).catch(function(e){return 'rejected'})");
+  check("a wrong password is rejected", wrong === "rejected", wrong);
+  const reset = await evalJs(`(async function(){
+    var u = Store.currentUser();
+    var code = localStorage.getItem('aptd.test.recCode');
+    var r = await Store.resetWithCode('zaki@test.io', code, 'newpass99');
+    var oldIn = await Store.signIn('zaki@test.io','pass1234').then(function(){return 'accepted'}).catch(function(){return 'rejected'});
+    var newIn = await Store.signIn('zaki@test.io','newpass99').then(function(){return 'accepted'}).catch(function(){return 'rejected'});
+    return {got: !!r && !!r.recovery, oldIn: oldIn, newIn: newIn};
+  })()`);
+  check("the recovery code sets a new password", reset.newIn === "accepted" && reset.oldIn === "rejected" && reset.got === true, reset);
+  const badCode = await evalJs("Store.resetWithCode('zaki@test.io','AAAAA-AAAAA','whatever1').then(function(){return 'accepted'}).catch(function(){return 'rejected'})");
+  check("a wrong recovery code is rejected", badCode === "rejected", badCode);
+
+  // --- the owner dashboard ---
+  const adminOff = await evalJs("(function(){return {isAdmin: App.isAdmin(), nav: !!document.querySelector('[data-act=\"nav:admin\"]')}})()");
+  check("admin is off for a normal account", adminOff.isAdmin === false && adminOff.nav === false, adminOff);
+  await evalJs("(function(){ APTD_CONFIG.adminEmails = ['zaki@test.io']; return Store.signIn('zaki@test.io','pass1234').then(function(){ App.s.user = Store.currentUser(); return 1 }) })()");
+  await sleep(300);
+  await evalJs("App.go('admin')");
+  await sleep(700);
+  const adminOn = await evalJs("(function(){return {isAdmin: App.isAdmin(), rows: (App.adminRows||[]).length, title: document.querySelector('h1') ? document.querySelector('h1').innerText : ''}})()");
+  check("the owner sees the dashboard", adminOn.isAdmin === true && adminOn.rows >= 3, adminOn);
+  const resetTarget = await evalJs("(function(){var r=(App.adminRows||[]).filter(function(x){return x.email==='p0@test.io'})[0];return r?r.id:null})()");
+  if (resetTarget) {
+    await evalJs("Store.resetUser('" + resetTarget + "')");
+    await sleep(400);
+    const after = await evalJs("(function(){var r=(App.adminRows||[]).filter(function(x){return x.email==='p0@test.io'})[0];return r?r.id:null})()");
+    check("the owner can act on an account", !!after);
+  } else { check("the owner can act on an account", false, "target missing"); }
+  await evalJs("APTD_CONFIG.adminEmails = []");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

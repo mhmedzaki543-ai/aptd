@@ -190,9 +190,9 @@ window.App = (function () {
         var chain = Promise.resolve();
         seeds.forEach(function (sd) {
           chain = chain.then(function () {
-            var exam = Engine.buildExam(window.SAMPLE_BANK, {
+            var exam = Engine.buildExam(window.SAMPLE_BANK || [], {
               lang: sd.lang, domains: ["personal", "professional", "organizational"],
-              caps: Engine.ALL_CAPS, count: sd.count
+              caps: Engine.ALL_CAPS, count: sd.count, allowSample: true
             });
             var answers = exam.questions.map(function (q, i) {
               if (i < sd.wrong) return (q.answer + 1) % 4;
@@ -242,9 +242,9 @@ window.App = (function () {
       });
     }).then(function () {
       if (target !== "exam") return;
-      var exam = Engine.buildExam(window.SAMPLE_BANK, {
+      var exam = Engine.buildExam(window.SAMPLE_BANK || [], {
         lang: A.s.lang === "ar" ? "ar" : "en",
-        domains: ["personal", "professional", "organizational"], caps: Engine.ALL_CAPS, count: 12
+        domains: ["personal", "professional", "organizational"], caps: Engine.ALL_CAPS, count: 12, allowSample: true
       });
       var st = {
         questions: exam.questions, answers: [], idx: 2,
@@ -262,6 +262,8 @@ window.App = (function () {
   };
 
   /* ---------------------------------------------------------------- render */
+  A.isAdmin = function () { return !!(Store.isAdmin && Store.isAdmin()); };
+
   A.render = function () {
     if (!A.s.user) {
       el().innerHTML = A.viewAuth();
@@ -278,6 +280,7 @@ window.App = (function () {
       case "library": body = A.viewLibrary(); break;
       case "profile": body = A.viewProfile(); break;
       case "settings": body = A.viewSettings(); break;
+      case "admin": body = A.viewAdmin(); break;
       default: body = A.viewHome();
     }
     el().innerHTML = A.shell(body) + A.dialogHtml();
@@ -314,7 +317,8 @@ window.App = (function () {
         "</button>" +
       "</div>" +
       '<nav class="nav">' + A.navBtn("home") + A.navBtn("builder") + A.navBtn("results") +
-        A.navBtn("recommend") + A.navBtn("library") + A.navBtn("settings") + "</nav>" +
+        A.navBtn("recommend") + A.navBtn("library") + A.navBtn("settings") +
+        (A.isAdmin && A.isAdmin() ? A.navBtn("admin") : "") + "</nav>" +
       "</header>" +
       '<main class="container">' + body + "</main>" +
       (A.chatHtml ? A.chatHtml() : "") +
@@ -339,10 +343,7 @@ window.App = (function () {
 
   /* ---------------------------------------------------------------- auth */
   A.viewAuth = function () {
-    var s = A.s, isCreate = s.authTab === "create";
-    var seats = Store.seatCount(), limit = Store.seatLimit();
-    var seatsLine = Store.mode === "firebase" ? "" :
-      '<div class="hint">' + t("auth.seatInfo", { n: limit, used: seats }) + "</div>";
+    var s = A.s, tab = s.authTab || "signin";
 
     return '<div class="auth-wrap">' +
       '<section class="auth-hero">' +
@@ -362,23 +363,52 @@ window.App = (function () {
           '<div class="lang-toggle"><button data-act="lang:ar" aria-pressed="' + (s.lang === "ar") + '">ع</button>' +
           '<button data-act="lang:en" aria-pressed="' + (s.lang === "en") + '">EN</button></div>' +
         "</div>" +
-        "<h2>" + (isCreate ? t("auth.create") : t("auth.title")) + "</h2>" +
-        '<p class="sub">' + t("auth.sub") + "</p>" +
-        '<div class="seg" style="margin-block-end:16px">' +
-          '<button data-act="auth:tab:signin" aria-pressed="' + (!isCreate) + '">' + t("auth.signin") + "</button>" +
-          '<button data-act="auth:tab:create" aria-pressed="' + (isCreate) + '">' + t("auth.create") + "</button>" +
-        "</div>" +
-        '<form class="stack" data-form="auth">' +
-          (isCreate ? '<div class="field"><label for="f-name">' + t("auth.name") + '</label><input class="input" id="f-name" name="name" autocomplete="name" placeholder="' + t("auth.namePh") + '"></div>' : "") +
-          '<div class="field"><label for="f-login">' + t("auth.email") + '</label><input class="input" id="f-login" name="login" autocomplete="username" placeholder="' + t("auth.emailPh") + '" value="' + (isCreate ? "" : "") + '"></div>' +
-          '<div class="field"><label for="f-secret">' + t("auth.pin") + '</label><input class="input" id="f-secret" name="secret" type="password" autocomplete="' + (isCreate ? "new-password" : "current-password") + '" placeholder="' + t("auth.pinPh") + '"></div>' +
-          (s.authErr ? '<div class="err">' + A.esc(s.authErr) + "</div>" : "") +
-          '<button class="btn btn-primary btn-lg btn-block" type="submit">' + (isCreate ? t("auth.createBtn") : t("auth.signinBtn")) + "</button>" +
-          seatsLine +
-        "</form>" +
+        "<h2>" + (tab === "create" ? t("auth.create") : tab === "reset" ? t("auth.reset") : t("auth.title")) + "</h2>" +
+        '<p class="sub">' + (tab === "reset" ? t("auth.resetSub") : t("auth.sub")) + "</p>" +
+
+        (s.newRecovery
+          ? '<div class="card pad-lg" style="border-color:var(--brand-ring);background:var(--brand-soft);margin-block-end:14px">' +
+              '<div class="card-title">' + t("auth.recoveryTitle") + "</div>" +
+              '<div class="card-sub">' + t("auth.recoveryBody") + "</div>" +
+              '<div class="mono" style="font-size:24px;font-weight:800;letter-spacing:.12em;margin-block:14px 6px" dir="ltr">' + A.esc(s.newRecovery.code) + "</div>" +
+              '<div class="tiny muted" dir="ltr">' + A.esc(s.newRecovery.login) + "</div>" +
+              '<button class="btn btn-primary btn-block" style="margin-block-start:14px" data-act="auth:recoveryDone">' + t("auth.recoveryDone") + "</button>" +
+            "</div>"
+          : "") +
+
+        (tab === "reset"
+          ? (s.noCode
+            ? '<div class="hint" style="margin-block-end:12px">' + t("auth.noCodeBody") + "</div>" +
+              '<form class="stack" data-form="resetdelete">' +
+                '<div class="field"><label for="f-login">' + t("auth.email") + '</label><input class="input" id="f-login" name="login" autocomplete="username" placeholder="' + t("auth.emailPh") + '"></div>' +
+                (s.authErr ? '<div class="err">' + A.esc(s.authErr) + "</div>" : "") +
+                '<button class="btn btn-danger btn-block" type="submit">' + t("auth.deleteAccount") + "</button>" +
+                '<button class="btn btn-sm btn-ghost" type="button" data-act="auth:tab:reset">' + t("common.cancel") + "</button>" +
+              "</form>"
+            : '<form class="stack" data-form="reset">' +
+                '<div class="field"><label for="f-login">' + t("auth.email") + '</label><input class="input" id="f-login" name="login" autocomplete="username" placeholder="' + t("auth.emailPh") + '"></div>' +
+                '<div class="field"><label for="f-code">' + t("auth.code") + '</label><input class="input" id="f-code" name="code" autocomplete="one-time-code" placeholder="' + t("auth.codePh") + '" dir="ltr"></div>' +
+                '<div class="field"><label for="f-secret">' + t("auth.newPassword") + '</label><input class="input" id="f-secret" name="secret" type="password" autocomplete="new-password" placeholder="' + t("auth.passwordPh") + '"></div>' +
+                (s.authErr ? '<div class="err">' + A.esc(s.authErr) + "</div>" : "") +
+                '<button class="btn btn-primary btn-lg btn-block" type="submit">' + t("auth.resetBtn") + "</button>" +
+                '<a class="small" data-act="auth:nocode" style="cursor:pointer">' + t("auth.noCode") + "</a>" +
+              "</form>")
+          : '<div class="seg" style="margin-block-end:14px">' +
+              '<button data-act="auth:tab:signin" aria-pressed="' + (tab === "signin") + '">' + t("auth.signin") + "</button>" +
+              '<button data-act="auth:tab:create" aria-pressed="' + (tab === "create") + '">' + t("auth.create") + "</button>" +
+            "</div>" +
+            '<form class="stack" data-form="auth">' +
+              (tab === "create" ? '<div class="field"><label for="f-name">' + t("auth.name") + '</label><input class="input" id="f-name" name="name" autocomplete="name" placeholder="' + t("auth.namePh") + '"></div>' : "") +
+              '<div class="field"><label for="f-login">' + t("auth.email") + '</label><input class="input" id="f-login" name="login" autocomplete="username" placeholder="' + t("auth.emailPh") + '"></div>' +
+              '<div class="field"><label for="f-secret">' + t("auth.password") + '</label><input class="input" id="f-secret" name="secret" type="password" autocomplete="' + (tab === "create" ? "new-password" : "current-password") + '" placeholder="' + t("auth.passwordPh") + '"></div>' +
+              (s.authErr ? '<div class="err">' + A.esc(s.authErr) + "</div>" : "") +
+              '<button class="btn btn-primary btn-lg btn-block" type="submit">' + (tab === "create" ? t("auth.createBtn") : t("auth.signinBtn")) + "</button>" +
+              (tab === "create" ? '<div class="hint">' + t("auth.openNote") + "</div>"
+                                : '<a class="small" data-act="auth:tab:reset" style="cursor:pointer">' + t("auth.forgot") + "</a>") +
+            "</form>") +
         '<p class="tiny muted" style="margin-block-start:16px">' + t("auth.footNote") + "</p>" +
         '<div class="divider"></div>' +
-        '<a class="small" data-act="auth:demo" style="cursor:pointer">' + (s.lang === "ar" ? "جرّب العرض التجريبي بدون حساب" : "Try the demo without an account") + "</a>" +
+        '<span class="small muted">' + t("auth.noQuestionsYet") + "</span>" +
       "</div></section>" +
     "</div>";
   };
@@ -464,28 +494,36 @@ window.App = (function () {
   A.viewBuilder = function () {
     var o = A.s.opts;
     var bank = A.s.bank || [];
-    var avail = bank.filter(function (q) {
+    /* a real exam counts only questions tied to a source the person uploaded;
+       the sample items are a preview and are counted separately */
+    var mine = bank.filter(function (q) { return q.src !== "sample" && q.sourceId; });
+    var avail = mine.filter(function (q) {
       return (o.lang === "mixed" || q.lang === o.lang) &&
         o.domains.indexOf(q.domain || Engine.domainOf(q.cap)) > -1 &&
         o.caps.indexOf(q.cap) > -1;
     }).length;
+    var notice = A.s.builderNotice;
 
     var domainCards = Engine.DOMAINS.map(function (d) {
       var on = o.domains.indexOf(d.id) > -1;
-      var cnt = bank.filter(function (q) { return (q.domain || Engine.domainOf(q.cap)) === d.id && (o.lang === "mixed" || q.lang === o.lang); }).length;
-      return '<button class="pick" data-act="builder:domain:' + d.id + '" aria-pressed="' + on + '">' +
-        '<div class="t"><span class="badge ' + d.color + '">' + d.weight + "%</span>" +
-        (on ? '<span class="w">' + A.icon("check", 15) + "</span>" : "") + "</div>" +
+      var cnt = mine.filter(function (q) { return (q.domain || Engine.domainOf(q.cap)) === d.id && (o.lang === "mixed" || q.lang === o.lang); }).length;
+      return '<button class="pick ck-row' + (cnt ? "" : " ck-empty") + '" data-act="builder:domain:' + d.id + '"' +
+        ' role="checkbox" aria-checked="' + on + '" aria-label="' + A.esc(Engine.domainName(d.id)) + '">' +
+        '<div class="t"><span class="ck' + (on ? " on" : "") + '" aria-hidden="true">' + (on ? A.icon("check", 12) : "") + "</span>" +
+        '<span class="badge ' + d.color + '">' + d.weight + "%</span></div>" +
         '<div style="font-weight:700;font-size:13.5px">' + Engine.domainName(d.id) + "</div>" +
         '<div class="d">' + t("domain." + d.id + ".d") + "</div>" +
-        '<div class="w tiny muted">' + cnt + " " + (A.s.lang === "ar" ? "سؤال" : "questions") + "</div>" +
+        '<div class="w tiny ' + (cnt ? "muted" : "") + '"' + (cnt ? "" : ' style="color:var(--warn);font-weight:650"') + ">" +
+          (cnt ? cnt + " " + (A.s.lang === "ar" ? "سؤال" : "questions") : t("builder.zeroDomain")) + "</div>" +
         "</button>";
     }).join("");
+
+    var allDomains = o.domains.length === Engine.DOMAINS.length;
 
     var capGroups = Engine.DOMAINS.filter(function (d) { return o.domains.indexOf(d.id) > -1; }).map(function (d) {
       var chips = d.caps.map(function (c) {
         var on = o.caps.indexOf(c) > -1;
-        var cnt = bank.filter(function (q) { return q.cap === c && (o.lang === "mixed" || q.lang === o.lang); }).length;
+        var cnt = mine.filter(function (q) { return q.cap === c && (o.lang === "mixed" || q.lang === o.lang); }).length;
         return '<button class="chip" data-act="builder:cap:' + c + '" aria-pressed="' + on + '">' +
           '<span class="mono" style="font-size:10.5px;opacity:.65">' + c + "</span>" + Engine.capName(c) +
           '<span class="tiny muted" style="font-weight:700">' + cnt + "</span></button>";
@@ -501,17 +539,44 @@ window.App = (function () {
 
     var langName = o.lang === "mixed" ? t("builder.mixed") : (o.lang === "ar" ? "العربية" : "English");
 
-    var mockCard = '<div class="card pad-lg" style="border-color:#c7d0ff;background:var(--brand-soft)">' +
-      '<div class="row-wrap" style="justify-content:space-between;gap:12px">' +
-        '<div style="flex:1 1 240px"><div class="card-title">' + t("builder.mock") + "</div>" +
-        '<div class="card-sub">' + t("builder.mockSub") + "</div>" +
-        (avail < 115 ? '<div class="tiny" style="color:var(--warn);margin-block-start:6px">' + t("builder.mockShort", { n: avail }) + "</div>" : "") +
-        "</div>" +
-        '<button class="btn btn-primary btn-lg" data-act="builder:mock">' + A.icon("right") + " " + t("builder.mockStart") + "</button>" +
-      "</div></div>";
+    /* one start control on this screen: these presets only fill in the length,
+       the timing and the scope. They never start anything themselves. */
+    var isQuick = o.count === 25 && o.duration === 30;
+    var isMock = o.count === 115 && o.duration === 120;
+    var presetCard = '<div class="card"><div class="card-title">' + t("builder.preset") + "</div>" +
+      '<div class="card-sub">' + t("builder.presetSub") + "</div>" +
+      '<div class="seg" style="margin-block-start:10px;max-width:560px">' +
+        '<button data-act="builder:preset:quick" aria-pressed="' + isQuick + '">' + t("builder.presetQuick") + "</button>" +
+        '<button data-act="builder:preset:mock" aria-pressed="' + isMock + '">' + t("builder.presetMock") + "</button>" +
+      "</div>" +
+      (avail && avail < o.count ? '<div class="tiny" style="color:var(--warn);margin-block-start:8px">' + t("builder.mockShort", { n: avail }) + "</div>" : "") +
+      "</div>";
 
-    return '<div class="page-head"><div><h1>' + t("builder.title") + "</h1><p>" + t("builder.sub") + "</p></div></div>" +
-      '<div class="stack">' + mockCard +
+    var noticeCard = notice ? '<div class="card" style="border-color:var(--warn-line);background:var(--warn-soft)">' +
+      '<div class="card-title" style="color:var(--warn)">' + t("builder.noSources") + "</div>" +
+      '<div class="card-sub" style="color:var(--ink-2)">' + t("builder.noSourcesSub") + "</div>" +
+      (notice.empty && notice.empty.length ? '<div class="row-wrap" style="gap:6px;margin-block-start:10px">' +
+        notice.empty.map(function (c) { return '<span class="badge warn">' + A.codeChip(c) + " " + Engine.capName(c) + "</span>"; }).join("") + "</div>" : "") +
+      '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
+        '<label class="btn btn-primary btn-sm" for="srcFile" style="cursor:pointer">' + A.icon("upload", 14) + " " + t("builder.upload") + "</label>" +
+        '<input type="file" id="srcFile" class="hide" data-file="src" accept=".pdf,.txt,.docx">' +
+
+      "</div>" +
+      "</div>" : "";
+
+    var sourceCard = '<div class="card"><div class="row-wrap" style="justify-content:space-between;gap:10px">' +
+      '<div style="flex:1 1 240px"><div class="card-title">' + t("builder.sources") + "</div>" +
+      '<div class="card-sub">' + (mine.length ? t("builder.fromSources", { n: mine.length }) : t("builder.noSources")) + "</div></div>" +
+      '<div class="row" style="gap:8px">' +
+        '<label class="btn btn-sm" for="srcFile2" style="cursor:pointer">' + A.icon("upload", 14) + " " + t("builder.upload") + "</label>" +
+        '<input type="file" id="srcFile2" class="hide" data-file="src" accept=".pdf,.txt,.docx">' +
+        '<button class="btn btn-sm btn-ghost" data-act="nav:library">' + t("builder.openSources") + "</button>" +
+
+      "</div></div>" +
+      "</div>";
+
+    return '<div class="page-head"><div><h1>' + t("builder.title") + '</h1><p>' + t("builder.sub") + "</p></div></div>" +
+      '<div class="stack">' + noticeCard + sourceCard + presetCard +
         '<div class="card"><div class="card-title">' + t("builder.lang") + '</div>' +
           '<div class="seg" style="margin-block-start:10px;max-width:420px">' +
             '<button data-act="builder:lang:ar" aria-pressed="' + (o.lang === "ar") + '">العربية</button>' +
@@ -519,7 +584,12 @@ window.App = (function () {
             '<button data-act="builder:lang:mixed" aria-pressed="' + (o.lang === "mixed") + '">' + t("builder.mixed") + "</button>" +
           "</div></div>" +
 
-        '<div class="card"><div class="card-title">' + t("builder.domains") + '</div><div class="card-sub">' + t("builder.domainsSub") + "</div>" +
+        '<div class="card"><div class="row-wrap" style="justify-content:space-between;gap:10px">' +
+          '<div><div class="card-title">' + t("builder.domains") + '</div><div class="card-sub">' + t("builder.domainsSub") + "</div></div>" +
+          '<button class="btn btn-sm ' + (allDomains ? "btn-primary" : "btn-ghost") + '" data-act="builder:domains:' + (allDomains ? "none" : "all") + '"' +
+            ' role="checkbox" aria-checked="' + allDomains + '">' +
+            '<span class="ck' + (allDomains ? " on" : "") + '" aria-hidden="true">' + (allDomains ? A.icon("check", 12) : "") + "</span> " +
+            t("builder.selectAll") + "</button></div>" +
           '<div class="grid cols-3" style="margin-block-start:12px">' + domainCards + "</div></div>" +
 
         '<div class="card"><div class="card-title">' + t("builder.caps") + '</div><div class="card-sub">' + t("builder.capsSub") + "</div>" +
@@ -556,6 +626,7 @@ window.App = (function () {
           "<span>" + avail + " " + (A.s.lang === "ar" ? "متاح" : "available") + "</span></div>" +
           '<div class="spacer"></div>' +
           '<button class="btn btn-primary btn-lg" data-act="builder:start"' + (avail ? "" : " disabled") + ">" + A.icon("right") + " " + t("builder.start") + "</button>" +
+          (avail ? "" : '<div class="tiny muted" style="margin-block-start:6px">' + t("builder.needSource") + "</div>") +
         "</div></div>" +
         (avail ? (avail < o.count ? '<div class="card" style="border-color:var(--warn-line);background:var(--warn-soft)"><div class="small" style="color:var(--warn);font-weight:600">' + t("builder.limited", { n: avail }) + "</div></div>" : "")
                : '<div class="card"><div class="empty"><div class="ic">' + A.icon("book", 20) + "</div><b>" + t("builder.noQuestions") + "</b><p>" + t("builder.noQuestionsSub") + "</p></div></div>") +

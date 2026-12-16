@@ -39,6 +39,16 @@ window.Engine = (function () {
     return a;
   }
 
+  /* Stable id for each option, so the same choice can be found again after the
+     language of the question changes. An item may ship its own `oids`; when it
+     does not, the order in the file is the canonical order and both language
+     variants must list their options in that same order. */
+  function canonicalOids(q) {
+    if (q && q.oids && q.oids.length === 4) return q.oids.slice();
+    var base = ((q && (q.pair || q.id)) || "q") + "#";
+    return [0, 1, 2, 3].map(function (i) { return base + i; });
+  }
+
   /* Shuffle the four options of one question, keeping answer and rationales aligned. */
   function shuffled(q) {
     var idx = [0, 1, 2, 3];
@@ -50,23 +60,103 @@ window.Engine = (function () {
       keys: q.keys || null,
       concept: q.concept || null,
       dco: q.dco || (window.TAXONOMY && q.stmt ? TAXONOMY.letter(q.stmt) : null),
-      options: [], why: [], answer: 0
+      options: [], why: [], oids: [], answer: 0,
+      sourceId: q.sourceId || null, sourceName: q.sourceName || null, src: q.src || null
     };
+    var canon = canonicalOids(q);
     idx.forEach(function (src, pos) {
       out.options.push(q.options[src]);
       out.why.push((q.why && q.why[src]) || "");
+      out.oids.push(canon[src]);
       if (src === q.answer) out.answer = pos;
     });
     return out;
+  }
+
+  /* Every variant of every item, keyed by pair id and language. */
+  function variantMap(bank) {
+    var m = {};
+    (bank || []).forEach(function (q) {
+      if (!q || !q.options) return;
+      var k = q.pair || q.id;
+      if (!k) return;
+      var row = m[k] || (m[k] = {});
+      if (q.lang) row[q.lang] = q;
+    });
+    return m;
+  }
+
+  /* Re-label one question into another language WITHOUT touching the order the
+     learner is looking at: each visible option keeps its slot and only its text
+     changes, matched by option id. So the chosen answer, the flags and the
+     checked state all stay valid, and ABCD never jump around. */
+  function relabel(q, other) {
+    var canon = canonicalOids(other);
+    var slots = (q.oids && q.oids.length === 4 ? q.oids : canonicalOids(q)).map(function (oid) {
+      return canon.indexOf(oid);
+    });
+    if (slots.some(function (i) { return i < 0; })) return null;   /* ids disagree: do not guess */
+    var out = {};
+    for (var k in q) if (Object.prototype.hasOwnProperty.call(q, k)) out[k] = q[k];
+    out.id = other.id;
+    out.lang = other.lang;
+    out.stem = other.stem;
+    out.options = slots.map(function (i) { return other.options[i]; });
+    out.why = slots.map(function (i) { return (other.why && other.why[i]) || ""; });
+    out.concept = other.concept || q.concept;
+    out.keys = other.keys || null;
+    out.stmt = other.stmt || q.stmt;
+    out.ref = other.ref || q.ref;
+    out.page = other.page == null ? null : other.page;
+    out.answer = slots.indexOf(other.answer);
+    if (out.answer < 0) return null;
+    out.noVariant = false;
+    out.wantLang = null;
+    return out;
+  }
+
+  /* Switch a whole exam into one language. Returns the questions with no
+     counterpart so the screen can say so instead of showing a silent fallback. */
+  function setExamLang(exam, lang, bank) {
+    if (!exam || !exam.questions) return [];
+    var vm = variantMap(bank);
+    var missing = [];
+    exam.questions = exam.questions.map(function (q) {
+      var other = (vm[q.pair] || {})[lang];
+      if (!other) {
+        var keep = {};
+        for (var k in q) if (Object.prototype.hasOwnProperty.call(q, k)) keep[k] = q[k];
+        keep.noVariant = true;
+        keep.wantLang = lang;
+        missing.push(q.pair || q.id);
+        return keep;
+      }
+      var r = relabel(q, other);
+      if (!r) {
+        var keep2 = {};
+        for (var k2 in q) if (Object.prototype.hasOwnProperty.call(q, k2)) keep2[k2] = q[k2];
+        keep2.noVariant = true;
+        keep2.wantLang = lang;
+        missing.push(q.pair || q.id);
+        return keep2;
+      }
+      return r;
+    });
+    exam.lang = lang;
+    return missing;
   }
 
   function matchesLang(q, lang) { return lang === "mixed" ? true : q.lang === lang; }
 
   /* Build an exam that respects the 20/50/30 blueprint over the chosen domains. */
   function buildExam(bank, opts) {
+    /* A real exam may only use questions that came from a source the person
+       uploaded. The 48 sample items are a preview: they are only allowed when
+       the caller explicitly asks for them (demo / preview mode). */
     var pool = bank.filter(function (q) {
-      return q && q.options && q.options.length === 4 &&
-        matchesLang(q, opts.lang) &&
+      if (!q || !q.options || q.options.length !== 4) return false;
+      if (!opts.allowSample && (q.src === "sample" || !q.sourceId)) return false;
+      return matchesLang(q, opts.lang) &&
         opts.domains.indexOf(q.domain || domainOf(q.cap)) > -1 &&
         opts.caps.indexOf(q.cap) > -1;
     });
@@ -134,10 +224,11 @@ window.Engine = (function () {
       c.t++; if (ok) c.c++;
       res.answers.push({
         qid: q.id, pair: q.pair, lang: q.lang, cap: q.cap, domain: d,
+        sourceId: q.sourceId || null, sourceName: q.sourceName || null,
         ref: q.ref, page: q.page, stmt: q.stmt || null, keys: q.keys || null, concept: q.concept || null, dco: q.dco || (window.TAXONOMY && q.stmt ? TAXONOMY.letter(q.stmt) : null),
         chosen: chosen, correct: q.answer, ok: ok,
         /* the option order this person actually saw, so the review stays accurate */
-        stem: q.stem, opts: q.options, whys: q.why
+        stem: q.stem, opts: q.options, whys: q.why, oids: q.oids || null
       });
     });
     res.pct = res.total ? Math.round(res.correct / res.total * 100) : 0;
@@ -243,6 +334,7 @@ window.Engine = (function () {
     DOMAINS: DOMAINS, ALL_CAPS: ALL_CAPS,
     domainOf: domainOf, domainMeta: domainMeta, domainName: domainName, domainColor: domainColor,
     capName: capName, fmtClock: fmtClock, shuffle: shuffle, shuffled: shuffled,
+    canonicalOids: canonicalOids, variantMap: variantMap, relabel: relabel, setExamLang: setExamLang,
     buildExam: buildExam, score: score, recommendations: recommendations, coverage: coverage
   };
 })();

@@ -27,13 +27,57 @@ window.Store = (function () {
   /* The signed-in user id, in whichever mode we are in. */
   function uid() { return mode === "firebase" ? (user && uid()) : get("session", null); }
 
-  /* Not encryption. It only stops a password being readable at a glance in
-     devtools on a shared laptop. Real accounts use Firebase Auth. */
+  /* Legacy hash, kept only to read accounts created before PBKDF2 landed. */
   function hash(s) {
     var h = 5381, i;
     for (i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
     return "h" + h.toString(36) + "_" + s.length;
   }
+
+  /* ---------------------------------------------------------------- crypto
+     A static site has no server to hash a password for it, so the browser does
+     it: PBKDF2-SHA256, a random salt per account, 150k rounds. The stored value
+     is the derived key, never the password. crypto.subtle needs https or
+     localhost, which is what GitHub Pages gives us. If it is unavailable the
+     app falls back to the old hash and says so in the console. */
+  var ITER = 150000;
+  function hasSubtle() { return !!(window.crypto && window.crypto.subtle && window.TextEncoder); }
+  function randBytes(n) {
+    var b = new Uint8Array(n);
+    (window.crypto || {}).getRandomValues ? window.crypto.getRandomValues(b) : (function () { for (var i = 0; i < n; i++) b[i] = Math.floor(Math.random() * 256); })();
+    return b;
+  }
+  function b64(buf) {
+    var s = "", b = new Uint8Array(buf);
+    for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return window.btoa(s);
+  }
+  function unb64(str) {
+    var bin = window.atob(str), b = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    return b;
+  }
+  function derive(secret, saltB64, iter) {
+    if (!hasSubtle()) return Promise.resolve(hash(saltB64 + "|" + secret));
+    var enc = new TextEncoder();
+    return window.crypto.subtle.importKey("raw", enc.encode(secret), "PBKDF2", false, ["deriveBits"])
+      .then(function (k) {
+        return window.crypto.subtle.deriveBits(
+          { name: "PBKDF2", salt: unb64(saltB64), iterations: iter || ITER, hash: "SHA-256" }, k, 256);
+      })
+      .then(function (bits) { return "pbkdf2$" + (iter || ITER) + "$" + b64(bits); });
+  }
+  function newSalt() { return b64(randBytes(16)); }
+
+  /* A recovery code is the only way to reset a password without a server to
+     send an email from. Shown once, stored only as a derived key. */
+  function makeCode() {
+    var A2 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", out = "";
+    var b = randBytes(10);
+    for (var i = 0; i < 10; i++) out += A2.charAt(b[i] % A2.length);
+    return out.slice(0, 5) + "-" + out.slice(5);
+  }
+  function normCode(c) { return String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
 
   /* ---------------------------------------------------------------- local */
   function localUsers() { return get("users", []); }
@@ -100,7 +144,9 @@ window.Store = (function () {
       if (mode === "firebase") return -1; /* not counted client-side */
       return localUsers().length;
     },
-    seatLimit: function () { return CFG.seats || 7; },
+    /* registration is open now: 0 means no cap */
+    seatLimit: function () { return 0; },
+    unlimited: true,
 
     listUsers: function () {
       if (mode === "firebase") return Promise.resolve([]);
@@ -118,13 +164,58 @@ window.Store = (function () {
           throw new Error(fbMessage(e));
         });
       }
+      if (localUsers().some(function (u) { return u.login.toLowerCase() === String(login).toLowerCase().trim(); })) {
+        return Promise.reject(new Error(t("auth.errExists")));
+      }
+      var salt = newSalt(), code = makeCode(), codeSalt = newSalt();
+      return Promise.all([derive(secret, salt), derive(normCode(code), codeSalt, 60000)]).then(function (keys) {
+        var users = localUsers();
+        if (users.some(function (u) { return u.login.toLowerCase() === String(login).toLowerCase().trim(); })) {
+          throw new Error(t("auth.errExists"));
+        }
+        var u = {
+          id: "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          name: name, login: login, salt: salt, pass: keys[0],
+          recSalt: codeSalt, rec: keys[1], createdAt: Date.now()
+        };
+        users.push(u); localSaveUsers(users); set("session", u.id);
+        return { id: u.id, name: u.name, login: u.login, recovery: code };
+      });
+    },
+
+    /* set a new password with the recovery code that was shown at sign-up */
+    resetWithCode: function (login, code, secret) {
+      if (mode === "firebase") {
+        if (!fb || !fb.authMod || !fb.authMod.sendPasswordResetEmail) return Promise.reject(new Error("not available"));
+        return fb.authMod.sendPasswordResetEmail(fb.auth, login).then(function () { return { emailSent: true }; });
+      }
+      var u0 = localUsers().filter(function (x) { return x.login.toLowerCase() === String(login).toLowerCase().trim(); })[0];
+      if (!u0) return Promise.reject(new Error(t("auth.errBad")));
+      if (!u0.rec || !u0.recSalt) return Promise.reject(new Error(t("auth.errNoRecovery")));
+      return derive(normCode(code), u0.recSalt, 60000).then(function (got) {
+        if (got !== u0.rec) throw new Error(t("auth.errCode"));
+        var salt = newSalt(), fresh = makeCode(), codeSalt = newSalt();
+        return Promise.all([derive(secret, salt), derive(normCode(fresh), codeSalt, 60000)]).then(function (keys) {
+          var users = localUsers();
+          var u = users.filter(function (x) { return x.id === u0.id; })[0];
+          if (!u) throw new Error(t("auth.errBad"));
+          u.salt = salt; u.pass = keys[0]; u.recSalt = codeSalt; u.rec = keys[1];
+          localSaveUsers(users);
+          return { recovery: fresh };
+        });
+      });
+    },
+
+    /* the last resort on a device with no server: throw the account away */
+    deleteLocalAccount: function (login) {
+      if (mode === "firebase") return Promise.reject(new Error("not available"));
       var users = localUsers();
-      if (users.length >= api.seatLimit()) throw new Error(t("auth.errFull"));
-      var exists = users.some(function (u) { return u.login.toLowerCase() === login.toLowerCase(); });
-      if (exists) throw new Error(t("auth.errExists"));
-      var u = { id: "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name, login: login, hash: hash(secret), createdAt: Date.now() };
-      users.push(u); localSaveUsers(users); set("session", u.id);
-      return Promise.resolve({ id: u.id, name: u.name, login: u.login });
+      var u = users.filter(function (x) { return x.login.toLowerCase() === String(login).toLowerCase().trim(); })[0];
+      if (!u) return Promise.reject(new Error(t("auth.errBad")));
+      localSaveUsers(users.filter(function (x) { return x.id !== u.id; }));
+      del("res." + u.id); del("notes." + u.id);
+      if (get("session", null) === u.id) del("session");
+      return Promise.resolve(true);
     },
 
     signIn: function (login, secret) {
@@ -137,10 +228,24 @@ window.Store = (function () {
           });
         }).catch(function (e) { throw new Error(fbMessage(e)); });
       }
-      var u = localUsers().filter(function (x) { return x.login.toLowerCase() === login.toLowerCase(); })[0];
-      if (!u || u.hash !== hash(secret)) throw new Error(t("auth.errBad"));
-      set("session", u.id);
-      return Promise.resolve({ id: u.id, name: u.name, login: u.login });
+      var u = localUsers().filter(function (x) { return x.login.toLowerCase() === String(login).toLowerCase().trim(); })[0];
+      if (!u) return Promise.reject(new Error(t("auth.errBad")));
+      if (!u.pass) {
+        /* an account from before the switch: accept it once, then upgrade it */
+        if (u.hash !== hash(secret)) return Promise.reject(new Error(t("auth.errBad")));
+        var salt0 = newSalt();
+        return derive(secret, salt0).then(function (k) {
+          u.salt = salt0; u.pass = k; delete u.hash;
+          var all = localUsers(); all.forEach(function (x) { if (x.id === u.id) { x.salt = salt0; x.pass = k; delete x.hash; } });
+          localSaveUsers(all); set("session", u.id);
+          return { id: u.id, name: u.name, login: u.login };
+        });
+      }
+      return derive(secret, u.salt).then(function (got) {
+        if (got !== u.pass) throw new Error(t("auth.errBad"));
+        set("session", u.id);
+        return { id: u.id, name: u.name, login: u.login };
+      });
     },
 
     signOut: function () {
@@ -419,6 +524,100 @@ window.Store = (function () {
     if (c.indexOf("invalid-email") > -1) return "Enter a valid email address.";
     return (e && e.message) || "Sign-in failed.";
   }
+
+  /* ------------------------------------------------------------------
+     Google sign-in (Firebase mode). One button, no passwords, and the
+     admin is whoever's Google address is listed in config.adminEmails.
+     ------------------------------------------------------------------ */
+  function emailOf(u) { return ((u && (u.email || u.login)) || "").toLowerCase(); }
+
+  api.signInGoogle = function () {
+    if (mode !== "firebase") return Promise.reject(new Error("Google sign-in needs a Firebase project (see DEPLOY.md)."));
+    var provider = new fb.authMod.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    return fb.authMod.signInWithPopup(fb.auth, provider).then(function (cred) {
+      var u = cred.user;
+      var email = emailOf(u);
+      user = { id: u.uid, name: u.displayName || email.split("@")[0], login: email };
+      /* first sign-in creates the profile; registration is open */
+      return api.getProfile(u.uid).then(function (p) {
+        if (p) return p;
+        return api.setProfile(u.uid, {
+          name: user.name, email: email, createdAt: Date.now(),
+          approved: true, disabled: false,
+          role: api.isAdminEmail(email) ? "admin" : "member"
+        });
+      }).then(function () { return user; });
+    }).catch(function (e) { throw new Error(fbMessage(e)); });
+  };
+
+  api.isAdminEmail = function (email) {
+    var list = (CFG.adminEmails || []).map(function (x) { return String(x || "").toLowerCase().trim(); }).filter(Boolean);
+    return list.indexOf(String(email || "").toLowerCase().trim()) > -1;
+  };
+
+  api.isAdmin = function () {
+    var u = api.currentUser() || user;
+    if (!u) return false;
+    return api.isAdminEmail(u.login || u.email || "");
+  };
+
+  /* the admin dashboard reads every account; a normal account only sees itself */
+  api.adminUsers = function () {
+    if (mode !== "firebase") {
+      var out = localUsers().map(function (u) {
+        var res = get("res." + u.id, []);
+        return { id: u.id, name: u.name, email: u.login, createdAt: u.createdAt || 0,
+                 disabled: !!u.disabled, exams: res.length,
+                 lastAt: res.length ? Math.max.apply(null, res.map(function (r) { return r.finishedAt || 0; })) : 0 };
+      });
+      return Promise.resolve(out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); }));
+    }
+    if (!api.isAdmin()) return Promise.reject(new Error("not allowed"));
+    var col = fb.dbMod.collection(fb.db, "users");
+    return fb.dbMod.getDocs(col).then(function (snap) {
+      var rows = [];
+      snap.forEach(function (d) {
+        var p = d.data() || {};
+        rows.push({ id: d.id, name: p.name || "", email: p.email || p.login || "", createdAt: p.createdAt || 0,
+                    disabled: !!p.disabled, role: p.role || "member", exams: -1, lastAt: 0 });
+      });
+      return Promise.all(rows.map(function (r) {
+        var rc = fb.dbMod.collection(fb.db, "users", r.id, "results");
+        return fb.dbMod.getDocs(rc).then(function (rs) {
+          var n = 0, last = 0;
+          rs.forEach(function (x) { n++; last = Math.max(last, (x.data() || {}).finishedAt || 0); });
+          r.exams = n; r.lastAt = last;
+          return r;
+        }).catch(function () { r.exams = 0; return r; });
+      }));
+    });
+  };
+
+  api.setUserDisabled = function (id, off) {
+    if (mode !== "firebase") {
+      var users = localUsers();
+      users.forEach(function (u) { if (u.id === id) u.disabled = !!off; });
+      localSaveUsers(users);
+      return Promise.resolve(true);
+    }
+    if (!api.isAdmin()) return Promise.reject(new Error("not allowed"));
+    return fb.dbMod.updateDoc(fb.dbMod.doc(fb.db, "users", id), { disabled: !!off });
+  };
+
+  api.resetUser = function (id) {
+    if (mode !== "firebase") {
+      set("res." + id, []);
+      return Promise.resolve(true);
+    }
+    if (!api.isAdmin()) return Promise.reject(new Error("not allowed"));
+    var col = fb.dbMod.collection(fb.db, "users", id, "results");
+    return fb.dbMod.getDocs(col).then(function (snap) {
+      return Promise.all(snap.docs.map(function (d) {
+        return fb.dbMod.deleteDoc(fb.dbMod.doc(fb.db, "users", id, "results", d.id));
+      }));
+    });
+  };
 
   return api;
 })();
