@@ -443,6 +443,58 @@ function check(name, cond, extra) {
   check("it points at the file and the part", recRun.partLine === true, recRun);
   check("an old result says it has no data", recRun.oldLine === true, recRun);
 
+  // --- the chosen files: one per row, each removable, nothing deleted silently ---
+  const dropRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    Gemini.setKey('k');
+    var f1 = new File([new Array(4000).join('a')], 'first-source.txt', {type:'text/plain'});
+    var f2 = new File([new Array(4000).join('b')], 'second-source.txt', {type:'text/plain'});
+    App.s.one.files=[f1,f2]; App.s.one.src='new'; App.s.one.sel={}; App.s.one.dropAsk=null;
+    App.s.one.phase='setup'; App.s.exam=null; App.go('builder'); App.render();
+    var rows = document.querySelectorAll('.filerow').length;
+    var xs = document.querySelectorAll('.file-x').length;
+    // a file with no saved questions goes straight out
+    document.querySelectorAll('.file-x')[1].click();
+    await new Promise(function(r){setTimeout(r,150)});
+    var afterPlain = {rows:document.querySelectorAll('.filerow').length, files:App.s.one.files.map(function(f){return f.name;})};
+    // now give the remaining file saved questions, and try to remove it
+    Bank.add([{file:'first-source.txt', part:1, partTotal:1, lang:'en', level:'medium',
+      stem:'Which action should a manager take first when a team keeps missing its targets?',
+      options:['Check the gap','Buy a tool','Run a survey','Book a room'], answer:0,
+      why:['It finds the cause first','A tool is not a diagnosis','A survey is opinion','A room changes nothing'],
+      concept:'Find the performance gap before choosing an intervention.', keys:['gap','cause','action'],
+      domain:'professional', stmt:'2.1.1'}], 'medium');
+    App.render();
+    document.querySelectorAll('.file-x')[0].click();
+    await new Promise(function(r){setTimeout(r,150)});
+    var asked = {panel:!!document.querySelector('.drop-ask'), keptYet:Bank.count('first-source.txt'), rows:document.querySelectorAll('.filerow').length};
+    // cancel changes nothing
+    document.querySelector('[data-act="one:dropcancel"]').click();
+    await new Promise(function(r){setTimeout(r,120)});
+    var afterCancel = {rows:document.querySelectorAll('.filerow').length, bank:Bank.count('first-source.txt')};
+    // remove the file, keep the questions
+    document.querySelectorAll('.file-x')[0].click();
+    await new Promise(function(r){setTimeout(r,120)});
+    document.querySelector('[data-act^="one:dropkeep"]').click();
+    await new Promise(function(r){setTimeout(r,150)});
+    var kept = {rows:document.querySelectorAll('.filerow').length, bank:Bank.count('first-source.txt')};
+    // and now delete the questions too
+    App.s.one.files=[f1]; App.render();
+    document.querySelectorAll('.file-x')[0].click();
+    await new Promise(function(r){setTimeout(r,120)});
+    document.querySelector('[data-act^="one:dropdel"]').click();
+    await new Promise(function(r){setTimeout(r,150)});
+    var gone = {rows:document.querySelectorAll('.filerow').length, bank:Bank.count('first-source.txt')};
+    Gemini.setKey('');
+    return {rows:rows, xs:xs, afterPlain:afterPlain, asked:asked, afterCancel:afterCancel, kept:kept, gone:gone};
+  })()`);
+  check("chosen files are listed one per row", dropRun.rows === 2 && dropRun.xs === 2, dropRun);
+  check("a file with no saved questions is removed at once", dropRun.afterPlain.rows === 1 && dropRun.afterPlain.files.length === 1, dropRun);
+  check("removing a file with saved questions asks first", dropRun.asked.panel === true && dropRun.asked.keptYet === 1 && dropRun.asked.rows === 1, dropRun);
+  check("cancel changes nothing", dropRun.afterCancel.rows === 1 && dropRun.afterCancel.bank === 1, dropRun);
+  check("removing the file can keep its questions", dropRun.kept.rows === 0 && dropRun.kept.bank === 1, dropRun);
+  check("the questions are deleted only when he says so", dropRun.gone.rows === 0 && dropRun.gone.bank === 0, dropRun);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();
   chrome.kill();

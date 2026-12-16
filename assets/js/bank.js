@@ -219,6 +219,15 @@ window.Bank = (function () {
     save(b);
   }
 
+  /* drop one source and its questions (only when he says so) */
+  function clearSource(file) {
+    var b = all();
+    if (!file || !b[file]) return false;
+    delete b[file];
+    save(b);
+    return true;
+  }
+
   function clear(key) {
     var b = all();
     if (key) delete b[key]; else b = {};
@@ -226,5 +235,5 @@ window.Bank = (function () {
   }
 
   migrate();
-  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clear: clear, norm: norm, migrate: migrate };
+  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, clear: clear, norm: norm, migrate: migrate };
 })();

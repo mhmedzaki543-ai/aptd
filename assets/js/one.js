@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, bankKey: "", savedUsed: 0 };
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, dropAsk: null, bankKey: "", savedUsed: 0 };
 
   function tr(en, ar) { return s.lang === "ar" ? ar : en; }
   /* the generation language: his pick, defaulting to the interface language */
@@ -35,9 +35,28 @@
         A.icon("upload", 22) +
         '<b>' + tr("Upload the file you want to be tested on", "ارفع الملف اللي عايز تتاختبر فيه") + "</b>" +
         '<span class="tiny muted">' + tr("PDF, DOCX or TXT · several files at once", "PDF أو DOCX أو TXT · كذا ملف مرة واحدة") + "</span>" +
-        (names ? '<span class="tiny" style="margin-block-start:6px">' + names + "</span>" : "") +
       "</label>" +
       '<input type="file" id="oneFiles" class="hide" data-file="one" multiple accept=".pdf,.docx,.txt">' +
+
+      (o.files && o.files.length
+        ? '<div class="filelist">' + o.files.map(function (f, i) {
+            return '<div class="filerow"><span class="file-ic">' + A.icon("book", 14) + "</span>" +
+              '<span class="file-name" dir="' + A.dirOf(f.name) + '">' + A.esc(f.name) + "</span>" +
+              '<button class="file-x" data-act="one:drop:' + i + '" aria-label="' + tr("Remove", "احذف") + '">&times;</button></div>';
+          }).join("") + "</div>"
+        : "") +
+
+      (o.dropAsk
+        ? '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.dropAsk.name + "?", "تحذف " + o.dropAsk.name + "؟")) + "</b>" +
+          '<p class="tiny muted" style="margin-block:4px 10px">' +
+            A.esc(tr("It has " + o.dropAsk.count + " saved questions. They were paid for, so you choose what happens to them.",
+                     "فيه " + o.dropAsk.count + " سؤال محفوظ. اتدفع فيهم، فاختار مصيرهم.")) + "</p>" +
+          '<div class="row-wrap" style="gap:8px">' +
+            '<button class="btn btn-sm" data-act="one:dropkeep:' + o.dropAsk.i + '">' + tr("Remove the file, keep its questions", "احذف الملف وسيب الأسئلة") + "</button>" +
+            '<button class="btn btn-sm btn-ghost" data-act="one:dropdel:' + o.dropAsk.i + '">' + tr("Delete the questions too", "احذف الأسئلة كمان") + "</button>" +
+            '<button class="btn btn-sm btn-ghost" data-act="one:dropcancel">' + tr("Cancel", "إلغاء") + "</button>" +
+          "</div></div>"
+        : "") +
 
       '<div class="seg seg-wide">' +
         '<button data-act="one:src:saved" aria-pressed="' + (o.src === "saved") + '">' + tr("Use saved questions", "استخدم المحفوظ") + "</button>" +
@@ -92,6 +111,21 @@
         tr("Generate new questions", "ولّد أسئلة جديدة") + "</button>" : "") +
       "</div>";
   };
+
+  /* taking a file off this run. Its saved questions stay unless he says
+     otherwise: nothing paid for is ever deleted silently. */
+  function removeFile(i, alsoQuestions) {
+    var o = one();
+    var f = (o.files || [])[i];
+    if (!f) { o.dropAsk = null; paint(); return; }
+    var name = f.name;
+    o.files = (o.files || []).filter(function (x, k) { return k !== i; });
+    if (alsoQuestions) Bank.clearSource(name);
+    if (o.sel && o.sel[name]) delete o.sel[name];
+    o.dropAsk = null;
+    o.message = "";
+    paint();
+  }
 
   /* the saved sources, with counts, and the parts inside each one */
   function savedList(o) {
@@ -466,6 +500,18 @@
     if (p[1] === "mode") { o.mode = p[2]; paint(); return; }
     if (p[1] === "out") { o.outLang = p[2]; o.message = ""; paint(); return; }
     if (p[1] === "src") { o.src = p[2]; o.message = ""; o.offerNew = false; paint(); return; }
+    if (p[1] === "drop") {
+      var di = parseInt(p[2], 10);
+      var df = (o.files || [])[di];
+      if (!df) return;
+      var have = Bank.count(df.name);
+      if (have > 0) { o.dropAsk = { i: di, name: df.name, count: have }; paint(); return; }
+      removeFile(di, false);
+      return;
+    }
+    if (p[1] === "dropkeep") { removeFile(parseInt(p[2], 10), false); return; }
+    if (p[1] === "dropdel") { removeFile(parseInt(p[2], 10), true); return; }
+    if (p[1] === "dropcancel") { o.dropAsk = null; paint(); return; }
     if (p[1] === "sel") {
       var src = Bank.sources()[parseInt(p[2], 10)];
       if (!src) return;
