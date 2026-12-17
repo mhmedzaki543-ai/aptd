@@ -25,7 +25,7 @@ window.Store = (function () {
   function del(k) { try { localStorage.removeItem(ns() + k); } catch (e) {} }
 
   /* The signed-in user id, in whichever mode we are in. */
-  function uid() { return mode === "firebase" ? (user && uid()) : get("session", null); }
+  function uid() { return mode === "firebase" ? (user && user.id) : get("session", null); }
 
   /* Legacy hash, kept only to read accounts created before PBKDF2 landed. */
   function hash(s) {
