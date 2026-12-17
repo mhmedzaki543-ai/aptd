@@ -29,7 +29,7 @@ window.APTD_CONFIG = {
      only place the admin is decided in the app, and firestore.rules carries the
      same list, so the role is enforced by the backend, not by hiding a button. */
   adminEmails: [
-    /* "zaki@gmail.com" */
+    "mhmedzaki543@gmail.com"
   ],
 
   /* Shown in the header. */
@@ -46,11 +46,11 @@ window.APTD_CONFIG = {
 
   /* Firebase settings — only read when mode === "firebase". */
   firebase: {
-    apiKey: "",
-    authDomain: "",
-    projectId: "",
-    storageBucket: "",
-    messagingSenderId: "",
-    appId: ""
+    apiKey: "AIzaSyAtSB3gB-6lcxqKJ5rGCmrya7W4BiLN1sc",
+    authDomain: "aptd-161b7.firebaseapp.com",
+    projectId: "aptd-161b7",
+    storageBucket: "aptd-161b7.firebasestorage.app",
+    messagingSenderId: "907467471272",
+    appId: "1:907467471272:web:3d97a9d3a9cc5b5b95859d"
   }
 };

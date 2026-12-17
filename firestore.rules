@@ -15,7 +15,7 @@ service cloud.firestore {
 
     function signedIn() { return request.auth != null; }
     function mail() { return request.auth.token.email.lower(); }
-    function isAdmin() { return signedIn() && mail() in [ "PASTE_ADMIN_EMAIL_HERE" ]; }
+    function isAdmin() { return signedIn() && mail() in [ "mhmedzaki543@gmail.com" ]; }
     function profilePath(uid) { return /databases/$(database)/documents/users/$(uid); }
     function hasProfile() { return signedIn() && exists(profilePath(request.auth.uid)); }
     function isActive() {
