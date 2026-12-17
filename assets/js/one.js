@@ -195,13 +195,10 @@
 
         : "") +
 
-      (o.kind === "part" && o.src !== "saved" ? archiveList(o, true) : "") +
+      (o.kind === "part" && o.src !== "saved" ? partList(o, true) : "") +
 
       (o.src === "saved" ? savedList(o) : "") +
       (o.kind !== "part" && o.src !== "saved" ? bookList(o) : "") +
-      /* on the saved side the archive is a record of what he already has, not a
-         picker: no checkbox there, because nothing there is being chosen */
-      (o.kind === "part" && o.src === "saved" ? archiveList(o, false) : "") +
 
       /* what the exam will cover, said plainly on the whole-curriculum side */
       (o.kind !== "part" && scopeParts().parts.length ?
@@ -257,7 +254,7 @@
         (((o.src === "saved") ? Object.keys(o.sel || {}).length : (o.files && o.files.length)) ? "" : " disabled") + ">" +
         tr("Start", "ابدأ") + "</button>" +
 
-      (o.files && o.files.length
+      (saved > 0
         ? '<div class="one-foot"><span class="one-saved">' +
             tr(saved + " questions already saved for this source", saved + " سؤال محفوظ للمصدر ده") +
           "</span></div>"
@@ -271,6 +268,20 @@
 
   /* taking a file off this run. Its saved questions stay unless he says
      otherwise: nothing paid for is ever deleted silently. */
+  /* a part leaves the list completely: its questions (kept or deleted as he
+     chose), its tick, its text and the file itself */
+  function removePart(name, deleteQuestions) {
+    var o = one();
+    if (deleteQuestions) Bank.clearSource(name, { force: true }); else Bank.fileAway(name);
+    if (o.sel && o.sel[name]) delete o.sel[name];
+    o.files = (o.files || []).filter(function (x) { return nameOf(x) !== name; });
+    o.srcAsk = null; o.arcAsk = null; o.dropAsk = null; o.message = "";
+    o.arcLoaded = false;
+    paint();          /* the row goes at once, not after the archive catches up */
+    var done = function () { if (window.Archive) loadArchive().then(function () { paint(); }); else paint(); };
+    if (window.Archive) { Archive.del(name).then(done).catch(done); } else done();
+  }
+
   function removeFile(i, alsoQuestions) {
     var o = one();
     var f = (o.files || [])[i];
@@ -304,25 +315,85 @@
     } catch (e) { return ""; }
   }
 
-  /* the saved sources, with counts, and the parts inside each one */
+  /* ------------------------------------------------------------------------
+     The parts he has, in one list. A file appears once, with how many questions
+     it holds and when it arrived, whether it is only uploaded or already
+     generated from. This replaced two look-alike lists (one with counts, one
+     without) that left a person guessing which was his.
+     ---------------------------------------------------------------------- */
+  function partRows(o) {
+    var bookFile = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
+    var out = [], seen = {};
+    (Bank.sources() || []).forEach(function (x) {
+      if (!x || !x.file || seen[x.file] || x.file === bookFile) return;
+      seen[x.file] = 1;
+      out.push({ name: x.file, count: x.count || 0, addedAt: x.addedAt, text: false });
+    });
+    (o.arc || []).forEach(function (a) {
+      if (!a || !a.name) return;
+      /* the book is not one of his parts, however it got here */
+      if (a.name === bookFile) return;
+      if (seen[a.name]) {
+        out.forEach(function (r) { if (r.name === a.name) r.text = true; });
+        return;
+      }
+      seen[a.name] = 1;
+      out.push({ name: a.name, count: 0, addedAt: a.addedAt, text: true });
+    });
+    out.sort(function (a, b) { return (b.addedAt || 0) - (a.addedAt || 0); });
+    return out;
+  }
+
+  /* forGen: the same rows, ticked to generate from. Otherwise ticked to
+     practise. One list, one meaning per mode. */
+  function partList(o, forGen) {
+    var rows = partRows(o);
+    o.partOrder = rows.map(function (r) { return r.name; });
+    if (!rows.length) return "";
+    var body = rows.map(function (r, i) {
+      var on, off = false, note = "";
+      if (forGen) {
+        on = (o.files || []).some(function (x) { return nameOf(x) === r.name; });
+        off = !r.text;
+        if (!r.text) note = tr("upload it again to use it", "ارفعها تاني عشان تستخدمها");
+      } else {
+        on = !!(o.sel && o.sel[r.name] && o.sel[r.name].all);
+        off = !r.count;
+      }
+      var count = r.count
+        ? r.count + " " + tr(r.count === 1 ? "question" : "questions", "سؤال")
+        : tr("no questions yet", "مفيش أسئلة بعد");
+      return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
+        '<div class="bank-line">' +
+          '<label class="bank-pick"><input type="checkbox" data-act="one:partsel:' + i + '"' + (on ? " checked" : "") + (off ? " disabled" : "") + ">" +
+            '<span class="bank-name" dir="' + A.dirOf(r.name) + '">' + A.esc(r.name) + "</span>" +
+            '<span class="bank-count">' + A.esc(count) +
+              (when(r.addedAt) ? " · " + when(r.addedAt) : "") +
+              (note ? " · " + A.esc(note) : "") + "</span></label>" +
+          '<button class="btn btn-sm btn-ghost bank-x" data-act="one:partdel:' + i + '" title="' + tr("Remove this part", "احذف الجزء ده") + '">×</button>' +
+        "</div></div>";
+    }).join("");
+    return '<div class="bank-list"><div class="bank-head">' + tr("My parts", "ملفاتي") + "</div>" +
+      srcAskPanel(o) + body + "</div>";
+  }
+
+  /* the saved side. "المنهج كامل" holds the book's questions only, "ملفاتي" the
+     parts only, and no count adds the two together. */
   function savedList(o) {
+    if (o.kind === "part") {
+      var list = partList(o, false);
+      if (list) return list;
+      return '<div class="bank-empty">' + tr("No parts yet.", "مفيش أجزاء لسه.") + " " +
+        '<button class="linkish" data-act="one:src:new">' + tr("Add one", "ضيف جزء") + "</button></div>";
+    }
     var bf = (window.Shared && Shared.lastBackfill) ? Shared.lastBackfill() : null;
     var gained = (bf && bf.sent > 0 && (Date.now() - (bf.at || 0)) < 600000) ? bf.sent : 0;
-    var bookFile = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
-    /* The two lists never mix. "المنهج كامل" holds the book's questions only;
-       "ملفاتي" holds the part files only. No count adds them together. */
-    var whole = o.kind !== "part";
-    var srcs = whole ? [] : Bank.sources().filter(function (x) { return x.file !== bookFile; });
-    if (!whole && !srcs.length) {
-      return '<div class="bank-empty">' + tr("Nothing saved yet. Switch to \"Generate new questions\" and upload a file; what it makes appears here.",
-                                            "مفيش محفوظ لسه. حوّل على \"ولّد أسئلة جديدة\" وارفع ملف، واللي هيتولد منه هيظهر هنا.") + "</div>";
-    }
-    var pools = whole ? [
+    var pools = [
       { key: "curriculum-mine", en: "Whole curriculum - my questions", ar: "المنهج كامل — أسئلتي" },
       { key: "curriculum-all", en: "Whole curriculum - everyone's questions", ar: "المنهج كامل — أسئلة الجميع" }
-    ] : [];
+    ];
     var owner = !!(window.Shared && Shared.isAdmin && Shared.isAdmin());
-    var poolRows = pools.map(function (p) {
+    var rows = pools.map(function (p) {
       var n = (window.Bank && Bank.poolItems) ? Bank.poolItems(p.key).length : 0;
       var on = !!(o.sel && o.sel["__pool:" + p.key]);
       var extra = (p.key === "curriculum-all" && gained) ? " · " + tr("+" + gained + " just added", "+" + gained + " اتضافوا دلوقتي") : "";
@@ -342,49 +413,24 @@
         (p.key === "curriculum-all" && o.poolOpen && owner ? poolQuestions(o) : "") +
         "</div>";
     }).join("");
+    var head = '<div class="bank-head">' + tr("Whole curriculum", "المنهج كامل") + "</div>";
+    var ask = srcAskPanel(o);
+    return '<div class="bank-list">' + ask + head + rows + "</div>";
+  }
 
-    o.selOrder = srcs.map(function (x) { return x.file; });
-    var rows = srcs.map(function (src, i) {
-      var chosen = o.sel[src.file] || {};
-      /* a file is one unit: it is ticked for the exam or it is not */
-      var on = !!chosen.all;
-      var zero = src.count === 0;
-      return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
-        '<div class="bank-line">' +
-          '<label class="bank-pick"><input type="checkbox" data-act="one:sel:' + i + '"' + (on ? " checked" : "") + (zero ? " disabled" : "") + ">" +
-            '<span class="bank-name" dir="' + A.dirOf(src.file) + '">' + A.esc(src.file) + "</span>" +
-            '<span class="bank-count">' + (zero ? tr("no questions yet", "مفيش أسئلة بعد") : src.count + " " + tr(src.count === 1 ? "question" : "questions", "سؤال")) +
-              (when(src.addedAt) ? " · " + when(src.addedAt) : "") + "</span></label>" +
-          '<button class="btn btn-sm btn-ghost bank-x" data-act="one:srcdel:' + i + '" title="' + tr("Remove this source", "احذف المصدر ده") + '">×</button>' +
-        "</div>" +
-        "</div>";
-    }).join("");
-    var head = whole
-      ? '<div class="bank-head">' + tr("Whole curriculum", "المنهج كامل") + "</div>"
-      : '<div class="bank-head">' + tr("My files", "ملفاتي") + "</div>";
-    rows = head + poolRows + rows;
-    var ask = "";
-    if (o.srcAsk) {
-      if (o.srcAsk.locked) {
-        ask = '<div class="drop-ask"><b>' + A.esc(tr("This is the curriculum file.", "ده ملف المنهج.")) + "</b>" +
-          '<p class="tiny muted" style="margin-block:4px 10px">' +
-            A.esc(tr("It is the book everyone practises from, so it stays on the account.",
-                     "ده الكتاب اللي الكل بيتدرب منه، فبيفضل على الحساب.")) + "</p>" +
-          '<button class="btn btn-sm" data-act="one:srcaskcancel">' + tr("Close", "إغلاق") + "</button></div>";
-      } else {
-        ask = '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.srcAsk.file + "?", "تحذف " + o.srcAsk.file + "؟")) + "</b>" +
-          '<p class="tiny muted" style="margin-block:4px 10px">' +
-            A.esc(tr("It has " + o.srcAsk.count + " saved questions, already paid for. You can take the file off the list and keep them.",
-                     "فيه " + o.srcAsk.count + " سؤال محفوظ واتدفع فيهم. تقدر تحذف الملف من القائمة وتسيبهم.")) + "</p>" +
-          '<div class="row-wrap" style="gap:8px">' +
-            '<button class="btn btn-sm" data-act="one:srcaskkeep">' + tr("Remove the file, keep its questions", "احذف الملف وسيب الأسئلة") + "</button>" +
-            '<button class="btn btn-sm btn-ghost" data-act="one:srcaskdel">' + tr("Delete the questions too", "احذف الأسئلة كمان") + "</button>" +
-            '<button class="btn btn-sm btn-ghost" data-act="one:srcaskcancel">' + tr("Cancel", "إلغاء") + "</button>" +
-          "</div></div>";
-      }
-    }
-    /* one head per list, so which list you are reading is never a guess */
-    return '<div class="bank-list">' + ask + rows + "</div>";
+  /* removing a part asks first when it has questions, and keeps them unless he
+     says otherwise. One panel, used from both modes. */
+  function srcAskPanel(o) {
+    if (!o.srcAsk) return "";
+    return '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.srcAsk.file + "?", "تحذف " + o.srcAsk.file + "؟")) + "</b>" +
+      '<p class="tiny muted" style="margin-block:4px 10px">' +
+        A.esc(tr("It has " + o.srcAsk.count + " saved questions, already paid for. You can take the part off the list and keep them.",
+                 "فيه " + o.srcAsk.count + " سؤال محفوظ واتدفع فيهم. تقدر تحذف الجزء من القائمة وتسيبهم.")) + "</p>" +
+      '<div class="row-wrap" style="gap:8px">' +
+        '<button class="btn btn-sm" data-act="one:srcaskkeep">' + tr("Remove the part, keep its questions", "احذف الجزء وسيب الأسئلة") + "</button>" +
+        '<button class="btn btn-sm btn-ghost" data-act="one:srcaskdel">' + tr("Delete the questions too", "احذف الأسئلة كمان") + "</button>" +
+        '<button class="btn btn-sm btn-ghost" data-act="one:srcaskcancel">' + tr("Cancel", "إلغاء") + "</button>" +
+      "</div></div>";
   }
 
   /* every question in the shared pool, each with the owner's delete on it */
@@ -434,54 +480,6 @@
       "</div></div></div>";
   }
 
-  /* the files already uploaded, kept on the device so one can be generated
-     from again without finding it on disk. Taking one out of here leaves the
-     questions already made from it alone: they were paid for. */
-  function archiveList(o, asPicks) {
-    var arc = o.arc || [];
-    if (!arc.length) return "";
-    var counts = {};
-    (Bank.sources() || []).forEach(function (x) { counts[x.file] = x.count; });
-    var ask = "";
-    if (o.arcAsk) {
-      ask = '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.arcAsk.name + " from the archive?", "تحذف " + o.arcAsk.name + " من الأرشيف؟")) + "</b>" +
-        '<p class="tiny muted" style="margin-block:4px 10px">' +
-          A.esc(tr("The " + o.arcAsk.count + " questions already generated from it stay.",
-                   "الأسئلة اللي اتولدت منه (" + o.arcAsk.count + ") بيفضلوا زي ما هم.")) + "</p>" +
-        '<div class="row-wrap" style="gap:8px">' +
-          '<button class="btn btn-sm" data-act="one:arcaskdel">' + tr("Remove the file", "احذف الملف") + "</button>" +
-          '<button class="btn btn-sm btn-ghost" data-act="one:arcaskcancel">' + tr("Cancel", "إلغاء") + "</button>" +
-        "</div></div>";
-    }
-    var rows = arc.map(function (a, i) {
-      var picked = (o.files || []).some(function (x) { return nameOf(x) === a.name; });
-      var n = counts[a.name] || 0;
-      return '<div class="bank-row' + (picked ? " bank-row-on" : "") + '">' +
-        '<div class="bank-line">' +
-          (asPicks === false
-            ? '<span class="bank-pick bank-pick-plain">' +
-                '<span class="bank-name" dir="' + A.dirOf(a.name) + '">' + A.esc(a.name) + "</span>" +
-                '<span class="bank-count">' + (n ? n + " " + tr(n === 1 ? "question" : "questions", "سؤال") + " · " : "") + A.esc(when(a.addedAt)) + "</span></span>"
-            : '<label class="bank-pick"><input type="checkbox" data-act="one:arc:' + i + '"' + (picked ? " checked" : "") + ">" +
-                '<span class="bank-name" dir="' + A.dirOf(a.name) + '">' + A.esc(a.name) + "</span>" +
-                '<span class="bank-count">' + (n ? n + " " + tr(n === 1 ? "question" : "questions", "سؤال") + " · " : "") + A.esc(when(a.addedAt)) + "</span></label>") +
-          '<button class="btn btn-sm btn-ghost bank-x" data-act="one:arcdel:' + i + '" title="' + tr("Remove this file from the archive", "احذف الملف ده من الأرشيف") + '">×</button>' +
-        "</div></div>";
-    }).join("");
-    var head = asPicks === false
-      ? tr("Files you uploaded before", "ملفات رفعتها قبل كده")
-      : tr("Already uploaded", "مرفوع قبل كده");
-    return '<div class="bank-list"><div class="bank-head">' + head + "</div>" + ask + rows + "</div>";
-  }
-
-  /* taking a file out of the archive. Its questions stay where they are. */
-  function removeArchived(name) {
-    var o = one();
-    o.files = (o.files || []).filter(function (x) { return nameOf(x) !== name; });
-    o.arcAsk = null;
-    if (!window.Archive) { paint(); return; }
-    Archive.del(name).then(loadArchive).then(function () { paint(); });
-  }
 
   /* ---------------------------------------------------------------- generating */
   A.oneGen = function () {
@@ -1255,30 +1253,13 @@
     if (p[1] === "dropkeep") { removeFile(parseInt(p[2], 10), false); return; }
     if (p[1] === "dropdel") { removeFile(parseInt(p[2], 10), true); return; }
     if (p[1] === "dropcancel") { o.dropAsk = null; paint(); return; }
-    if (p[1] === "srcdel") {
-      var sName = (o.selOrder || [])[parseInt(p[2], 10)];
-      var s1 = (Bank.sources() || []).filter(function (x) { return x.file === sName; })[0];
-      if (!s1) return;
-      /* the book is not a file he can drop: say so instead of doing nothing */
-      if (window.Shared && Shared.isLocked && Shared.isLocked(s1.file)) {
-        o.srcAsk = { file: s1.file, count: s1.count, locked: true }; paint(); return;
-      }
-      if (s1.count > 0) { o.srcAsk = { file: s1.file, count: s1.count }; paint(); return; }
-      Bank.clearSource(s1.file);
-      if (o.sel && o.sel[s1.file]) delete o.sel[s1.file];
-      o.message = ""; paint(); return;
-    }
     if (p[1] === "srcaskkeep") {
       if (!o.srcAsk) return;
-      Bank.fileAway(o.srcAsk.file);
-      if (o.sel && o.sel[o.srcAsk.file]) delete o.sel[o.srcAsk.file];
-      o.srcAsk = null; o.message = ""; paint(); return;
+      removePart(o.srcAsk.file, false); return;
     }
     if (p[1] === "srcaskdel") {
       if (!o.srcAsk) return;
-      Bank.clearSource(o.srcAsk.file);
-      if (o.sel && o.sel[o.srcAsk.file]) delete o.sel[o.srcAsk.file];
-      o.srcAsk = null; o.message = ""; paint(); return;
+      removePart(o.srcAsk.file, true); return;
     }
     if (p[1] === "srcaskcancel") { o.srcAsk = null; paint(); return; }
     if (p[1] === "poolq") { o.poolOpen = !o.poolOpen; o.poolAsk = null; paint(); return; }
@@ -1318,31 +1299,38 @@
       });
       return;
     }
-    if (p[1] === "arc") {
-      var a = (o.arc || [])[parseInt(p[2], 10)];
-      if (!a) return;
-      var picked = (o.files || []).some(function (x) { return nameOf(x) === a.name; });
-      if (picked) { o.files = (o.files || []).filter(function (x) { return nameOf(x) !== a.name; }); o.message = ""; paint(); return; }
-      Archive.get(a.name).then(function (rec) {
+    /* one tick in the one list: practise it, or generate from it again */
+    if (p[1] === "partsel") {
+      var pn = (o.partOrder || [])[parseInt(p[2], 10)];
+      if (!pn) return;
+      o.offerNew = false;
+      if (o.src === "saved") {
+        var psrc = (Bank.sources() || []).filter(function (x) { return x.file === pn; })[0];
+        if (!psrc || !psrc.count) return;
+        if (o.sel[pn]) delete o.sel[pn]; else o.sel[pn] = { all: true, parts: {} };
+        paint(); return;
+      }
+      var already = (o.files || []).some(function (x) { return nameOf(x) === pn; });
+      if (already) { o.files = o.files.filter(function (x) { return nameOf(x) !== pn; }); o.message = ""; paint(); return; }
+      Archive.get(pn).then(function (rec) {
         if (!rec || !rec.text) {
           o.message = tr("That file has to be uploaded again before it can be used.", "الملف ده لازم يترفع تاني قبل ما ينفع.");
           paint(); return;
         }
-        o.files = (o.files || []).concat([{ name: rec.name, text: rec.text }]);
+        o.files = (o.files || []).concat([{ name: rec.name || pn, text: rec.text }]);
         o.message = ""; paint();
       });
       return;
     }
-    if (p[1] === "arcdel") {
-      var ad = (o.arc || [])[parseInt(p[2], 10)];
-      if (!ad) return;
-      var cnt = 0;
-      (Bank.sources() || []).forEach(function (x) { if (x.file === ad.name) cnt = x.count; });
-      if (cnt > 0) { o.arcAsk = { name: ad.name, count: cnt }; paint(); return; }
-      removeArchived(ad.name); return;
+    if (p[1] === "partdel") {
+      var dn = (o.partOrder || [])[parseInt(p[2], 10)];
+      if (!dn) return;
+      var dcnt = 0;
+      (Bank.sources() || []).forEach(function (x) { if (x.file === dn) dcnt = x.count; });
+      if (dcnt > 0) { o.srcAsk = { file: dn, count: dcnt }; paint(); return; }
+      removePart(dn, false);
+      return;
     }
-    if (p[1] === "arcaskdel") { var askArc = o.arcAsk; if (askArc) removeArchived(askArc.name); else paint(); return; }
-    if (p[1] === "arcaskcancel") { o.arcAsk = null; paint(); return; }
     if (p[1] === "scope") { o.scope = p[2]; o.message = ""; paint(); return; }
     if (p[1] === "kind") {
       /* the whole curriculum, or one part of it. Nothing else changes. */
@@ -1356,15 +1344,6 @@
       paint(); return;
     }
     if (p[1] === "adv") { o.adv = !o.adv; paint(); return; }
-    if (p[1] === "sel") {
-      o.offerNew = false;
-      var pickName = (o.selOrder || [])[parseInt(p[2], 10)];
-      var src = (Bank.sources() || []).filter(function (x) { return x.file === pickName; })[0];
-      if (!src) return;
-      if (o.sel[src.file]) delete o.sel[src.file];
-      else o.sel[src.file] = { all: true, parts: {} };
-      paint(); return;
-    }
     if (p[1] === "step") {
       var by = parseInt(p[2], 10) || 1;
       if (e.shiftKey) by *= 10;

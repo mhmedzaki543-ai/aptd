@@ -427,27 +427,40 @@ function check(name, cond, extra) {
   const partModeRun = await evalJs(`(function(){
     function order(a, b){ var A=document.querySelector(a), B=document.querySelector(b);
       return !!(A && B) && !!(A.compareDocumentPosition(B) & Node.DOCUMENT_POSITION_FOLLOWING); }
-    App.s.one.kind='part'; App.s.one.src='saved'; App.s.one.files=[];
+    function rows(){ return Array.prototype.map.call(document.querySelectorAll('.bank-row'), function(r){
+      var cb = r.querySelector('input[type=checkbox]');
+      return { text: r.textContent.replace(/[ ]{2,}/g,' ').trim(), off: !!(cb && cb.disabled) }; }); }
+    App.s.one.kind='part'; App.s.one.src='saved'; App.s.one.files=[]; App.s.one.sel={};
     App.s.one.arc=[{ name:'earlier-upload.pdf', addedAt: Date.now() - 86400000 }];
     App.render();
     var out = { savedUpload: !!document.getElementById('oneFiles'),
-                savedPicks: document.querySelectorAll('[data-act^="one:arc:"]').length,
-                savedArcRows: document.querySelectorAll('.bank-pick-plain').length,
-                savedUploadText: document.body.innerText.indexOf('Upload the file you want to be tested on') >= 0 };
+                savedUploadText: document.body.innerText.indexOf('Upload the file you want to be tested on') >= 0,
+                savedRows: rows(), savedLists: document.querySelectorAll('.bank-list').length };
     App.s.one.src='new'; App.render();
     out.newUpload = !!document.getElementById('oneFiles');
-    out.newPicks = document.querySelectorAll('[data-act^="one:arc:"]').length;
     out.belowToggle = order('[data-act="one:src:new"]', '#oneFiles');
+    out.genRows = rows();
+    out.genLists = document.querySelectorAll('.bank-list').length;
     App.s.one.arc = [];
     return out;
   })()`);
-  check("use saved questions on the part side has nothing to upload and nothing to pick",
-    partModeRun.savedUpload === false && partModeRun.savedPicks === 0 &&
-    partModeRun.savedUploadText === false, partModeRun);
-  check("it still shows the files he uploaded before, as a record",
-    partModeRun.savedArcRows === 1, partModeRun);
+  check("use saved questions on the part side has nothing to upload",
+    partModeRun.savedUpload === false && partModeRun.savedUploadText === false, partModeRun);
+  check("the part side is one list, in both modes",
+    partModeRun.savedLists === 1 && partModeRun.genLists === 1, partModeRun);
+  check("a part with no questions is listed once, with its count, and cannot be ticked to practise",
+    (function () {
+      var r = partModeRun.savedRows.filter(function (x) { return /earlier-upload\.pdf/.test(x.text); });
+      return r.length === 1 && /no questions yet/.test(r[0].text) && r[0].off === true;
+    })(), partModeRun.savedRows);
   check("generate new questions is the only place with an upload box, and it sits under the toggle",
-    partModeRun.newUpload === true && partModeRun.belowToggle === true && partModeRun.newPicks === 1, partModeRun);
+    partModeRun.newUpload === true && partModeRun.belowToggle === true, partModeRun);
+  check("the same part can be ticked there to generate from it again",
+    (function () {
+      var r = partModeRun.genRows.filter(function (x) { return /earlier-upload\.pdf/.test(x.text); });
+      var stuck = partModeRun.genRows.filter(function (x) { return /upload it again/.test(x.text); });
+      return r.length === 1 && r[0].off === false && stuck.length >= 1;
+    })(), partModeRun.genRows);
 
   // --- the question language is his choice, not the file's language ---
   const langRun = await evalJs(`(async function(){
@@ -701,17 +714,17 @@ function check(name, cond, extra) {
     try { localStorage.setItem('aptd.book.name.v1', 'curriculum-book.pdf'); } catch(e){}
     App.s.one.src='saved'; App.s.one.sel={}; App.s.one.srcAsk=null; App.s.exam=null;
     App.s.one.kind='part'; App.s.one.phase='setup'; App.go('builder'); App.render();
-    var crosses = document.querySelectorAll('[data-act^="one:srcdel:"]').length;
+    var crosses = document.querySelectorAll('[data-act^="one:partdel:"]').length;
     var before = Bank.sources().length;
     // a source with no questions goes at once
-    var zi = (App.s.one.selOrder||[]).indexOf('zero-questions.pdf');
-    document.querySelector('[data-act="one:srcdel:' + zi + '"]').click();
+    var zi = (App.s.one.partOrder||[]).indexOf('zero-questions.pdf');
+    document.querySelector('[data-act="one:partdel:' + zi + '"]').click();
     await new Promise(function(r){setTimeout(r,150)});
     var afterZero = {n:Bank.sources().length, gone:Bank.sources().map(function(x){return x.file;}).indexOf('zero-questions.pdf') < 0, panel:!!document.querySelector('.drop-ask')};
     // a source with questions asks first
-    var pi = (App.s.one.selOrder||[]).indexOf('paid-source.txt');
+    var pi = (App.s.one.partOrder||[]).indexOf('paid-source.txt');
     App.s.one.sel={'paid-source.txt':{all:true,parts:{}}}; App.render();
-    document.querySelector('[data-act="one:srcdel:' + pi + '"]').click();
+    document.querySelector('[data-act="one:partdel:' + pi + '"]').click();
     await new Promise(function(r){setTimeout(r,150)});
     var asked = {panel:!!document.querySelector('.drop-ask'), still:Bank.count('paid-source.txt'), text:(document.querySelector('.drop-ask')||{}).textContent||''};
     // cancel keeps everything
@@ -720,7 +733,7 @@ function check(name, cond, extra) {
     var cancelled = {panel:!!document.querySelector('.drop-ask'), still:Bank.count('paid-source.txt'), ticked:!!App.s.one.sel['paid-source.txt']};
     /* the file holding the most questions is the book, and the book stays:
        the panel says so instead of offering a delete */
-    document.querySelector('[data-act="one:srcdel:' + pi + '"]').click();
+    document.querySelector('[data-act="one:partdel:' + pi + '"]').click();
     await new Promise(function(r){setTimeout(r,120)});
     var askText = (document.querySelector('.drop-ask') || {}).textContent || '';
     var confirmBtn = document.querySelector('[data-act="one:srcaskdel"]');
@@ -2834,20 +2847,32 @@ function check(name, cond, extra) {
     Bank.add([{ id: 'arc-1', stem: 'Which statement best describes a needs assessment?', file: 'archived-book.txt',
                 part: 1, level: 'medium', pool: 'file', options: ['a','b','c','d'], answer: 0,
                 why: ['r','w','w','w'], concept: 'c', keys: [], tip: 't' }], 'medium');
+    /* a book the centre named, so the archived file is one of his parts and not
+       the book itself */
+    Bank.add([{ id: 'arc-book', stem: 'Which part of the handbook opens the needs assessment chapter here?',
+                file: 'centre-book.pdf', part: 1, level: 'medium', pool: 'curriculum',
+                options: ['The first domain','The glossary','The index','The appendix'], answer: 0,
+                why: ['r','w','w','w'], concept: 'c', keys: [], tip: 't' }], 'medium');
+    try { localStorage.setItem('aptd.book.name.v1', 'centre-book.pdf'); } catch(e){}
 
     App.s.one.src = 'new'; App.s.one.srcTouched = true; App.s.one.files = [];
     App.s.one.kind = 'part';
     App.s.one.arcLoaded = false; App.s.one.arc = []; App.s.one.count = 2; App.s.one.level = 'medium';
     App.s.user = { name: 'T', login: 't@example.com' };
     App.go('builder');
-    for (var i = 0; i < 30 && document.querySelectorAll('[data-act^="one:arc:"]').length === 0; i++) {
+    function arcBox(){
+      var idx = (App.s.one.partOrder || []).indexOf('archived-book.txt');
+      return idx < 0 ? null : document.querySelector('[data-act="one:partsel:' + idx + '"]');
+    }
+    /* the archive is read after the first paint: wait until its row can be ticked */
+    for (var i = 0; i < 40 && (!arcBox() || arcBox().disabled); i++) {
       await new Promise(function (r) { setTimeout(r, 100); });
     }
-    out.arcRows = document.querySelectorAll('[data-act^="one:arc:"]').length;
+    out.arcRows = document.querySelectorAll('[data-act^="one:partsel:"]').length;
     out.arcShowsName = document.body.innerText.indexOf('archived-book.txt') >= 0;
     out.arcShowsCount = document.body.innerText.indexOf('1 question') >= 0;
 
-    document.querySelector('[data-act="one:arc:0"]').click();
+    arcBox().click();
     for (var j = 0; j < 30 && !(App.s.one.files || []).length; j++) { await new Promise(function (r) { setTimeout(r, 100); }); }
     out.picked = (App.s.one.files || []).length;
     out.pickedHasText = !!(App.s.one.files[0] && typeof App.s.one.files[0].text === 'string');
@@ -2872,13 +2897,14 @@ function check(name, cond, extra) {
     /* back to the entry card, then take the file out of the archive */
     App.s.one.phase = 'setup'; App.s.one.files = []; App.s.one.arcAsk = null;
     App.go('builder');
-    for (var m = 0; m < 30 && document.querySelectorAll('[data-act^="one:arcdel:"]').length === 0; m++) {
+    for (var m = 0; m < 30 && document.querySelectorAll('[data-act^="one:partdel:"]').length === 0; m++) {
       await new Promise(function (r) { setTimeout(r, 100); });
     }
-    document.querySelector('[data-act="one:arcdel:0"]').click();
-    out.deleteAsks = document.body.innerText.indexOf('from the archive?') >= 0;
-    out.saysQuestionsStay = document.body.innerText.indexOf('questions already generated from it stay') >= 0;
-    document.querySelector('[data-act="one:arcaskdel"]').click();
+    document.querySelector('[data-act="one:partdel:' + (App.s.one.partOrder || []).indexOf('archived-book.txt') + '"]').click();
+    out.deleteAsks = document.body.innerText.indexOf('Remove archived-book.txt?') >= 0;
+    out.saysQuestionsStay = document.body.innerText.indexOf('keep them') >= 0;
+    /* keeping the questions is the default he is offered */
+    document.querySelector('[data-act="one:srcaskkeep"]').click();
     for (var n = 0; n < 30; n++) {
       await new Promise(function (r) { setTimeout(r, 100); });
       if ((await Archive.list()).length === 0) break;
@@ -2995,6 +3021,8 @@ function check(name, cond, extra) {
     }
     Store._testSession('local', null);
     App.s.user = { name: 'T', login: 't@example.com' };
+    try { await Archive.clear(); } catch (e) {}
+    App.s.one.arc = []; App.s.one.arcLoaded = false;
     try {
       localStorage.setItem('aptd.bank.v2', JSON.stringify({
         'TDBoK-assigned.pdf': { items: [q('k1','The book question about the whole curriculum.','TDBoK-assigned.pdf','curriculum'),
@@ -3006,19 +3034,19 @@ function check(name, cond, extra) {
     App.s.one.src = 'saved'; App.s.one.srcTouched = true; App.s.one.sel = {}; App.s.one.srcAsk = null;
     App.s.one.kind = 'part';
     App.go('builder');
-    out.rowsBefore = document.querySelectorAll('[data-act^="one:srcdel:"]').length;
+    out.rowsBefore = document.querySelectorAll('[data-act^="one:partdel:"]').length;
     /* the book is the curriculum, so it is not one of the files on this list */
     out.bookInFileList = document.body.innerText.indexOf('TDBoK-assigned.pdf') >= 0;
 
     function rowButton(name) {
-      return Array.prototype.slice.call(document.querySelectorAll('[data-act^="one:srcdel:"]'))
+      return Array.prototype.slice.call(document.querySelectorAll('[data-act^="one:partdel:"]'))
         .filter(function (b) { return b.parentNode.textContent.indexOf(name) >= 0; })[0];
     }
     rowButton('my-part.pdf').click();
     out.asksKeep = document.body.innerText.indexOf('keep its questions') >= 0;
     out.offersBoth = !!document.querySelector('[data-act="one:srcaskkeep"]') && !!document.querySelector('[data-act="one:srcaskdel"]');
     document.querySelector('[data-act="one:srcaskkeep"]').click();
-    out.rowsAfter = document.querySelectorAll('[data-act^="one:srcdel:"]').length;
+    out.rowsAfter = document.querySelectorAll('[data-act^="one:partdel:"]').length;
     out.fileListed = Bank.sources().some(function (x) { return x.file === 'my-part.pdf'; });
     out.questionsKept = Bank.items().length;
     out.filePoolKept = Bank.poolItems('files').length;
