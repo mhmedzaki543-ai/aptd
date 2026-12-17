@@ -20,7 +20,7 @@
 window.APTD_CONFIG = {
 
   /* "local" or "firebase" */
-  mode: "local",
+  mode: "firebase",
 
   /* Registration is open: 0 means no cap. */
   seats: 0,
