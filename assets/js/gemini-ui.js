@@ -108,6 +108,12 @@
               '<div class="row" style="margin-block-start:10px"><button class="btn btn-sm" data-act="acct:retry">' +
                 tr("Try again", "جرّب تاني") + "</button></div></div>"
           : "") +
+        (window.Shared && Shared.state && Shared.state() && Shared.state().backfillFailed
+          ? '<div class="card" style="border-color:var(--danger,#dc2626)"><div class="card-title">' +
+              tr("Some of your questions did not reach the shared pool", "شوية أسئلة من عندك موصلتش لأسئلة الجميع") + "</div>" +
+              '<div class="card-sub">' + A.esc(tr(Shared.state().backfillFailed + " question(s) were refused. They stay on your account, and the site tries again on the next load. What it got: " + (Shared.state().backfillError || "no reason given"),
+                                                       Shared.state().backfillFailed + " سؤال اترفضوا. هما لسه على حسابك، والموقع بيحاول تاني مع كل تحميل. اللي جاله: " + (Shared.state().backfillError || "مفيش سبب واضح"))) + "</div></div>"
+          : "") +
         A.geminiCard() +
         '<div class="card"><div class="card-title">' + tr("Your sources", "مصادرك") + "</div>" +
           '<div class="card-sub">' + tr("The coach's published book is fixed: it cannot be removed or replaced. Anything you upload is yours to remove.",

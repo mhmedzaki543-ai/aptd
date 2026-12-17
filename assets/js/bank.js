@@ -77,6 +77,8 @@ window.Bank = (function () {
     var bucket = b[name] || (b[name] = { items: [], seen: {}, addedAt: Date.now() });
     bucket.addedAt = bucket.addedAt || Date.now();
     bucket.seen = bucket.seen || {};
+    /* uploading it again puts the file back on the list */
+    if (bucket.filedAway) delete bucket.filedAway;
     save(b);
   }
 
@@ -89,6 +91,7 @@ window.Bank = (function () {
       var file = String(q.file || "unnamed").slice(0, 160);
       var bucket = b[file] || (b[file] = { items: [], seen: {}, addedAt: Date.now() });
       bucket.seen = bucket.seen || {};
+      if (bucket.filedAway) delete bucket.filedAway;
       var h = norm(q.stem);
       if (!h || bucket.seen[h]) return;         /* never replace, never duplicate */
       if (window.Gemini && Gemini.isExemplar && Gemini.isExemplar(q.stem)) return;  /* never a reference item */
@@ -132,15 +135,41 @@ window.Bank = (function () {
   function me() {
     try { return (window.Store && Store.currentUser && Store.currentUser()) ? Store.currentUser().id : ""; } catch (e) { return ""; }
   }
+  /* The one file that carries the whole curriculum: the file holding the most
+     whole-curriculum questions. Everything else is somebody's own file, even
+     when its questions were made with the whole-curriculum scope, so a section
+     file can never pass itself off as the book. */
+  function curriculumFile() {
+    var counts = {};
+    items().forEach(function (q) {
+      if (!q || q.pool !== "curriculum") return;
+      var f = String(q.file || "");
+      if (!f) return;
+      counts[f] = (counts[f] || 0) + 1;
+    });
+    var best = "", n = 0;
+    Object.keys(counts).forEach(function (f) {
+      if (counts[f] > n || (counts[f] === n && best && f < best)) { best = f; n = counts[f]; }
+    });
+    return best;
+  }
+
+  /* the book, and only the book, is the curriculum: both curriculum rows and
+     the share filter use this one test */
+  function isBookQuestion(q, book) {
+    var f = book || curriculumFile();
+    return !!q && q.pool === "curriculum" && !!f && String(q.file || "") === f;
+  }
+
   function poolItems(kind) {
-    var uid = me(), list = items();
+    var uid = me(), list = items(), book = curriculumFile();
     if (kind === "curriculum-mine") {
-      return list.filter(function (q) { return q.pool === "curriculum" && (!uid || !q.by || q.by === uid); });
+      return list.filter(function (q) { return isBookQuestion(q, book) && (!uid || !q.by || q.by === uid); });
     }
     if (kind === "curriculum-all") {
-      return list.filter(function (q) { return q.pool === "curriculum"; });
+      return list.filter(function (q) { return isBookQuestion(q, book); });
     }
-    return list.filter(function (q) { return q.pool !== "curriculum"; });
+    return list.filter(function (q) { return !isBookQuestion(q, book); });
   }
 
   /* Publishing is authoritative for the published subset: anything that came
@@ -183,6 +212,7 @@ window.Bank = (function () {
     var b = all(), out = [];
     for (var f in b) {
       if (!b[f] || typeof b[f] !== "object") continue;
+      if (b[f].filedAway) continue;      /* the file row was taken off the list; its questions stay */
       var items = b[f].items || [];
       var parts = {};
       items.forEach(function (q) { var p = q.part || 1; parts[p] = (parts[p] || 0) + 1; });
@@ -199,9 +229,10 @@ window.Bank = (function () {
     return out;
   }
 
-  /* The pool for one exam. The source and the parts he picked decide what is
-     allowed in; the difficulty and the language only decide the order and are
-     reported as a mismatch, never used to empty the exam. */
+  /* The pool for one exam. The files he ticked decide what is allowed in; the
+     difficulty and the language only decide the order and are reported as a
+     mismatch, never used to empty the exam. A file is one unit: the chunks the
+     text was split into for generation are not something he can aim at. */
   function pickExam(sel, n, level, lang) {
     var b = all(), pool = [], seenStem = {};
     Object.keys(sel || {}).forEach(function (f) {
@@ -210,7 +241,7 @@ window.Bank = (function () {
         : ((b[f] && b[f].items) || []);
       list.forEach(function (q) {
         if (!q) return;
-        if (!want.all && !(want.parts && want.parts[q.part || 1])) return;
+        if (!want || !want.all) return;
         var h = norm(q.stem);
         if (!h || seenStem[h]) return;      /* never the same question twice in one paper */
         seenStem[h] = 1;
@@ -317,6 +348,17 @@ window.Bank = (function () {
     return hit;
   }
 
+  /* Take a file's row off the list but keep every question in it. The bucket
+     stays, the questions stay in the "my files" pool, and sources() stops
+     naming the file. Nothing paid for is lost. */
+  function fileAway(file) {
+    var b = all(), f = String(file || "");
+    if (!f || !b[f]) return false;
+    b[f].filedAway = true;
+    save(b);
+    return true;
+  }
+
   /* drop one source and its questions (only when he says so) */
   function clearSource(file, opts) {
     var b = all();
@@ -380,5 +422,5 @@ window.Bank = (function () {
     return { added: added, skipped: skipped };
   }
 
-  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, removeItem: removeItem, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, reconcile: reconcile };
+  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, fileAway: fileAway, removeItem: removeItem, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, curriculumFile: curriculumFile, isBookQuestion: isBookQuestion, reconcile: reconcile };
 })();

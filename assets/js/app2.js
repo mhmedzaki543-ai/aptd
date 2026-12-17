@@ -628,8 +628,7 @@
         }).join("");
         var srcs = Object.keys(g.src).map(function (key) {
           var x = g.src[key];
-          return '<div class="ref">' + A.icon("book", 13) + " " + A.esc(x.file) +
-            (x.part ? " \u00b7 " + t("rec.part", { p: x.part }) : "") + "</div>";
+          return '<div class="ref">' + A.icon("book", 13) + " " + A.esc(x.file) + "</div>";
         }).join("");
         return '<div class="rec sev-warn">' +
           '<div class="row-wrap"><span class="badge ' + Engine.domainColor(g.domain) + '">' + Engine.domainName(g.domain) + "</span>" +

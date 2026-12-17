@@ -317,33 +317,39 @@
 
     var rows = srcs.map(function (src, i) {
       var chosen = o.sel[src.file] || {};
-      var on = !!chosen.all || !!(chosen.parts && Object.keys(chosen.parts).length);
-      var parts = (src.parts.length > 1 ? '<div class="bank-parts">' + src.parts.map(function (pt) {
-        var sel = !!(chosen.parts && chosen.parts[pt.part]);
-        return '<button class="chip' + (sel ? " chip-on" : "") + '" data-act="one:part:' + i + ":" + pt.part + '">' +
-          tr("Part " + pt.part, "جزء " + pt.part) + ' <span class="muted">' + pt.count + "</span></button>";
-      }).join("") + "</div>" : "");
+      /* a file is one unit: it is ticked for the exam or it is not */
+      var on = !!chosen.all;
       var zero = src.count === 0;
       return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
-        '<label class="bank-pick"><input type="checkbox" data-act="one:sel:' + i + '"' + (on ? " checked" : "") + (zero ? " disabled" : "") + ">" +
-          '<span class="bank-name" dir="' + A.dirOf(src.file) + '">' + A.esc(src.file) + "</span>" +
-          '<span class="bank-count">' + (zero ? tr("no questions yet", "مفيش أسئلة بعد") : src.count + " " + tr(src.count === 1 ? "question" : "questions", "سؤال")) +
-            (when(src.addedAt) ? " · " + when(src.addedAt) : "") + "</span></label>" +
-        parts +
-        '<button class="btn btn-sm btn-ghost bank-x" data-act="one:srcdel:' + i + '" title="' + tr("Remove this source", "احذف المصدر ده") + '" style="margin-inline-start:auto">×</button>' +
+        '<div class="bank-line">' +
+          '<label class="bank-pick"><input type="checkbox" data-act="one:sel:' + i + '"' + (on ? " checked" : "") + (zero ? " disabled" : "") + ">" +
+            '<span class="bank-name" dir="' + A.dirOf(src.file) + '">' + A.esc(src.file) + "</span>" +
+            '<span class="bank-count">' + (zero ? tr("no questions yet", "مفيش أسئلة بعد") : src.count + " " + tr(src.count === 1 ? "question" : "questions", "سؤال")) +
+              (when(src.addedAt) ? " · " + when(src.addedAt) : "") + "</span></label>" +
+          '<button class="btn btn-sm btn-ghost bank-x" data-act="one:srcdel:' + i + '" title="' + tr("Remove this source", "احذف المصدر ده") + '">×</button>' +
+        "</div>" +
         "</div>";
     }).join("");
     rows = poolRows + rows;
     var ask = "";
     if (o.srcAsk) {
-      ask = '<div class="drop-ask"><b>' + A.esc(tr("Delete " + o.srcAsk.file + "?", "تحذف " + o.srcAsk.file + "؟")) + "</b>" +
-        '<p class="tiny muted" style="margin-block:4px 10px">' +
-          A.esc(tr("It has " + o.srcAsk.count + " saved questions, already paid for. Deleting the source deletes them.",
-                   "فيه " + o.srcAsk.count + " سؤال محفوظ واتدفع فيهم. حذف المصدر بيحذفهم.")) + "</p>" +
-        '<div class="row-wrap" style="gap:8px">' +
-          '<button class="btn btn-sm btn-ghost" data-act="one:srcaskdel">' + tr("Delete the source and its questions", "احذف المصدر وأسئلته") + "</button>" +
-          '<button class="btn btn-sm" data-act="one:srcaskcancel">' + tr("Cancel", "إلغاء") + "</button>" +
-        "</div></div>";
+      if (o.srcAsk.locked) {
+        ask = '<div class="drop-ask"><b>' + A.esc(tr("This is the curriculum file.", "ده ملف المنهج.")) + "</b>" +
+          '<p class="tiny muted" style="margin-block:4px 10px">' +
+            A.esc(tr("It is the book everyone practises from, so it stays on the account.",
+                     "ده الكتاب اللي الكل بيتدرب منه، فبيفضل على الحساب.")) + "</p>" +
+          '<button class="btn btn-sm" data-act="one:srcaskcancel">' + tr("Close", "إغلاق") + "</button></div>";
+      } else {
+        ask = '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.srcAsk.file + "?", "تحذف " + o.srcAsk.file + "؟")) + "</b>" +
+          '<p class="tiny muted" style="margin-block:4px 10px">' +
+            A.esc(tr("It has " + o.srcAsk.count + " saved questions, already paid for. You can take the file off the list and keep them.",
+                     "فيه " + o.srcAsk.count + " سؤال محفوظ واتدفع فيهم. تقدر تحذف الملف من القائمة وتسيبهم.")) + "</p>" +
+          '<div class="row-wrap" style="gap:8px">' +
+            '<button class="btn btn-sm" data-act="one:srcaskkeep">' + tr("Remove the file, keep its questions", "احذف الملف وسيب الأسئلة") + "</button>" +
+            '<button class="btn btn-sm btn-ghost" data-act="one:srcaskdel">' + tr("Delete the questions too", "احذف الأسئلة كمان") + "</button>" +
+            '<button class="btn btn-sm btn-ghost" data-act="one:srcaskcancel">' + tr("Cancel", "إلغاء") + "</button>" +
+          "</div></div>";
+      }
     }
     return '<div class="bank-list"><div class="bank-head">' + tr("Saved sources", "المصادر المحفوظة") + "</div>" + ask + rows + "</div>";
   }
@@ -1181,10 +1187,20 @@
     if (p[1] === "srcdel") {
       var s1 = Bank.sources()[parseInt(p[2], 10)];
       if (!s1) return;
+      /* the book is not a file he can drop: say so instead of doing nothing */
+      if (window.Shared && Shared.isLocked && Shared.isLocked(s1.file)) {
+        o.srcAsk = { file: s1.file, count: s1.count, locked: true }; paint(); return;
+      }
       if (s1.count > 0) { o.srcAsk = { file: s1.file, count: s1.count }; paint(); return; }
       Bank.clearSource(s1.file);
       if (o.sel && o.sel[s1.file]) delete o.sel[s1.file];
       o.message = ""; paint(); return;
+    }
+    if (p[1] === "srcaskkeep") {
+      if (!o.srcAsk) return;
+      Bank.fileAway(o.srcAsk.file);
+      if (o.sel && o.sel[o.srcAsk.file]) delete o.sel[o.srcAsk.file];
+      o.srcAsk = null; o.message = ""; paint(); return;
     }
     if (p[1] === "srcaskdel") {
       if (!o.srcAsk) return;
@@ -1243,19 +1259,6 @@
       if (!src) return;
       if (o.sel[src.file]) delete o.sel[src.file];
       else o.sel[src.file] = { all: true, parts: {} };
-      paint(); return;
-    }
-    if (p[1] === "part") {
-      o.offerNew = false;
-      var src2 = Bank.sources()[parseInt(p[2], 10)];
-      if (!src2) return;
-      var pt = parseInt(p[3], 10);
-      var cur = o.sel[src2.file] || { all: false, parts: {} };
-      cur.parts = cur.parts || {};
-      if (cur.all) { cur.all = false; cur.parts = {}; }
-      if (cur.parts[pt]) delete cur.parts[pt]; else cur.parts[pt] = true;
-      if (!Object.keys(cur.parts).length) delete o.sel[src2.file];
-      else o.sel[src2.file] = cur;
       paint(); return;
     }
     if (p[1] === "step") {

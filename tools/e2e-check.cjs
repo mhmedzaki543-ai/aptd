@@ -283,13 +283,17 @@ function check(name, cond, extra) {
     App.go('builder'); App.render();
     var rows = document.querySelectorAll('.bank-row').length;
     var counts = Array.prototype.map.call(document.querySelectorAll('.bank-count'), function(n){return n.textContent.trim();});
-    App.s.one.sel={'a.pdf':{all:false,parts:{1:true}}}; App.s.one.count=10;
+    var chips = document.querySelectorAll('[data-act^="one:part:"]').length;
+    App.s.one.sel={'a.pdf':{all:true}}; App.s.one.count=10;
     App.oneStart();
     var qs = (App.s.exam && App.s.exam.questions) || [];
-    return {rows:rows, counts:counts, got:qs.length, file:(qs[0]||{}).file, part:(qs[0]||{}).part};
+    var files = {};
+    qs.forEach(function (q) { files[q.file] = (files[q.file] || 0) + 1; });
+    return {rows:rows, counts:counts, chips:chips, got:qs.length, files:files};
   })()`);
   check("the saved list shows each source with a count", srcRun.rows >= 2 && /questions/.test(srcRun.counts.join(" ")), srcRun);
-  check("one part of one file can be tested alone", srcRun.got === 1 && srcRun.file === "a.pdf" && srcRun.part === 1, srcRun);
+  check("a file is one unit: no part chips, and ticking it draws all of it",
+    srcRun.chips === 0 && srcRun.got === 2 && srcRun.files["a.pdf"] === 2, srcRun);
 
   // --- the question language is his choice, not the file's language ---
   const langRun = await evalJs(`(async function(){
@@ -466,7 +470,8 @@ function check(name, cond, extra) {
   check("the Recommendations tab is gone", recRun.hasTab === false, recRun);
   check("each result carries its own recommendations", recRun.cards >= 1 && recRun.src === true, recRun);
   check("only the missed area is recommended", recRun.notOther === true, recRun);
-  check("it points at the file and the part", recRun.partLine === true, recRun);
+  check("it points at the file, and no longer at a part number that is gone",
+    recRun.src === true && recRun.partLine === false, recRun);
   check("an old result says it has no data", recRun.oldLine === true, recRun);
 
   // --- the chosen files: one per row, each removable, nothing deleted silently ---
@@ -1961,8 +1966,8 @@ function check(name, cond, extra) {
       };
       return { mod: mod, docs: docs };
     }
-    function q(id, stem) {
-      return { id: id, stem: stem, file: 'book.pdf', part: 1, level: 'easy',
+    function q(id, stem, pool, file) {
+      return { id: id, stem: stem, file: file || 'book.pdf', part: 1, level: 'easy', pool: pool || 'curriculum',
         options: [{k:'A',t:'one'},{k:'B',t:'two'},{k:'C',t:'three'},{k:'D',t:'four'}], answer: 'A',
         why: { right: 'r', wrong: 'w', others: 'o' }, concept: 'c', keys: [], tip: 't' };
     }
@@ -2005,6 +2010,16 @@ function check(name, cond, extra) {
     await Shared.publishQuestions([q('s1','What does a needs assessment decide before design starts?')]);
     await Shared.publishQuestions([q('s2','Which measure shows programme impact on revenue?')]);
     out.sharedDocs = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+    /* a question made from one of his own files is his alone */
+    await Shared.publishQuestions([q('p1','A private file question that must stay private.', 'file')]);
+    out.sharedAfterPrivate = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+    /* a section file generated with the whole-curriculum scope is still not the
+       book: it stays on the account and does not count as the curriculum */
+    Bank.add([q('x1','A section-file question generated with the whole-curriculum scope.', 'curriculum', 'section.pdf')], 'easy');
+    out.sharedAfterSection = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+    out.bookFile = Bank.curriculumFile();
+    out.poolHasSection = Bank.poolItems('curriculum-all').some(function (x) { return x.id === 'x1'; });
+    out.filesHasSection = Bank.poolItems('files').some(function (x) { return x.id === 'x1'; });
 
     Store._testSession('firebase', other, f.mod, {});
     wipe();
@@ -2020,12 +2035,20 @@ function check(name, cond, extra) {
     await Store.deleteSharedQuestion('s1');
     out.deleted = !f.docs['sharedBank/s1'];
 
-    try { localStorage.setItem('aptd.shared.meta.v1', JSON.stringify({ locked: ['book.pdf'], publishedAt: Date.now() })); } catch (e) {}
-    Bank.add([q('s3','What is the first step when a gap has several causes?')], 'easy');
+    /* the fixed file is the one carrying the curriculum, worked out from the
+       questions. A list frozen at some past publish must not decide it. */
+    try {
+      localStorage.setItem('aptd.shared.meta.v1', JSON.stringify({ locked: ['somethingelse.pdf'], publishedAt: Date.now() }));
+      localStorage.setItem('aptd.bank.v2', JSON.stringify({
+        'book.pdf': { items: [q('b1','The book question that carries the curriculum.'),
+                              q('b2','A second book question about impact measurement.')], seen: {}, addedAt: 1 },
+        'mine.pdf': { items: [q('m1','My own file question about evaluation design.', 'file')], seen: {}, addedAt: 2 }
+      }));
+    } catch (e) {}
+    out.fixedFile = Shared.curriculumFile();
     out.lockedBefore = bankCount();
     out.clearLocked = Bank.clearSource('book.pdf');
     out.lockedAfter = bankCount();
-    try { localStorage.setItem('aptd.bank.v2', JSON.stringify({ 'mine.pdf': { items: [q('m1','My own source question about evaluation design.')], seen: {}, addedAt: 1 } })); } catch (e) {}
     out.clearOwn = Bank.clearSource('mine.pdf');
 
     Store._testSession('firebase', member, f.mod, {});
@@ -2055,8 +2078,14 @@ function check(name, cond, extra) {
   check("a member cannot remove a shared question, the owner can",
     /only the owner/.test(roleRun.memberRefused || "") && roleRun.deleted === true,
     {refused: roleRun.memberRefused, deleted: roleRun.deleted, sharedDocs: roleRun.sharedDocs});
-  check("the published book cannot be removed, while a member's own source can",
-    roleRun.clearLocked === false && roleRun.lockedAfter === roleRun.lockedBefore && roleRun.clearOwn === true, roleRun);
+  check("a question made from one of his own files never reaches the shared pool",
+    roleRun.sharedAfterPrivate === roleRun.sharedDocs && roleRun.sharedDocs === 2, roleRun);
+  check("a section file made with the whole-curriculum scope is not the book: private, and not in the curriculum rows",
+    roleRun.bookFile === "book.pdf" && roleRun.sharedAfterSection === 2 &&
+    roleRun.poolHasSection === false && roleRun.filesHasSection === true, roleRun);
+  check("the fixed file is the one carrying the curriculum, not a stored list",
+    roleRun.fixedFile === "book.pdf" && roleRun.clearLocked === false &&
+    roleRun.lockedAfter === roleRun.lockedBefore && roleRun.clearOwn === true, roleRun);
   check("a disabled account is refused before it writes anything",
     roleRun.disabled.assert === "disabled" && roleRun.disabled.save === "disabled" && roleRun.disabled.wrote === false, roleRun.disabled);
 
@@ -2698,6 +2727,132 @@ function check(name, cond, extra) {
     arcRun.phase === "exam" && arcRun.promptHasBookText === true, arcRun);
   check("removing it from the archive says the questions stay, and they do",
     arcRun.deleteAsks === true && arcRun.saysQuestionsStay === true && arcRun.archivedAfter === 0 && arcRun.questionsAfter === 2, arcRun);
+
+  /* a write the rules refused must not be remembered as sent, or the pool
+     stays short forever */
+  const refusedRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, d) { docs[ref.path] = JSON.parse(JSON.stringify(d)); return Promise.resolve(true); },
+        getDoc: function (ref) { var d = docs[ref.path]; return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } }); },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    function q(id, stem) {
+      return { id: id, stem: stem, file: 'TDBoK-assigned.pdf', part: 1, level: 'easy', pool: 'curriculum',
+               options: ['a','b','c','d'], answer: 0, why: ['r','w','w','w'], concept: 'c', keys: [], tip: 't' };
+    }
+    function count(f) { return Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length; }
+    ['aptd.bank.v2','aptd.shared.bankcache.v1','aptd.shared.backfill.v1','aptd.shared.state.v1',
+     'aptd.shared.meta.v1','aptd.shared.instrshare.v1','aptd.instr.shared.v1']
+      .forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+
+    /* made while the account was not in cloud mode, so nothing has been sent */
+    Store._testSession('local', null);
+    Bank.clear();
+    Bank.add([q('r1','First question the rules will refuse at first.'),
+              q('r2','Second question the rules will refuse at first.')], 'easy');
+    out.bank = Bank.items().length;
+
+    var f = fakeFire();
+    var coach = { id: 'u-coach', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+    Store._testSession('firebase', coach, f.mod, {});
+    var real = Store.saveSharedQuestion;
+    Store.saveSharedQuestion = function () { return Promise.reject(new Error('Missing or insufficient permissions.')); };
+    var first = await Shared.onLoad();
+    out.firstSent = first.backfill.sent;
+    out.firstFailed = first.backfill.failed;
+    out.docsAfterFirst = count(f);
+    out.stateFailed = Shared.state() ? Shared.state().backfillFailed : null;
+
+    Store.saveSharedQuestion = real;
+    var second = await Shared.onLoad();
+    out.secondSent = second.backfill.sent;
+    out.secondFailed = second.backfill.failed;
+    out.docsAfterSecond = count(f);
+
+    var third = await Shared.onLoad();
+    out.thirdSent = third.backfill.sent;
+
+    Store._testSession('local', null);
+    Bank.clear();
+    Shared._clear();
+    return out;
+  })()`);
+  check("a write the rules refused is counted as failed and nothing is stored",
+    refusedRun.bank === 2 && refusedRun.firstSent === 0 && refusedRun.firstFailed === 2 &&
+    refusedRun.docsAfterFirst === 0 && refusedRun.stateFailed === 2, refusedRun);
+  check("the next load sends them again, and the one after that sends nothing",
+    refusedRun.secondSent === 2 && refusedRun.docsAfterSecond === 2 && refusedRun.thirdSent === 0, refusedRun);
+
+  /* taking a file off the list keeps its questions; the book says it stays */
+  const awayRun = await evalJs(`(async function(){
+    var out = {};
+    function q(id, stem, file, pool) {
+      return { id: id, stem: stem, file: file, part: 1, level: 'easy', pool: pool,
+               options: ['a','b','c','d'], answer: 0, why: ['r','w','w','w'], concept: 'c', keys: [], tip: 't' };
+    }
+    Store._testSession('local', null);
+    App.s.user = { name: 'T', login: 't@example.com' };
+    try {
+      localStorage.setItem('aptd.bank.v2', JSON.stringify({
+        'TDBoK-assigned.pdf': { items: [q('k1','The book question about the whole curriculum.','TDBoK-assigned.pdf','curriculum'),
+                                        q('k2','A second book question about impact.','TDBoK-assigned.pdf','curriculum')], seen: {}, addedAt: 1 },
+        'my-part.pdf': { items: [q('y1','My own file question about design.','my-part.pdf','file'),
+                                 q('y2','Another of my own file questions.','my-part.pdf','file')], seen: {}, addedAt: 2 }
+      }));
+    } catch (e) {}
+    App.s.one.src = 'saved'; App.s.one.srcTouched = true; App.s.one.sel = {}; App.s.one.srcAsk = null;
+    App.go('builder');
+    out.rowsBefore = document.querySelectorAll('[data-act^="one:srcdel:"]').length;
+
+    function rowButton(name) {
+      return Array.prototype.slice.call(document.querySelectorAll('[data-act^="one:srcdel:"]'))
+        .filter(function (b) { return b.parentNode.textContent.indexOf(name) >= 0; })[0];
+    }
+    rowButton('my-part.pdf').click();
+    out.asksKeep = document.body.innerText.indexOf('keep its questions') >= 0;
+    out.offersBoth = !!document.querySelector('[data-act="one:srcaskkeep"]') && !!document.querySelector('[data-act="one:srcaskdel"]');
+    document.querySelector('[data-act="one:srcaskkeep"]').click();
+    out.rowsAfter = document.querySelectorAll('[data-act^="one:srcdel:"]').length;
+    out.fileListed = Bank.sources().some(function (x) { return x.file === 'my-part.pdf'; });
+    out.questionsKept = Bank.items().length;
+    out.filePoolKept = Bank.poolItems('files').length;
+    out.selectable = Bank.pickExam({ '__pool:files': { all: true } }, 10, 'easy', 'en').items.length;
+
+    rowButton('TDBoK-assigned.pdf').click();
+    out.bookSays = document.body.innerText.indexOf('curriculum file') >= 0;
+    out.bookHasDelete = !!document.querySelector('[data-act="one:srcaskdel"]');
+    document.querySelector('[data-act="one:srcaskcancel"]').click();
+    out.bookStillListed = Bank.sources().some(function (x) { return x.file === 'TDBoK-assigned.pdf'; });
+    out.bookQuestions = Bank.poolItems('curriculum-all').length;
+
+    Bank.clear();
+    try { localStorage.removeItem('aptd.bank.v2'); } catch (e) {}
+    return out;
+  })()`);
+  check("the × offers keeping the questions, and the questions really stay",
+    awayRun.asksKeep === true && awayRun.offersBoth === true && awayRun.rowsAfter === awayRun.rowsBefore - 1 &&
+    awayRun.fileListed === false && awayRun.questionsKept === 4 && awayRun.filePoolKept === 2 &&
+    awayRun.selectable === 2, awayRun);
+  check("the book row says it is the curriculum file instead of doing nothing",
+    awayRun.bookSays === true && awayRun.bookHasDelete === false &&
+    awayRun.bookStillListed === true && awayRun.bookQuestions === 2, awayRun);
 
   const srcScan = scanSource(__dirname + "/../assets/js");
   /* the scanner has to be able to see the bug it is there for */

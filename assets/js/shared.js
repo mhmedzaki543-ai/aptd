@@ -71,38 +71,57 @@ window.Shared = (function () {
       items.forEach(function (q) { if (q.id) c.ids[q.id] = 1; if (q.stem) c.stems.push(q.stem); });
       saveBankCache(c);
       var removed = 0;
-      if (window.Bank && Bank.reconcile) {
-        var ids = {}, files = {};
-        items.forEach(function (q) { if (q.id) ids[q.id] = 1; if (q.file) files[q.file] = 1; });
-        removed = Bank.reconcile(ids, files);
-      }
-      return { added: r.added, skipped: r.skipped, total: items.length, removed: removed };
+      var ids = {}, files = {};
+      items.forEach(function (q) { if (q.id) ids[q.id] = 1; if (q.file) files[q.file] = 1; });
+      if (window.Bank && Bank.reconcile) removed = Bank.reconcile(ids, files);
+      /* the ids the pool holds right now: what the backfill compares against,
+         so a question that is missing gets sent again however long it has been
+         missing */
+      return { added: r.added, skipped: r.skipped, total: items.length, removed: removed, ids: ids };
     }).catch(function (e) { return { error: (e && e.message) || String(e) }; });
   }
 
-  /* send what this device just generated, skipping anything already there */
-  function publishQuestions(items) {
+  /* Send whole-curriculum questions to the pool. opts.have is the set of ids
+     the pool already holds, read fresh on every load: that, not a local list,
+     is what decides whether something is missing. A write is recorded as done
+     only once Firestore has taken it, so a refused write is retried on the
+     next load instead of being remembered as sent. */
+  function publishQuestions(items, opts) {
     if (!canUseShared() || !items || !items.length) return Promise.resolve({ skipped: true });
+    var have = (opts && opts.have) || null;
     var c = bankCache();
-    var out = { sent: 0, skipped: 0 };
+    var out = { sent: 0, skipped: 0, failed: 0, error: "" };
     var norm = (window.Bank && Bank.norm) ? Bank.norm : function (x) { return String(x || "").toLowerCase(); };
     var haveStem = {};
     (c.stems || []).forEach(function (x) { haveStem[norm(x)] = 1; });
+    var inFlight = {};
+    var book = curriculumFile();
     var chain = Promise.resolve();
     items.forEach(function (q) {
       if (!q || !q.stem) return;
+      /* only the book is shared. A question made from one of his own files, or
+         from a section of the book, stays on his own account. */
+      var isBook = (window.Bank && Bank.isBookQuestion) ? Bank.isBookQuestion(q, book) : (q.pool === "curriculum");
+      if (!isBook) { out.skipped++; return; }
       var id = q.id || ("q-" + hash(norm(q.stem)));
+      if (have && have[id]) { out.skipped++; return; }
       if (c.ids[id]) { out.skipped++; return; }
+      if (inFlight[id]) { out.skipped++; return; }
       if (haveStem[norm(q.stem)]) { out.skipped++; return; }
       var item = JSON.parse(JSON.stringify(q));
       item.id = id;
       item.by = item.by || ((window.Store && Store.currentUser() && Store.currentUser().id) || "");
-      c.ids[id] = 1;
-      c.stems.push(q.stem);
-      haveStem[norm(q.stem)] = 1;
+      inFlight[id] = 1;
       chain = chain.then(function () {
-        return Store.saveSharedQuestion(item).then(function () { out.sent++; })
-          .catch(function () { out.skipped++; });
+        return Store.saveSharedQuestion(item).then(function () {
+          out.sent++;
+          c.ids[id] = 1;
+          c.stems.push(q.stem);
+          haveStem[norm(q.stem)] = 1;
+        }).catch(function (e) {
+          out.failed++;
+          out.error = out.error || ((e && e.message) || String(e));
+        });
       });
     });
     return chain.then(function () { saveBankCache(c); return out; });
@@ -113,15 +132,19 @@ window.Shared = (function () {
      shared pool. On every load, take this account's whole-curriculum questions
      and send the ones the pool does not already hold. The dedupe makes it
      idempotent: a second load sends nothing. */
-  function backfill() {
-    if (!canUseShared()) return Promise.resolve({ sent: 0, skipped: 0 });
+  function backfill(poolIds) {
+    if (!canUseShared()) return Promise.resolve({ sent: 0, skipped: 0, failed: 0, total: 0 });
     var mine = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all") : [];
-    if (!mine.length) return Promise.resolve({ sent: 0, skipped: 0 });
-    return publishQuestions(mine).then(function (r) {
-      var rec = { at: Date.now(), sent: r.sent || 0, total: mine.length };
+    if (!mine.length) return Promise.resolve({ sent: 0, skipped: 0, failed: 0, total: 0 });
+    return publishQuestions(mine, { have: poolIds || null }).then(function (r) {
+      var rec = { at: Date.now(), sent: r.sent || 0, failed: r.failed || 0, error: r.error || "", total: mine.length };
       write(BACKFILL_KEY, JSON.stringify(rec));
       return rec;
-    }).catch(function () { return { sent: 0, skipped: 0 }; });
+    }).catch(function (e) {
+      var rec = { at: Date.now(), sent: 0, failed: mine.length, error: (e && e.message) || String(e), total: mine.length };
+      write(BACKFILL_KEY, JSON.stringify(rec));
+      return rec;
+    });
   }
 
   function lastBackfill() { return json(BACKFILL_KEY) || null; }
@@ -134,13 +157,18 @@ window.Shared = (function () {
     try { return !!(window.Store && Store.currentUser && Store.currentUser()) && !isAdmin(); } catch (e) { return false; }
   }
 
-  /* the files the coach published are fixed for everybody */
+  /* The one file that carries the whole curriculum, worked out from the
+     questions themselves: the file holding the most whole-curriculum
+     questions. That file is the book everybody practises from, so it stays;
+     every other file a person uploads is theirs to remove. It used to come
+     from a list frozen at the last publish, which nothing refreshed once the
+     publish button was gone. */
+  function curriculumFile() {
+    return (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
+  }
   function lockedSources() {
-    var pub = meta() || {};
-    var names = (pub.locked || []).slice();
-    var d = defaults() || {};
-    ((d.sources) || []).forEach(function (x) { if (x && x.file) names.push(x.file); });
-    return names;
+    var f = curriculumFile();
+    return f ? [f] : [];
   }
   function isLocked(file) {
     var f = String(file || "");
@@ -157,7 +185,7 @@ window.Shared = (function () {
   function onLoad() {
     if (!canUseShared()) return Promise.resolve({ skipped: true });
     return syncBank().then(function (bank) {
-      return backfill().then(function (bf) {
+      return backfill(bank && bank.ids).then(function (bf) {
       if (isAdmin() && instrShared()) { try { syncSharedInstr(); } catch (e) {} }
       return adopt().then(function (rest) {
         noteState({
@@ -168,7 +196,9 @@ window.Shared = (function () {
           bankAdded: rest.bankAdded || 0,
           bankFromOthers: (bank && bank.added) || 0,
           instr: rest.instr || "none",
-          backfilled: bf.sent || 0
+          backfilled: bf.sent || 0,
+          backfillFailed: bf.failed || 0,
+          backfillError: bf.error || ""
         });
         return { bank: bank, adopt: rest, backfill: bf };
       });
@@ -381,6 +411,7 @@ window.Shared = (function () {
     isAdmin: isAdmin,
     isMember: isMember,
     lockedSources: lockedSources,
+    curriculumFile: curriculumFile,
     isLocked: isLocked,
     canAdopt: canAdopt,
     /* tests only */
