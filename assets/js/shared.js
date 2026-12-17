@@ -252,6 +252,24 @@ window.Shared = (function () {
     return Store.saveSharedInstr(String(read("aptd.instr.v1") || "").trim()).catch(function () { return false; });
   }
 
+  /* One question out of the shared pool, by the owner. It leaves the pool and
+     this device's copy in the same breath, because the next load backfills
+     whatever this device still holds: deleting only the pool copy would put it
+     back. Other devices drop theirs on their next sync. */
+  function deleteQuestion(id) {
+    if (!id) return Promise.resolve({ deleted: false });
+    function local() {
+      var hit = (window.Bank && Bank.removeItem) ? Bank.removeItem(id) : false;
+      var c = bankCache();
+      if (c.ids) { delete c.ids[id]; saveBankCache(c); }
+      return { deleted: !!hit };
+    }
+    if (!canUseShared()) return Promise.resolve(local());
+    return Store.deleteSharedQuestion(id).then(local).catch(function (e) {
+      return { error: (e && e.message) || String(e) };
+    });
+  }
+
   /* Remove a published source for everyone: its questions leave the shared
      pool and the owner's own bank, then a publish makes that the complete
      published set, which members reconcile against on their next load. */
@@ -348,6 +366,7 @@ window.Shared = (function () {
     publish: publish,
     publishFail: publishFail,
     removePublishedSource: removePublishedSource,
+    deleteQuestion: deleteQuestion,
     backfill: backfill,
     lastBackfill: lastBackfill,
     instrShared: instrShared,

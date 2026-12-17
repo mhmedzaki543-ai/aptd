@@ -8,7 +8,8 @@
   var A = window.App, s = A.s;
 
   s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "part", plan: null, bankKey: "", savedUsed: 0, shuffle: true,
-    timeMode: "none", timeMin: 60 };
+    timeMode: "none", timeMin: 60,
+    arc: [], arcAsk: null, arcLoaded: false, poolOpen: false, poolAsk: null };
   /* the last time setting is remembered on the device, like the other controls */
   try {
     var savedTime = JSON.parse(localStorage.getItem("aptd.time.v1") || "null");
@@ -20,6 +21,42 @@
   /* the generation language: his pick, defaulting to the interface language */
   function outLang(o) { return (o && o.outLang) || (s.lang === "ar" ? "ar" : "en"); }
   function one() { return s.one; }
+
+  /* a file in the generate selection is either one just picked ({name, file})
+     or one taken back out of the archive ({name, text}) */
+  function nameOf(x) { return String((x && x.name) || ""); }
+  function keptText(x) { return (x && typeof x.text === "string") ? x.text : ""; }
+  function textOf(x) {
+    var have = keptText(x);
+    if (have) return Promise.resolve(have);
+    var f = (x && x.file) ? x.file : x;
+    if (!f || !window.Gemini || !Gemini.extract) return Promise.resolve("");
+    return Gemini.extract(f).then(function (r) { return (r && r.text) || ""; }).catch(function () { return ""; });
+  }
+
+  /* the files already uploaded keep their text on the device, so one can be
+     generated from again without finding it on disk */
+  function loadArchive() {
+    if (!window.Archive) { one().arc = []; one().arcLoaded = true; return Promise.resolve([]); }
+    return Archive.list().then(function (l) {
+      one().arc = l || []; one().arcLoaded = true; return one().arc;
+    }).catch(function () { one().arc = []; return []; });
+  }
+  function archiveEntry(e) {
+    if (!window.Archive || !e || !e.file || keptText(e)) return;
+    Gemini.extract(e.file).then(function (r) {
+      var text = (r && r.text) || "";
+      if (!String(text).trim()) return null;
+      e.text = text;
+      return Archive.put({ name: e.name, text: text, size: (e.file && e.file.size) || 0, pages: (r && r.pages) || null });
+    }).then(function () { return loadArchive(); }).then(function () { repaintQuiet(); }).catch(function () {});
+  }
+  /* a background repaint must never steal the cursor from a field he is in */
+  function repaintQuiet() {
+    var a = document.activeElement;
+    if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
+    paint();
+  }
   function paint() {
     var host = document.getElementById("oneBody");
     if (host) { host.innerHTML = A.oneBody(); }
@@ -30,41 +67,53 @@
   A.oneSetup = function () {
     A.oneAutoSrc();
     var o = one();
+    /* the archive of files already uploaded is read once per visit to this side */
+    if (o.src !== "saved" && !o.arcLoaded && window.Archive) {
+      o.arcLoaded = true;
+      loadArchive().then(function () { repaintQuiet(); });
+    }
     var hasKey = window.Gemini && Gemini.hasKey();
-    var names = (o.files || []).map(function (f) { return A.esc(f.name); }).join(" · ");
-    var key = Bank.keyOf((o.files || []).map(function (f) { return f.name; }));
+    var names = (o.files || []).map(function (f) { return A.esc(nameOf(f)); }).join(" · ");
+    var key = Bank.keyOf((o.files || []).map(function (f) { return nameOf(f); }));
     var saved = (o.files && o.files.length) ? Bank.count(key) : 0;
 
     return '<div class="one-card">' +
       "<h1>" + tr("APTD practice", "تدريب APTD") + "</h1>" +
-      '<p class="sub">' + tr("Upload what you want to be tested on, then start.", "ارفع اللي عايز تتاختبر فيه، وبعدين ابدأ.") + "</p>" +
+      '<p class="sub">' + (o.src === "saved"
+        ? tr("Pick the questions you want to be tested on, then start.", "اختار الأسئلة اللي عايز تتاختبر فيها، وبعدين ابدأ.")
+        : tr("Upload what you want to be tested on, then start.", "ارفع اللي عايز تتاختبر فيه، وبعدين ابدأ.")) + "</p>" +
 
-      '<label class="drop" for="oneFiles">' +
-        A.icon("upload", 22) +
-        '<b>' + tr("Upload the file you want to be tested on", "ارفع الملف اللي عايز تتاختبر فيه") + "</b>" +
-        '<span class="tiny muted">' + tr("PDF, DOCX or TXT · several files at once", "PDF أو DOCX أو TXT · كذا ملف مرة واحدة") + "</span>" +
-      "</label>" +
-      '<input type="file" id="oneFiles" class="hide" data-file="one" multiple accept=".pdf,.docx,.txt">' +
+      /* uploading belongs to making questions. The saved side has nothing to
+         upload: everything it can use is already there. */
+      (o.src === "saved" ? "" :
+        '<label class="drop" for="oneFiles">' +
+          A.icon("upload", 22) +
+          '<b>' + tr("Upload the file you want to be tested on", "ارفع الملف اللي عايز تتاختبر فيه") + "</b>" +
+          '<span class="tiny muted">' + tr("PDF, DOCX or TXT · several files at once", "PDF أو DOCX أو TXT · كذا ملف مرة واحدة") + "</span>" +
+        "</label>" +
+        '<input type="file" id="oneFiles" class="hide" data-file="one" multiple accept=".pdf,.docx,.txt">' +
 
-      (o.files && o.files.length
-        ? '<div class="filelist">' + o.files.map(function (f, i) {
-            return '<div class="filerow"><span class="file-ic">' + A.icon("book", 14) + "</span>" +
-              '<span class="file-name" dir="' + A.dirOf(f.name) + '">' + A.esc(f.name) + "</span>" +
-              '<button class="file-x" data-act="one:drop:' + i + '" aria-label="' + tr("Remove", "احذف") + '">&times;</button></div>';
-          }).join("") + "</div>"
-        : "") +
+        (o.files && o.files.length
+          ? '<div class="filelist">' + o.files.map(function (f, i) {
+              return '<div class="filerow"><span class="file-ic">' + A.icon("book", 14) + "</span>" +
+                '<span class="file-name" dir="' + A.dirOf(nameOf(f)) + '">' + A.esc(nameOf(f)) + "</span>" +
+                '<button class="file-x" data-act="one:drop:' + i + '" aria-label="' + tr("Remove", "احذف") + '">&times;</button></div>';
+            }).join("") + "</div>"
+          : "") +
 
-      (o.dropAsk
-        ? '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.dropAsk.name + "?", "تحذف " + o.dropAsk.name + "؟")) + "</b>" +
-          '<p class="tiny muted" style="margin-block:4px 10px">' +
-            A.esc(tr("It has " + o.dropAsk.count + " saved questions. They were paid for, so you choose what happens to them.",
-                     "فيه " + o.dropAsk.count + " سؤال محفوظ. اتدفع فيهم، فاختار مصيرهم.")) + "</p>" +
-          '<div class="row-wrap" style="gap:8px">' +
-            '<button class="btn btn-sm" data-act="one:dropkeep:' + o.dropAsk.i + '">' + tr("Remove the file, keep its questions", "احذف الملف وسيب الأسئلة") + "</button>" +
-            '<button class="btn btn-sm btn-ghost" data-act="one:dropdel:' + o.dropAsk.i + '">' + tr("Delete the questions too", "احذف الأسئلة كمان") + "</button>" +
-            '<button class="btn btn-sm btn-ghost" data-act="one:dropcancel">' + tr("Cancel", "إلغاء") + "</button>" +
-          "</div></div>"
-        : "") +
+        (o.dropAsk
+          ? '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.dropAsk.name + "?", "تحذف " + o.dropAsk.name + "؟")) + "</b>" +
+            '<p class="tiny muted" style="margin-block:4px 10px">' +
+              A.esc(tr("It has " + o.dropAsk.count + " saved questions. They were paid for, so you choose what happens to them.",
+                       "فيه " + o.dropAsk.count + " سؤال محفوظ. اتدفع فيهم، فاختار مصيرهم.")) + "</p>" +
+            '<div class="row-wrap" style="gap:8px">' +
+              '<button class="btn btn-sm" data-act="one:dropkeep:' + o.dropAsk.i + '">' + tr("Remove the file, keep its questions", "احذف الملف وسيب الأسئلة") + "</button>" +
+              '<button class="btn btn-sm btn-ghost" data-act="one:dropdel:' + o.dropAsk.i + '">' + tr("Delete the questions too", "احذف الأسئلة كمان") + "</button>" +
+              '<button class="btn btn-sm btn-ghost" data-act="one:dropcancel">' + tr("Cancel", "إلغاء") + "</button>" +
+            "</div></div>"
+          : "") +
+
+        archiveList(o)) +
 
       '<div class="seg seg-wide">' +
         '<button data-act="one:src:saved" aria-pressed="' + (o.src === "saved") + '">' + tr("Use saved questions", "استخدم المحفوظ") + "</button>" +
@@ -77,7 +126,7 @@
         '<div class="one-field"><label>' + tr("Scope", "المجال") + "</label>" +
           '<div class="seg seg-wide">' +
             '<button data-act="one:scope:part" aria-pressed="' + (o.scope !== "curriculum") + '">' + tr("This file", "الملف ده") + "</button>" +
-            '<button data-act="one:scope:curriculum" aria-pressed="' + (o.scope === "curriculum") + '">' + tr("المنهج كله", "المنهج كله") + "</button>" +
+            '<button data-act="one:scope:curriculum" aria-pressed="' + (o.scope === "curriculum") + '">' + tr("Whole curriculum", "المنهج كله") + "</button>" +
           "</div>" +
           (o.scope !== "curriculum" ? "" :
             '<div class="tiny muted" style="margin-block:6px 12px">' + A.esc((function () {
@@ -201,7 +250,7 @@
     var o = one();
     var f = (o.files || [])[i];
     if (!f) { o.dropAsk = null; paint(); return; }
-    var name = f.name;
+    var name = nameOf(f);
     o.files = (o.files || []).filter(function (x, k) { return k !== i; });
     if (alsoQuestions) Bank.clearSource(name);
     if (o.sel && o.sel[name]) delete o.sel[name];
@@ -219,20 +268,21 @@
     } catch (e) { return false; }
   }
 
+  function when(ts) {
+    if (!ts) return "";
+    try {
+      /* one stable format in both languages: 16 Dec. The Arabic locale's own
+         calendar can come back as a Hijri date, which reads as the wrong day. */
+      return new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    } catch (e) { return ""; }
+  }
+
   /* the saved sources, with counts, and the parts inside each one */
   function savedList(o) {
     var srcs = Bank.sources();
     if (!srcs.length) {
-      return '<div class="bank-empty">' + tr("No saved sources yet. Upload a file above; it appears here at once.",
-                                            "مفيش مصادر محفوظة لسه. ارفع ملف فوق وهيظهر هنا فورًا.") + "</div>";
-    }
-    function when(ts) {
-      if (!ts) return "";
-      try {
-        /* one stable format in both languages: 16 Dec. The Arabic locale's own
-           calendar can come back as a Hijri date, which reads as the wrong day. */
-        return new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-      } catch (e) { return ""; }
+      return '<div class="bank-empty">' + tr("Nothing saved yet. Switch to \"Generate new questions\" and upload a file; what it makes appears here.",
+                                            "مفيش محفوظ لسه. حوّل على \"ولّد أسئلة جديدة\" وارفع ملف، واللي هيتولد منه هيظهر هنا.") + "</div>";
     }
     /* the three pools, named so the difference is obvious: this account's own
        whole-curriculum questions, everyone's, and this account's own files */
@@ -243,14 +293,26 @@
     ];
     var bf = (window.Shared && Shared.lastBackfill) ? Shared.lastBackfill() : null;
     var gained = (bf && bf.sent > 0 && (Date.now() - (bf.at || 0)) < 600000) ? bf.sent : 0;
+    var owner = !!(window.Shared && Shared.isAdmin && Shared.isAdmin());
     var poolRows = pools.map(function (p) {
       var n = (window.Bank && Bank.poolItems) ? Bank.poolItems(p.key).length : 0;
       var on = !!(o.sel && o.sel["__pool:" + p.key]);
       var extra = (p.key === "curriculum-all" && gained) ? " · " + tr("+" + gained + " just added", "+" + gained + " اتضافوا دلوقتي") : "";
+      /* the owner, and only the owner, can take a question out of the pool.
+         It opens inside the row it belongs to: no new screen, no new card. */
+      var manage = (p.key === "curriculum-all" && owner && n)
+        ? '<button class="btn btn-sm btn-ghost pool-more" data-act="one:poolq" aria-expanded="' + (o.poolOpen ? "true" : "false") + '">' +
+          (o.poolOpen ? tr("Hide questions", "اخفي الأسئلة") : tr("Show questions", "اعرض الأسئلة")) + "</button>"
+        : "";
       return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
-        '<label class="bank-pick"><input type="checkbox" data-act="one:pool:' + p.key + '"' + (on ? " checked" : "") + (n ? "" : " disabled") + ">" +
-          '<span class="bank-name">' + A.esc(tr(p.en, p.ar)) + "</span>" +
-          '<span class="bank-count">' + (n ? n + " " + tr(n === 1 ? "question" : "questions", "سؤال") : tr("empty", "فاضي")) + A.esc(extra) + "</span></label></div>";
+        '<div class="bank-line">' +
+          '<label class="bank-pick"><input type="checkbox" data-act="one:pool:' + p.key + '"' + (on ? " checked" : "") + (n ? "" : " disabled") + ">" +
+            '<span class="bank-name">' + A.esc(tr(p.en, p.ar)) + "</span>" +
+            '<span class="bank-count">' + (n ? n + " " + tr(n === 1 ? "question" : "questions", "سؤال") : tr("empty", "فاضي")) + A.esc(extra) + "</span></label>" +
+          manage +
+        "</div>" +
+        (p.key === "curriculum-all" && o.poolOpen && owner ? poolQuestions(o) : "") +
+        "</div>";
     }).join("");
 
     var rows = srcs.map(function (src, i) {
@@ -284,6 +346,67 @@
         "</div></div>";
     }
     return '<div class="bank-list"><div class="bank-head">' + tr("Saved sources", "المصادر المحفوظة") + "</div>" + ask + rows + "</div>";
+  }
+
+  /* every question in the shared pool, each with the owner's delete on it */
+  function poolQuestions(o) {
+    var list = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all") : [];
+    if (!list.length) {
+      return '<div class="q-list"><div class="q-empty">' + tr("Nothing in the pool yet.", "مفيش حاجة في أسئلة الجميع لسه.") + "</div></div>";
+    }
+    var rows = list.map(function (q, i) {
+      if (o.poolAsk && o.poolAsk.id === q.id) {
+        return '<div class="q-row q-ask"><span class="q-stem">' + A.esc(tr("Delete this question for everyone?", "تحذف السؤال ده من عند الجميع؟")) + "</span>" +
+          '<button class="btn btn-sm" data-act="one:qdelok">' + tr("Delete", "احذف") + "</button>" +
+          '<button class="btn btn-sm btn-ghost" data-act="one:qdelcancel">' + tr("Cancel", "إلغاء") + "</button></div>";
+      }
+      return '<div class="q-row"><span class="q-num">' + (i + 1) + "</span>" +
+        '<span class="q-stem" dir="' + A.dirOf(q.stem) + '">' + A.esc(String(q.stem || "").slice(0, 220)) + "</span>" +
+        '<button class="q-del" data-act="one:qdel:' + i + '" aria-label="' + tr("Delete this question", "احذف السؤال ده") + '">&times;</button></div>';
+    }).join("");
+    return '<div class="q-list">' + rows + "</div>";
+  }
+
+  /* the files already uploaded, kept on the device so one can be generated
+     from again without finding it on disk. Taking one out of here leaves the
+     questions already made from it alone: they were paid for. */
+  function archiveList(o) {
+    var arc = o.arc || [];
+    if (!arc.length) return "";
+    var counts = {};
+    (Bank.sources() || []).forEach(function (x) { counts[x.file] = x.count; });
+    var ask = "";
+    if (o.arcAsk) {
+      ask = '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.arcAsk.name + " from the archive?", "تحذف " + o.arcAsk.name + " من الأرشيف؟")) + "</b>" +
+        '<p class="tiny muted" style="margin-block:4px 10px">' +
+          A.esc(tr("The " + o.arcAsk.count + " questions already generated from it stay.",
+                   "الأسئلة اللي اتولدت منه (" + o.arcAsk.count + ") بيفضلوا زي ما هم.")) + "</p>" +
+        '<div class="row-wrap" style="gap:8px">' +
+          '<button class="btn btn-sm" data-act="one:arcaskdel">' + tr("Remove the file", "احذف الملف") + "</button>" +
+          '<button class="btn btn-sm btn-ghost" data-act="one:arcaskcancel">' + tr("Cancel", "إلغاء") + "</button>" +
+        "</div></div>";
+    }
+    var rows = arc.map(function (a, i) {
+      var picked = (o.files || []).some(function (x) { return nameOf(x) === a.name; });
+      var n = counts[a.name] || 0;
+      return '<div class="bank-row' + (picked ? " bank-row-on" : "") + '">' +
+        '<div class="bank-line">' +
+          '<label class="bank-pick"><input type="checkbox" data-act="one:arc:' + i + '"' + (picked ? " checked" : "") + ">" +
+            '<span class="bank-name" dir="' + A.dirOf(a.name) + '">' + A.esc(a.name) + "</span>" +
+            '<span class="bank-count">' + (n ? n + " " + tr(n === 1 ? "question" : "questions", "سؤال") + " · " : "") + A.esc(when(a.addedAt)) + "</span></label>" +
+          '<button class="btn btn-sm btn-ghost bank-x" data-act="one:arcdel:' + i + '" title="' + tr("Remove this file from the archive", "احذف الملف ده من الأرشيف") + '">×</button>' +
+        "</div></div>";
+    }).join("");
+    return '<div class="bank-list"><div class="bank-head">' + tr("Already uploaded", "مرفوع قبل كده") + "</div>" + ask + rows + "</div>";
+  }
+
+  /* taking a file out of the archive. Its questions stay where they are. */
+  function removeArchived(name) {
+    var o = one();
+    o.files = (o.files || []).filter(function (x) { return nameOf(x) !== name; });
+    o.arcAsk = null;
+    if (!window.Archive) { paint(); return; }
+    Archive.del(name).then(loadArchive).then(function () { paint(); });
   }
 
   /* ---------------------------------------------------------------- generating */
@@ -549,9 +672,9 @@
     var chain = Promise.resolve();
     files.forEach(function (f, fi) {
       chain = chain.then(function () {
-        o.message = tr("Reading " + f.name + "…", "بيقرأ " + f.name + "…");
+        o.message = tr("Reading " + nameOf(f) + "…", "بيقرأ " + nameOf(f) + "…");
         paint();
-        return Gemini.extract(f).then(function (r) { texts.push({ name: f.name, text: r.text || "" }); });
+        return textOf(f).then(function (text) { texts.push({ name: nameOf(f), text: text || "" }); });
       });
     });
 
@@ -1070,6 +1193,49 @@
       o.srcAsk = null; o.message = ""; paint(); return;
     }
     if (p[1] === "srcaskcancel") { o.srcAsk = null; paint(); return; }
+    if (p[1] === "poolq") { o.poolOpen = !o.poolOpen; o.poolAsk = null; paint(); return; }
+    if (p[1] === "qdel") {
+      var qq = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all")[parseInt(p[2], 10)] : null;
+      if (!qq) return;
+      o.poolAsk = { id: qq.id, stem: qq.stem };
+      paint(); return;
+    }
+    if (p[1] === "qdelcancel") { o.poolAsk = null; paint(); return; }
+    if (p[1] === "qdelok") {
+      var ask = o.poolAsk;
+      o.poolAsk = null;
+      if (!ask) return;
+      Shared.deleteQuestion(ask.id).then(function (r) {
+        o.message = (r && r.error) ? tr("Could not delete it: " + r.error, "مقدرتش أحذفه: " + r.error) : "";
+        paint();
+      });
+      return;
+    }
+    if (p[1] === "arc") {
+      var a = (o.arc || [])[parseInt(p[2], 10)];
+      if (!a) return;
+      var picked = (o.files || []).some(function (x) { return nameOf(x) === a.name; });
+      if (picked) { o.files = (o.files || []).filter(function (x) { return nameOf(x) !== a.name; }); o.message = ""; paint(); return; }
+      Archive.get(a.name).then(function (rec) {
+        if (!rec || !rec.text) {
+          o.message = tr("That file has to be uploaded again before it can be used.", "الملف ده لازم يترفع تاني قبل ما ينفع.");
+          paint(); return;
+        }
+        o.files = (o.files || []).concat([{ name: rec.name, text: rec.text }]);
+        o.message = ""; paint();
+      });
+      return;
+    }
+    if (p[1] === "arcdel") {
+      var ad = (o.arc || [])[parseInt(p[2], 10)];
+      if (!ad) return;
+      var cnt = 0;
+      (Bank.sources() || []).forEach(function (x) { if (x.file === ad.name) cnt = x.count; });
+      if (cnt > 0) { o.arcAsk = { name: ad.name, count: cnt }; paint(); return; }
+      removeArchived(ad.name); return;
+    }
+    if (p[1] === "arcaskdel") { var askArc = o.arcAsk; if (askArc) removeArchived(askArc.name); else paint(); return; }
+    if (p[1] === "arcaskcancel") { o.arcAsk = null; paint(); return; }
     if (p[1] === "scope") { o.scope = p[2]; o.message = ""; paint(); return; }
     if (p[1] === "sel") {
       o.offerNew = false;
@@ -1155,11 +1321,12 @@
     if (t2.getAttribute("data-file") === "one") {
       var files = Array.prototype.slice.call(t2.files || []);
       if (!files.length) return;
-      one().files = files;
+      one().files = files.map(function (f) { return { name: f.name, file: f }; });
       one().message = "";
       one().offerNew = false;
       files.forEach(function (f) { Bank.touch(f.name); });   /* saved source at once, 0 questions or not */
       paint();
+      archiveEntry(one().files[one().files.length - 1]);      /* keep the text for later runs */
       return;
     }
     if (t2.getAttribute("data-bind") === "oneCount") { setCount(one().count); return; }

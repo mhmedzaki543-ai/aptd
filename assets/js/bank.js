@@ -295,6 +295,28 @@ window.Bank = (function () {
     save(b);
   }
 
+  /* one question out of the bank, wherever it sits */
+  function removeItem(id) {
+    if (!id) return false;
+    var b = all(), hit = false;
+    Object.keys(b).forEach(function (f) {
+      var bucket = b[f];
+      if (!bucket || !bucket.items) return;
+      var keep = bucket.items.filter(function (q) {
+        if (q && q.id === id) { hit = true; return false; }
+        return true;
+      });
+      if (keep.length !== bucket.items.length) {
+        bucket.items = keep;
+        bucket.seen = {};
+        keep.forEach(function (q) { var h = norm(q.stem); if (h) bucket.seen[h] = 1; });
+        if (!keep.length) delete b[f];
+      }
+    });
+    if (hit) save(b);
+    return hit;
+  }
+
   /* drop one source and its questions (only when he says so) */
   function clearSource(file, opts) {
     var b = all();
@@ -358,5 +380,5 @@ window.Bank = (function () {
     return { added: added, skipped: skipped };
   }
 
-  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, reconcile: reconcile };
+  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, removeItem: removeItem, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, reconcile: reconcile };
 })();

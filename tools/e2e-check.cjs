@@ -2500,6 +2500,205 @@ function check(name, cond, extra) {
     }
     return { files: files.length, badCompare, dupKeys };
   }
+  /* ------------------------------------------- the two small screens he asked
+     for: no upload control on the saved side, the owner's delete inside the
+     pool row, and the archive of files already uploaded. */
+
+  const sideRun = await evalJs(`(function(){
+    var out = {};
+    Store._testSession('local', null);
+    App.s.user = { name: 'T', login: 't@example.com' };
+    App.s.one.src = 'saved'; App.s.one.srcTouched = true; App.go('builder');
+    out.savedInput = !!document.getElementById('oneFiles');
+    out.savedUploadText = document.body.innerText.indexOf('Upload the file you want to be tested on') >= 0;
+    var toNew = document.querySelector('[data-act="one:src:new"]');
+    if (toNew) toNew.click();
+    out.newInput = !!document.getElementById('oneFiles');
+    return out;
+  })()`);
+  check("use saved questions has no upload control at all",
+    sideRun.savedInput === false && sideRun.savedUploadText === false, sideRun);
+  check("generate new questions keeps the upload control", sideRun.newInput === true, sideRun);
+
+  /* the owner deletes one question out of the shared pool, from inside the
+     pool row, and it stays gone through the next load */
+  const poolDel = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, d) { docs[ref.path] = JSON.parse(JSON.stringify(d)); return Promise.resolve(true); },
+        getDoc: function (ref) { var d = docs[ref.path]; return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } }); },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    function q(id, stem) {
+      return { id: id, stem: stem, file: 'TDBoK-assigned.pdf', part: 1, level: 'easy', pool: 'curriculum',
+               options: ['a','b','c','d'], answer: 0, why: ['r','w','w','w'], concept: 'c', keys: [], tip: 't' };
+    }
+    function wipe() {
+      ['aptd.bank.v2','aptd.instr.v1','aptd.instr.shared.v1','aptd.shared.meta.v1','aptd.shared.state.v1',
+       'aptd.shared.bankcache.v1','aptd.shared.backfill.v1','aptd.shared.instrshare.v1']
+        .forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    }
+    function sharedCount(f) { return Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length; }
+
+    var f = fakeFire();
+    var coach = { id: 'u-coach', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+    var member = { id: 'u-m', name: 'M', login: 'm@example.com' };
+
+    Store._testSession('firebase', coach, f.mod, {});
+    wipe();
+    Bank.clear();
+    Bank.add([q('d-1','First question about needs assessment in a large team.'),
+              q('d-2','Second question about evaluation design for a programme.'),
+              q('d-3','Third question about delivery and facilitation.'),
+              q('d-4','Fourth question about measuring impact over time.'),
+              q('d-5','Fifth question about coaching practice in the field.')], 'easy');
+    await Shared.onLoad();
+    out.docsStart = sharedCount(f);
+
+    App.s.one.src = 'saved'; App.s.one.srcTouched = true; App.s.one.poolOpen = false;
+    App.s.user = { name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+    App.go('builder');
+    out.ownerSeesToggle = !!document.querySelector('[data-act="one:poolq"]');
+    out.listBeforeOpen = document.querySelectorAll('[data-act^="one:qdel:"]').length;
+
+    document.querySelector('[data-act="one:poolq"]').click();
+    out.listOpen = document.querySelectorAll('[data-act^="one:qdel:"]').length;
+    out.firstStemShown = document.body.innerText.indexOf('First question about needs assessment') >= 0;
+
+    document.querySelector('[data-act="one:qdel:0"]').click();
+    out.asksFirst = document.body.innerText.indexOf('Delete this question for everyone?') >= 0;
+    document.querySelector('[data-act="one:qdelok"]').click();
+    for (var i = 0; i < 40 && out.docsAfter < 4; i++) {
+      await new Promise(function (r) { setTimeout(r, 100); });
+      out.docsAfter = sharedCount(f);
+    }
+    out.docsAfter = sharedCount(f);
+    await new Promise(function (r) { setTimeout(r, 400); });
+    out.localAfter = Bank.items().length;
+    out.goneLocally = Bank.items().filter(function (x) { return x.id === 'd-1'; }).length;
+
+    /* the next load must not put it back */
+    var again = await Shared.onLoad();
+    out.backfillAfter = again.backfill && again.backfill.sent;
+    out.docsAfterReload = sharedCount(f);
+
+    /* a member sees the pool but has no delete at all */
+    Store._testSession('firebase', member, f.mod, {});
+    try { localStorage.removeItem('aptd.bank.v2'); } catch (e) {}
+    await Shared.onLoad();
+    App.s.user = { name: 'M', login: 'm@example.com' };
+    App.s.one.src = 'saved'; App.s.one.srcTouched = true; App.s.one.poolOpen = true;
+    App.go('builder');
+    out.memberPool = Bank.poolItems('curriculum-all').length;
+    out.memberToggle = !!document.querySelector('[data-act="one:poolq"]');
+    out.memberDeletes = document.querySelectorAll('[data-act^="one:qdel"]').length;
+
+    Store._testSession('local', null);
+    wipe(); Shared._clear(); Bank.clear();
+    return out;
+  })()`);
+  check("the owner gets the question list inside the everyone's-questions row",
+    poolDel.ownerSeesToggle === true && poolDel.listBeforeOpen === 0 && poolDel.listOpen === 5 && poolDel.firstStemShown === true, poolDel);
+  check("deleting one question asks first, then takes it out of the pool and this device",
+    poolDel.asksFirst === true && poolDel.docsAfter === 4 && poolDel.localAfter === 4 && poolDel.goneLocally === 0, poolDel);
+  check("the deleted question does not come back on the next load",
+    poolDel.backfillAfter === 0 && poolDel.docsAfterReload === 4, poolDel);
+  check("a member sees the pool and no delete anywhere",
+    poolDel.memberPool === 4 && poolDel.memberToggle === false && poolDel.memberDeletes === 0, poolDel);
+
+  /* the archive: a file uploaded before can be generated from again, and
+     taking it out of the archive leaves its questions alone */
+  const arcRun = await evalJs(`(async function(){
+    var out = {};
+    Store._testSession('local', null);
+    Bank.clear();
+    try { await Archive.clear(); } catch (e) {}
+    var book = 'Needs assessment is the first step of the ADDIE model and it decides what the training has to solve. ';
+    var text = new Array(80).join(book);
+    await Archive.put({ name: 'archived-book.txt', text: text, size: text.length, addedAt: Date.now() });
+    Bank.add([{ id: 'arc-1', stem: 'Which statement best describes a needs assessment?', file: 'archived-book.txt',
+                part: 1, level: 'medium', pool: 'file', options: ['a','b','c','d'], answer: 0,
+                why: ['r','w','w','w'], concept: 'c', keys: [], tip: 't' }], 'medium');
+
+    App.s.one.src = 'new'; App.s.one.srcTouched = true; App.s.one.files = [];
+    App.s.one.arcLoaded = false; App.s.one.arc = []; App.s.one.count = 2; App.s.one.level = 'medium';
+    App.s.user = { name: 'T', login: 't@example.com' };
+    App.go('builder');
+    for (var i = 0; i < 30 && document.querySelectorAll('[data-act^="one:arc:"]').length === 0; i++) {
+      await new Promise(function (r) { setTimeout(r, 100); });
+    }
+    out.arcRows = document.querySelectorAll('[data-act^="one:arc:"]').length;
+    out.arcShowsName = document.body.innerText.indexOf('archived-book.txt') >= 0;
+    out.arcShowsCount = document.body.innerText.indexOf('1 question') >= 0;
+
+    document.querySelector('[data-act="one:arc:0"]').click();
+    for (var j = 0; j < 30 && !(App.s.one.files || []).length; j++) { await new Promise(function (r) { setTimeout(r, 100); }); }
+    out.picked = (App.s.one.files || []).length;
+    out.pickedHasText = !!(App.s.one.files[0] && typeof App.s.one.files[0].text === 'string');
+    out.pickedHasFile = !!(App.s.one.files[0] && App.s.one.files[0].file);
+
+    /* and it generates from that stored text, with no file on disk at all */
+    Gemini.setKey('stub-key');
+    var bodies = [];
+    window.fetch = function (url, opts) {
+      bodies.push(JSON.parse(opts.body).contents[0].parts[0].text);
+      var items = [{stem:'A sales team keeps missing its targets after a full week of training; which action comes first?',options:['Check whether the cause is a skill gap at all','Repeat the same week of training','Add a second week of training','Change the sales targets'],answer:0,why:['A gap that is not about skill will not close with training','Repeating the same content repeats the same result','More of the wrong solution costs more and fixes nothing','Changing the target hides the problem instead of solving it'],concept:'Before designing any solution, find out whether the gap is skill, environment or expectation.',keys:[{term:'needs assessment', gloss:'the meaning of needs assessment in this situation'},{term:'gap', gloss:'the meaning of gap in this situation'},{term:'training', gloss:'the meaning of training in this situation'},{term:'role', gloss:'the meaning of role in this situation'},{term:'solve', gloss:'the meaning of solve in this situation'}],domain:'professional',stmt:'3.2.4',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}];
+      var body = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: items }) }] } }] });
+      return Promise.resolve({ ok: true, text: function () { return Promise.resolve(body); } });
+    };
+    App.oneStart();
+    for (var k = 0; k < 80 && App.s.one.phase === 'gen'; k++) { await new Promise(function (r) { setTimeout(r, 100); }); }
+    out.phase = App.s.one.phase;
+    out.message = App.s.one.message || '';
+    out.failed = (App.s.one.failed || []).slice(0, 3);
+    out.promptHasBookText = (bodies[0] || '').indexOf('Needs assessment is the first step') >= 0;
+
+    /* back to the entry card, then take the file out of the archive */
+    App.s.one.phase = 'setup'; App.s.one.files = []; App.s.one.arcAsk = null;
+    App.go('builder');
+    for (var m = 0; m < 30 && document.querySelectorAll('[data-act^="one:arcdel:"]').length === 0; m++) {
+      await new Promise(function (r) { setTimeout(r, 100); });
+    }
+    document.querySelector('[data-act="one:arcdel:0"]').click();
+    out.deleteAsks = document.body.innerText.indexOf('from the archive?') >= 0;
+    out.saysQuestionsStay = document.body.innerText.indexOf('questions already generated from it stay') >= 0;
+    document.querySelector('[data-act="one:arcaskdel"]').click();
+    for (var n = 0; n < 30; n++) {
+      await new Promise(function (r) { setTimeout(r, 100); });
+      if ((await Archive.list()).length === 0) break;
+    }
+    out.archivedAfter = (await Archive.list()).length;
+    out.questionsAfter = Bank.count('archived-book.txt');
+
+    try { await Archive.clear(); } catch (e) {}
+    Bank.clear();
+    return out;
+  })()`);
+  check("a file uploaded before is offered again on the generate side",
+    arcRun.arcRows === 1 && arcRun.arcShowsName === true && arcRun.arcShowsCount === true, arcRun);
+  check("picking it puts it in the run with its text and no file on disk",
+    arcRun.picked === 1 && arcRun.pickedHasText === true && arcRun.pickedHasFile === false, arcRun);
+  check("generation runs from the stored text",
+    arcRun.phase === "exam" && arcRun.promptHasBookText === true, arcRun);
+  check("removing it from the archive says the questions stay, and they do",
+    arcRun.deleteAsks === true && arcRun.saysQuestionsStay === true && arcRun.archivedAfter === 0 && arcRun.questionsAfter === 2, arcRun);
+
   const srcScan = scanSource(__dirname + "/../assets/js");
   /* the scanner has to be able to see the bug it is there for */
   const probe = { a: 1, b: 2, a: 3 };
