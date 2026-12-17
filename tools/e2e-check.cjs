@@ -1925,6 +1925,102 @@ function check(name, cond, extra) {
   check("a backup taken now still contains those stranded exams",
     JSON.stringify(syncRun.backupIds) === JSON.stringify(["r-old-1","r-old-2","r-remote"]), syncRun.backupIds);
 
+  /* ------------------------------------------------- the real cloud path
+     No stub adapter here: a fake Firestore is handed to Store, and the calls go
+     through the real uid(), the real mode checks and the real saveResult /
+     listResults / saveUserData. This is the shape of bug a stub walked around
+     before: uid() calling itself, so every write failed with a signed-in user. */
+  const realRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, data) { docs[ref.path] = JSON.parse(JSON.stringify(data)); return Promise.resolve(true); },
+        getDoc: function (ref) {
+          var d = docs[ref.path];
+          return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } });
+        },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+
+    var f = fakeFire();
+    var ses = Store._testSession('firebase', { id: 'u-test-1', name: 'Test', login: 'test@example.com' }, f.mod, {});
+    out.mode = Store.mode();
+    out.sessionId = ses.id;
+    out.currentUserId = Store.currentUser() && Store.currentUser().id;
+
+    /* a new exam is saved and comes back from the list, twice, without recursing */
+    await Store.saveResult({ id: 'r-new-1', finishedAt: 1000, total: 10, correct: 8 });
+    var first = await Store.listResults();
+    var second = await Store.listResults();
+    out.savedPath = !!f.docs['users/u-test-1/results/r-new-1'];
+    out.readBack = first.map(function (r) { return r.id; });
+    out.readTwice = second.map(function (r) { return r.id; });
+
+    /* the data documents land under the same id */
+    await Store.saveUserData('instr', 'his words');
+    var doc = await Store.loadUserData('instr');
+    out.dataDoc = f.docs['users/u-test-1/data/instr'] ? f.docs['users/u-test-1/data/instr'].payload : null;
+    out.dataRead = doc && doc.payload;
+
+    /* the whole first sign-in, through the real functions: local data up, and
+       the exams that were stranded on the device carried into the account */
+    Sync._reset();
+    try {
+      localStorage.setItem('aptd.instr.v1', 'instructions on the device');
+      localStorage.setItem('aptd.bank.v2', JSON.stringify({'book.pdf':{items:[{id:'b1', stem:'A stem from the book that must travel with him.', file:'book.pdf', part:1}], seen:{}, addedAt:1}}));
+      for (var qi = localStorage.length - 1; qi >= 0; qi--) {
+        var qk = localStorage.key(qi);
+        if (qk && qk.indexOf('aptd.v1.res.') === 0) localStorage.removeItem(qk);
+      }
+      localStorage.setItem('aptd.v1.res.local-old', JSON.stringify([
+        {id:'r-old-a', finishedAt:900, total:10, correct:4},
+        {id:'r-new-1', finishedAt:1000, total:10, correct:8}
+      ]));
+    } catch (e) {}
+    var signIn = await Sync.onSignIn();
+    out.signIn = { pushed: signIn.pushed, pulled: signIn.pulled, carried: signIn.carried, failed: signIn.failed };
+    out.remote = Object.keys(f.docs).sort();
+    var afterList = await Store.listResults();
+    out.afterList = afterList.map(function (r) { return r.id; }).sort();
+    out.bankUp = f.docs['users/u-test-1/data/bank'] ? !!f.docs['users/u-test-1/data/bank'].payload['book.pdf'] : false;
+    out.instrUp = f.docs['users/u-test-1/data/instr'] ? f.docs['users/u-test-1/data/instr'].payload : null;
+    out.localInstrKept = localStorage.getItem('aptd.instr.v1');
+
+    /* put the page back the way it was */
+    Store._testSession('local', null);
+    Sync._reset();
+    out.restoredMode = Store.mode();
+    return out;
+  })()`);
+  check("with a signed-in user, the id comes off the user object and calling it twice does not recurse",
+    realRun.mode === "firebase" && realRun.sessionId === "u-test-1" && realRun.currentUserId === "u-test-1", realRun);
+  check("a new exam is written under users/<id>/results and read back from the list",
+    realRun.savedPath === true && JSON.stringify(realRun.readBack) === JSON.stringify(["r-new-1"]) &&
+    JSON.stringify(realRun.readTwice) === JSON.stringify(["r-new-1"]), realRun);
+  check("his instructions are written as a data document under the same id",
+    realRun.dataDoc === "his words" && realRun.dataRead === "his words", realRun);
+  check("first sign-in through the real functions sends the bank and instructions up and keeps the device copy",
+    realRun.bankUp === true && realRun.instrUp === "instructions on the device" &&
+    realRun.localInstrKept === "instructions on the device" && realRun.signIn.failed === 0, realRun.signIn);
+  check("the stranded exam is carried into the account and the one already there is not duplicated",
+    realRun.signIn.carried === 1 && JSON.stringify(realRun.afterList) === JSON.stringify(["r-new-1","r-old-a"]), realRun);
+  check("the page is left in local mode afterwards", realRun.restoredMode === "local", realRun.restoredMode);
+
   /* ------------------------------------------------- auth wiring and mode
      Two bugs shipped to him at once: the Google button had a handler and no
      markup, and Store.mode was both a string and a function in the same

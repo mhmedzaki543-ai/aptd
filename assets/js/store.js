@@ -24,8 +24,10 @@ window.Store = (function () {
   }
   function del(k) { try { localStorage.removeItem(ns() + k); } catch (e) {} }
 
-  /* The signed-in user id, in whichever mode we are in. */
-  function uid() { return mode === "firebase" ? (user && user.id) : get("session", null); }
+  /* The signed-in user id, in whichever mode we are in. In cloud mode that is
+     the id Firebase gave the session, taken off the user object: never the
+     object itself, and never a call back into this function. */
+  function uid() { return mode === "firebase" ? (user ? user.id : null) : get("session", null); }
 
   /* Legacy hash, kept only to read accounts created before PBKDF2 landed. */
   function hash(s) {
@@ -129,6 +131,16 @@ window.Store = (function () {
     },
 
     mode: function () { return mode; },
+
+    /* Tests only: stand in for a signed-in session and a Firestore so the real
+       functions - uid(), saveResult, listResults, the data documents - can be
+       exercised without a browser sign-in. Nothing in the app calls this. */
+    _testSession: function (m, u, dbMod, db) {
+      mode = m === "firebase" ? "firebase" : "local";
+      user = u || null;
+      if (dbMod) fb = { dbMod: dbMod, db: db || {}, authMod: null, auth: null };
+      return { mode: mode, id: uid() };
+    },
     setDemo: function (on) { demo = !!on; api.demo = demo; },
     isDemo: function () { return demo; },
 
