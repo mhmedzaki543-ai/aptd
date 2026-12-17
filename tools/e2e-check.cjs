@@ -121,6 +121,25 @@ function check(name, cond, extra) {
   check("the key and the token counter are off the exam screen", setupRun.keyInput === false && setupRun.tokenLine === false, setupRun);
   check("it is still one screen", setupRun.cardCount === 1, setupRun);
   check("the other pages are still there", (await evalJs("document.querySelectorAll('.nav button').length")) >= 5);
+  /* the owner needs his own account page: it holds his key, his sources and the
+     book he puts in the centre for everyone */
+  const ownerNav = await evalJs(`(function(){
+    var realAdmin = Store.isAdmin;
+    Store.isAdmin = function(){ return true; };
+    App.s.user = { name: 'Zaki', login: 'mhmedzaki543@gmail.com' };
+    App.s.view = 'home'; App.render();
+    var out = { nav: Array.prototype.map.call(document.querySelectorAll('.nav button'), function(b){ return b.textContent.trim(); }) };
+    out.hasAccount = !!document.querySelector('[data-act="nav:account"]');
+    document.querySelector('[data-act="nav:account"]').click();
+    out.view = App.s.view;
+    out.bookCard = document.body.innerText.indexOf('book in the centre') >= 0;
+    Store.isAdmin = realAdmin;
+    App.s.one.kind = 'part'; App.s.one.src = 'new'; App.s.one.adv = false;
+    App.go('builder');          /* leave the app where the next checks expect it */
+    return out;
+  })()`);
+  check("the owner has his own account page in the nav, and the book card is on it",
+    ownerNav.hasAccount === true && ownerNav.view === "account" && ownerNav.bookCard === true, ownerNav);
   check("upload box is on the page", (await evalJs("!!document.getElementById('oneFiles')")));
   check("upload box says what it is for", /upload the file you want to be tested on/i.test(await evalJs("document.body.innerText")));
   check("number of questions field", (await evalJs("!!document.getElementById('oneCount')")));
@@ -3116,6 +3135,16 @@ function check(name, cond, extra) {
     out.memberSaysCoach = document.body.innerText.indexOf('Your coach puts it there once') >= 0;
     out.memberNoUpload = !document.getElementById('oneFiles');
     out.memberNoBookRow = !document.querySelector('[data-act="one:book"]');
+    out.memberNoOwnerUpload = !document.getElementById('ownerBookFile');
+    /* the owner, on the same screen, does get a way in */
+    Store.isAdmin = function(){ return true; };
+    Shared.isAdmin = function(){ return true; };
+    App.s.one.bookLoaded = true; App.s.one.book = null; App.render();
+    out.ownerUpload = !!document.getElementById('ownerBookFile');
+    out.ownerSaysOnce = document.body.innerText.indexOf('Once, and never again') >= 0;
+    Store.isAdmin = function(){ return false; };
+    Shared.isAdmin = function(){ return false; };
+    App.s.one.bookLoaded = true; App.render();
     Store.isAdmin = realAdmin; Shared.isAdmin = realSharedAdmin;
     Shared.bookInfoNow = realNow; Shared.bookInfoKnown = realKnown; Shared.bookInfoReset = realReset;
     App.s.one.kind = 'part'; App.s.one.src = 'saved'; App.s.one.bookLoaded = false;
@@ -3128,7 +3157,9 @@ function check(name, cond, extra) {
     bookCtl.inCentre === true && bookCtl.showsName === true && bookCtl.showsChars === true && bookCtl.noButtonAfter === true, bookCtl);
   check("a member whose centre is empty is told what is missing and who fixes it, and is not asked to upload",
     bookCtl.memberSaysMissing === true && bookCtl.memberSaysCoach === true &&
-    bookCtl.memberNoUpload === true && bookCtl.memberNoBookRow === true, bookCtl);
+    bookCtl.memberNoUpload === true && bookCtl.memberNoBookRow === true && bookCtl.memberNoOwnerUpload === true, bookCtl);
+  check("the owner can put the book in the centre from the whole-curriculum screen itself",
+    bookCtl.ownerUpload === true && bookCtl.ownerSaysOnce === true, bookCtl);
 
   /* ------------------------------------------------- the book in the centre
      One copy of the whole curriculum's text, written once by the owner and

@@ -136,7 +136,7 @@
       loadArchive().then(function () { repaintQuiet(); });
     }
     /* and so is the book the centre holds, if there is one */
-    if (o.src !== "saved" && !o.bookLoaded && window.Shared && Shared.bookInfo) {
+    if (o.kind !== "part" && !o.bookLoaded && window.Shared && Shared.bookInfo) {
       o.bookLoaded = true;
       Shared.bookInfo().then(function (b) { o.book = b; repaintQuiet(); });
     }
@@ -149,7 +149,9 @@
       "<h1>" + tr("APTD practice", "تدريب APTD") + "</h1>" +
       '<p class="sub">' + (o.kind === "part"
         ? tr("Questions on one part of the curriculum.", "أسئلة على جزء معين من المنهج.")
-        : tr("Questions on the whole curriculum. Nothing to upload.", "أسئلة على المنهج كامل. مفيش حاجة تترفع.")) + "</p>" +
+        : (ownerNeedsBook(o)
+            ? tr("Questions on the whole curriculum.", "أسئلة على المنهج كامل.")
+            : tr("Questions on the whole curriculum. Nothing to upload.", "أسئلة على المنهج كامل. مفيش حاجة تترفع."))) + "</p>" +
 
       /* one clear choice first: the whole curriculum, or one part of it */
       '<div class="seg seg-wide">' +
@@ -455,12 +457,35 @@
   /* The book from the centre: a colleague generates whole-curriculum
      questions from it without ever uploading anything. Hidden once this device
      already holds the book itself. */
+  /* the owner, looking at a centre that has no book yet: he is the one who can
+     fix it, so his screen says so instead of claiming there is nothing to do */
+  function ownerNeedsBook(o) {
+    return !!(window.Shared && Shared.isAdmin && Shared.isAdmin()) &&
+      !!o.bookLoaded && !(o.book && o.book.name);
+  }
+
   function bookList(o) {
     var b = o.book;
     if (!b || !b.name) {
       /* the centre holds no book: say what is missing and who can fix it,
          in words a colleague can act on, and never ask them to upload it */
       if (!o.bookLoaded) return "";
+      /* the owner is never less capable than a member: he can put the book in
+         the centre from here and generate from it in the same breath */
+      var owner = !!(window.Shared && Shared.isAdmin && Shared.isAdmin());
+      if (owner) {
+        return '<div class="bank-list"><div class="bank-head">' + tr("The book", "المنهج") + "</div>" +
+          '<div class="bank-row"><div class="tiny" style="line-height:1.6;margin-block-end:10px">' +
+            A.esc(tr("The book is not in the centre yet. Put it there once from here and generate from it straight away; every account then has it.",
+                     "الكتاب لسه مش في المركز. حطه هناك مرة واحدة من هنا وولّد منه على طول؛ وبعدها كل الحسابات عندها الكتاب.")) +
+          "</div>" +
+          '<div class="row" style="gap:8px;align-items:center">' +
+            '<label class="btn btn-sm btn-primary" for="ownerBookFile">' + A.icon("upload", 14) + " " +
+              tr("Put the book in the centre", "حط المنهج في المركز") + "</label>" +
+            '<input type="file" id="ownerBookFile" class="hide" data-file="ownerbook" accept=".pdf,.docx,.txt">' +
+            '<span class="tiny muted">' + tr("Once, and never again.", "مرة واحدة وخلاص.") + "</span>" +
+          "</div></div></div>";
+      }
       return '<div class="bank-list"><div class="bank-head">' + tr("The book", "المنهج") + "</div>" +
         '<div class="bank-row"><div class="tiny" style="line-height:1.6">' +
           A.esc(tr("The book is not in the centre yet, so there is nothing to generate the whole curriculum from.",
@@ -1404,6 +1429,32 @@
   document.addEventListener("change", function (e) {
     var t2 = e.target;
     if (!t2.getAttribute) return;
+    if (t2.getAttribute("data-file") === "ownerbook") {
+      var ob = (t2.files || [])[0];
+      if (!ob) return;
+      var oo = one();
+      oo.message = tr("Reading " + ob.name + "…", "بيقرأ " + ob.name + "…");
+      paint();
+      Gemini.extract(ob).then(function (r) {
+        var text = (r && r.text) || "";
+        if (!String(text).trim()) {
+          oo.message = tr("That file has no text the site can read.", "الملف ده مفيهوش نص ينفع الموقع يقراه.");
+          paint(); return null;
+        }
+        return Store.saveBookText(text, ob.name).then(function () {
+          if (window.Shared && Shared.bookInfoReset) Shared.bookInfoReset();
+          oo.book = { name: ob.name, chars: text.length };
+          oo.bookLoaded = true;
+          oo.files = (oo.files || []).concat([{ name: ob.name, text: text }]);
+          oo.message = "";
+          if (window.Archive) Archive.put({ name: ob.name, text: text, size: ob.size || 0 }).catch(function () {});
+          A.toast(tr("The book is in the centre now, and it is ready to generate from.",
+                     "المنهج بقى في المركز، وجاهز تولّد منه."));
+          paint();
+        });
+      }).catch(function (err) { oo.message = (err && err.message) || String(err); paint(); });
+      return;
+    }
     if (t2.getAttribute("data-file") === "one") {
       var files = Array.prototype.slice.call(t2.files || []);
       if (!files.length) return;

@@ -365,8 +365,10 @@ window.App = (function () {
       "</div>" +
       '<nav class="nav">' + (A.isMember()
         ? A.navBtn("home") + A.navBtn("builder") + A.navBtn("results") + A.navBtn("account")
+        /* the owner gets his own account page too: it holds his Gemini key, his
+           sources and the book he puts in the centre for everyone */
         : A.navBtn("home") + A.navBtn("builder") + A.navBtn("results") +
-          A.navBtn("library") + A.navBtn("settings")) + "</nav>" +
+          A.navBtn("library") + A.navBtn("account") + A.navBtn("settings")) + "</nav>" +
       "</header>" +
       '<main class="container">' + body + "</main>" +
       (window.APTD_BUILD ? '<div class="build-line">' +
