@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
     timeMode: "none", timeMin: 60,
     arc: [], arcAsk: null, arcLoaded: false, poolOpen: false, poolAsk: null,
     book: null, bookLoaded: false };
@@ -135,12 +135,11 @@
   }
 
   A.oneSetup = function () {
-    A.oneAutoSrc();
     var o = one();
     /* the archive of files already uploaded is read once per visit to this side */
     /* the archive is read on the part side in both modes: on the generate side
        it is a picker, on the saved side it is a record of what he already has */
-    if (o.kind === "part" && !o.arcLoaded && window.Archive) {
+    if (!o.arcLoaded && window.Archive) {
       o.arcLoaded = true;
       loadArchive().then(function () { repaintQuiet(); });
     }
@@ -168,40 +167,18 @@
         '<button data-act="one:kind:part" aria-pressed="' + (o.kind === "part") + '">' + tr("A specific part", "جزء معين") + "</button>" +
       "</div>" +
 
-      /* then where the questions come from: already saved, or made now */
-      '<div class="seg seg-wide">' +
-        '<button data-act="one:src:saved" aria-pressed="' + (o.src === "saved") + '">' + tr("Use saved questions", "استخدم المحفوظ") + "</button>" +
-        '<button data-act="one:src:new" aria-pressed="' + (o.src !== "saved") + '">' + tr("Generate new questions", "ولّد أسئلة جديدة") + "</button>" +
-      "</div>" +
-
       /* uploading belongs to making questions, and to nothing else: the
          saved side has nothing to upload, everything it can use is there. */
-      (o.kind === "part" && o.src !== "saved" ?
+      (o.kind === "part" ?
         '<label class="drop" for="oneFiles">' +
           A.icon("upload", 22) +
           '<b>' + tr("Upload the file you want to be tested on", "ارفع الملف اللي عايز تتاختبر فيه") + "</b>" +
           '<span class="tiny muted">' + tr("PDF, DOCX or TXT · several files at once", "PDF أو DOCX أو TXT · كذا ملف مرة واحدة") + "</span>" +
         "</label>" +
-        '<input type="file" id="oneFiles" class="hide" data-file="one" multiple accept=".pdf,.docx,.txt">' +
-
-        (o.dropAsk
-          ? '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.dropAsk.name + "?", "تحذف " + o.dropAsk.name + "؟")) + "</b>" +
-            '<p class="tiny muted" style="margin-block:4px 10px">' +
-              A.esc(tr("It has " + o.dropAsk.count + " saved questions. They were paid for, so you choose what happens to them.",
-                       "فيه " + o.dropAsk.count + " سؤال محفوظ. اتدفع فيهم، فاختار مصيرهم.")) + "</p>" +
-            '<div class="row-wrap" style="gap:8px">' +
-              '<button class="btn btn-sm" data-act="one:dropkeep:' + o.dropAsk.i + '">' + tr("Remove the file, keep its questions", "احذف الملف وسيب الأسئلة") + "</button>" +
-              '<button class="btn btn-sm btn-ghost" data-act="one:dropdel:' + o.dropAsk.i + '">' + tr("Delete the questions too", "احذف الأسئلة كمان") + "</button>" +
-              '<button class="btn btn-sm btn-ghost" data-act="one:dropcancel">' + tr("Cancel", "إلغاء") + "</button>" +
-            "</div></div>"
-          : "")
-
+        '<input type="file" id="oneFiles" class="hide" data-file="one" multiple accept=".pdf,.docx,.txt">'
         : "") +
 
-      (o.kind === "part" && o.src !== "saved" ? partList(o, true) : "") +
-
-      (o.src === "saved" ? savedList(o) : "") +
-      (o.kind !== "part" && o.src !== "saved" ? bookList(o) : "") +
+      (o.kind !== "part" ? bookList(o) : "") +
 
       /* what the exam will cover, said plainly on the whole-curriculum side */
       (o.kind !== "part" && scopeParts().parts.length ?
@@ -254,9 +231,7 @@
         "</div>") +
 
       '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' +
-        (((o.src === "saved")
-          ? Object.keys(o.sel || {}).length
-          : ((o.files && o.files.length) || (o.kind !== "part" && o.book && o.book.name))) ? "" : " disabled") + ">" +
+        (((o.files && o.files.length) || (o.kind !== "part" && o.book && o.book.name)) ? "" : " disabled") + ">" +
         tr("Start", "ابدأ") + "</button>" +
 
       (saved > 0
@@ -265,197 +240,8 @@
           "</span></div>"
         : "") +
       (msgText(o) ? '<div class="one-msg">' + A.esc(msgText(o)) + "</div>" : "") +
-      (o.offerNew && o.src === "saved" && Object.keys(o.sel || {}).length > 0 && !savedHasQuestions(o)
-        ? '<button class="btn btn-block" style="margin-block-start:8px" data-act="one:src:new">' +
-        tr("Generate new questions", "ولّد أسئلة جديدة") + "</button>" : "") +
       "</div>";
   };
-
-  /* taking a file off this run. Its saved questions stay unless he says
-     otherwise: nothing paid for is ever deleted silently. */
-  /* a part leaves the list completely: its questions (kept or deleted as he
-     chose), its tick, its text and the file itself */
-  function removePart(name, deleteQuestions) {
-    var o = one();
-    if (deleteQuestions) Bank.clearSource(name, { force: true }); else Bank.fileAway(name);
-    if (o.sel && o.sel[name]) delete o.sel[name];
-    o.files = (o.files || []).filter(function (x) { return nameOf(x) !== name; });
-    o.srcAsk = null; o.arcAsk = null; o.dropAsk = null; o.message = "";
-    o.arcLoaded = false;
-    paint();          /* the row goes at once, not after the archive catches up */
-    var done = function () { if (window.Archive) loadArchive().then(function () { paint(); }); else paint(); };
-    if (window.Archive) { Archive.del(name).then(done).catch(done); } else done();
-  }
-
-  function removeFile(i, alsoQuestions) {
-    var o = one();
-    var f = (o.files || [])[i];
-    if (!f) { o.dropAsk = null; paint(); return; }
-    var name = nameOf(f);
-    o.files = (o.files || []).filter(function (x, k) { return k !== i; });
-    /* "delete the questions too" is a deliberate choice, so it is not stopped
-       by the book's guard */
-    if (alsoQuestions) Bank.clearSource(name, { force: true });
-    if (o.sel && o.sel[name]) delete o.sel[name];
-    o.dropAsk = null;
-    o.message = "";
-    paint();
-  }
-
-  /* is the current saved selection able to give him at least one question?
-     The generate-new shortcut is offered only when it cannot. */
-  function savedHasQuestions(o) {
-    if (!window.Bank) return false;
-    try {
-      return Bank.pickExam(o.sel || {}, 1, o.level, outLang(o)).items.length > 0;
-    } catch (e) { return false; }
-  }
-
-  function when(ts) {
-    if (!ts) return "";
-    try {
-      /* one stable format in both languages: 16 Dec. The Arabic locale's own
-         calendar can come back as a Hijri date, which reads as the wrong day. */
-      return new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-    } catch (e) { return ""; }
-  }
-
-  /* ------------------------------------------------------------------------
-     The parts he has, in one list. A file appears once, with how many questions
-     it holds and when it arrived, whether it is only uploaded or already
-     generated from. This replaced two look-alike lists (one with counts, one
-     without) that left a person guessing which was his.
-     ---------------------------------------------------------------------- */
-  function partRows(o) {
-    var bookFile = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
-    var out = [], seen = {};
-    (Bank.sources() || []).forEach(function (x) {
-      if (!x || !x.file || seen[x.file] || x.file === bookFile) return;
-      seen[x.file] = 1;
-      out.push({ name: x.file, count: x.count || 0, addedAt: x.addedAt, text: false });
-    });
-    (o.arc || []).forEach(function (a) {
-      if (!a || !a.name) return;
-      /* the book is not one of his parts, however it got here */
-      if (a.name === bookFile) return;
-      if (seen[a.name]) {
-        out.forEach(function (r) { if (r.name === a.name) r.text = true; });
-        return;
-      }
-      seen[a.name] = 1;
-      out.push({ name: a.name, count: 0, addedAt: a.addedAt, text: true });
-    });
-    out.sort(function (a, b) { return (b.addedAt || 0) - (a.addedAt || 0); });
-    return out;
-  }
-
-  /* forGen: the same rows, ticked to generate from. Otherwise ticked to
-     practise. One list, one meaning per mode. */
-  function partList(o, forGen) {
-    var rows = partRows(o);
-    o.partOrder = rows.map(function (r) { return r.name; });
-    if (!rows.length) return "";
-    var body = rows.map(function (r, i) {
-      var on, off = false, note = "";
-      if (forGen) {
-        on = (o.files || []).some(function (x) { return nameOf(x) === r.name; });
-        off = !r.text && !on;
-        if (!r.text && !on) note = tr("upload it again to use it", "ارفعها تاني عشان تستخدمها");
-      } else {
-        on = !!(o.sel && o.sel[r.name] && o.sel[r.name].all);
-        off = !r.count;
-      }
-      var count = r.count
-        ? r.count + " " + tr(r.count === 1 ? "question" : "questions", "سؤال")
-        : tr("no questions yet", "مفيش أسئلة بعد");
-      return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
-        '<div class="bank-line">' +
-          '<label class="bank-pick"><input type="checkbox" data-act="one:partsel:' + i + '"' + (on ? " checked" : "") + (off ? " disabled" : "") + ">" +
-            '<span class="bank-name" dir="' + A.dirOf(r.name) + '">' + A.esc(r.name) + "</span>" +
-            '<span class="bank-count">' + A.esc(count) +
-              (when(r.addedAt) ? " · " + when(r.addedAt) : "") +
-              (note ? " · " + A.esc(note) : "") + "</span></label>" +
-          '<button class="btn btn-sm btn-ghost bank-x" data-act="one:partdel:' + i + '" title="' + tr("Remove this part", "احذف الجزء ده") + '">×</button>' +
-        "</div></div>";
-    }).join("");
-    return '<div class="bank-list"><div class="bank-head">' + tr("My parts", "ملفاتي") + "</div>" +
-      srcAskPanel(o) + body + "</div>";
-  }
-
-  /* the saved side. "المنهج كامل" holds the book's questions only, "ملفاتي" the
-     parts only, and no count adds the two together. */
-  function savedList(o) {
-    if (o.kind === "part") {
-      var list = partList(o, false);
-      if (list) return list;
-      return '<div class="bank-empty">' + tr("No parts yet.", "مفيش أجزاء لسه.") + " " +
-        '<button class="linkish" data-act="one:src:new">' + tr("Add one", "ضيف جزء") + "</button></div>";
-    }
-    var bf = (window.Shared && Shared.lastBackfill) ? Shared.lastBackfill() : null;
-    var gained = (bf && bf.sent > 0 && (Date.now() - (bf.at || 0)) < 600000) ? bf.sent : 0;
-    var pools = [
-      { key: "curriculum-mine", en: "Whole curriculum - my questions", ar: "المنهج كامل — أسئلتي" },
-      { key: "curriculum-all", en: "Whole curriculum - everyone's questions", ar: "المنهج كامل — أسئلة الجميع" }
-    ];
-    var owner = !!(window.Shared && Shared.isAdmin && Shared.isAdmin());
-    var rows = pools.map(function (p) {
-      var n = (window.Bank && Bank.poolItems) ? Bank.poolItems(p.key).length : 0;
-      var on = !!(o.sel && o.sel["__pool:" + p.key]);
-      var extra = (p.key === "curriculum-all" && gained) ? " · " + tr("+" + gained + " just added", "+" + gained + " اتضافوا دلوقتي") : "";
-      /* the owner, and only the owner, can take a question out of the pool.
-         It opens inside the row it belongs to: no new screen, no new card. */
-      var manage = (p.key === "curriculum-all" && owner && n)
-        ? '<button class="btn btn-sm btn-ghost pool-more" data-act="one:poolq" aria-expanded="' + (o.poolOpen ? "true" : "false") + '">' +
-          (o.poolOpen ? tr("Hide questions", "اخفي الأسئلة") : tr("Show questions", "اعرض الأسئلة")) + "</button>"
-        : "";
-      return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
-        '<div class="bank-line">' +
-          '<label class="bank-pick"><input type="checkbox" data-act="one:pool:' + p.key + '"' + (on ? " checked" : "") + (n ? "" : " disabled") + ">" +
-            '<span class="bank-name">' + A.esc(tr(p.en, p.ar)) + "</span>" +
-            '<span class="bank-count">' + (n ? n + " " + tr(n === 1 ? "question" : "questions", "سؤال") : tr("empty", "فاضي")) + A.esc(extra) + "</span></label>" +
-          manage +
-        "</div>" +
-        (p.key === "curriculum-all" && o.poolOpen && owner ? poolQuestions(o) : "") +
-        "</div>";
-    }).join("");
-    var head = '<div class="bank-head">' + tr("Whole curriculum", "المنهج كامل") + "</div>";
-    var ask = srcAskPanel(o);
-    return '<div class="bank-list">' + ask + head + rows + "</div>";
-  }
-
-  /* removing a part asks first when it has questions, and keeps them unless he
-     says otherwise. One panel, used from both modes. */
-  function srcAskPanel(o) {
-    if (!o.srcAsk) return "";
-    return '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.srcAsk.file + "?", "تحذف " + o.srcAsk.file + "؟")) + "</b>" +
-      '<p class="tiny muted" style="margin-block:4px 10px">' +
-        A.esc(tr("It has " + o.srcAsk.count + " saved questions, already paid for. You can take the part off the list and keep them.",
-                 "فيه " + o.srcAsk.count + " سؤال محفوظ واتدفع فيهم. تقدر تحذف الجزء من القائمة وتسيبهم.")) + "</p>" +
-      '<div class="row-wrap" style="gap:8px">' +
-        '<button class="btn btn-sm" data-act="one:srcaskkeep">' + tr("Remove the part, keep its questions", "احذف الجزء وسيب الأسئلة") + "</button>" +
-        '<button class="btn btn-sm btn-ghost" data-act="one:srcaskdel">' + tr("Delete the questions too", "احذف الأسئلة كمان") + "</button>" +
-        '<button class="btn btn-sm btn-ghost" data-act="one:srcaskcancel">' + tr("Cancel", "إلغاء") + "</button>" +
-      "</div></div>";
-  }
-
-  /* every question in the shared pool, each with the owner's delete on it */
-  function poolQuestions(o) {
-    var list = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all") : [];
-    if (!list.length) {
-      return '<div class="q-list"><div class="q-empty">' + tr("Nothing in the pool yet.", "مفيش حاجة في أسئلة الجميع لسه.") + "</div></div>";
-    }
-    var rows = list.map(function (q, i) {
-      if (o.poolAsk && o.poolAsk.id === q.id) {
-        return '<div class="q-row q-ask"><span class="q-stem">' + A.esc(tr("Delete this question for everyone?", "تحذف السؤال ده من عند الجميع؟")) + "</span>" +
-          '<button class="btn btn-sm" data-act="one:qdelok">' + tr("Delete", "احذف") + "</button>" +
-          '<button class="btn btn-sm btn-ghost" data-act="one:qdelcancel">' + tr("Cancel", "إلغاء") + "</button></div>";
-      }
-      return '<div class="q-row"><span class="q-num">' + (i + 1) + "</span>" +
-        '<span class="q-stem" dir="' + A.dirOf(q.stem) + '">' + A.esc(String(q.stem || "").slice(0, 220)) + "</span>" +
-        '<button class="q-del" data-act="one:qdel:' + i + '" aria-label="' + tr("Delete this question", "احذف السؤال ده") + '">&times;</button></div>';
-    }).join("");
-    return '<div class="q-list">' + rows + "</div>";
-  }
 
   /* The book from the centre: a colleague generates whole-curriculum
      questions from it without ever uploading anything. Hidden once this device
@@ -651,15 +437,85 @@
   /* Open on the saved pools whenever there is anything to practise from, until
      the person chooses otherwise. A member who just adopted the coach's bank
      should not land on an empty "generate" card. */
-  A.oneAutoSrc = function () {
+  /* ------------------------------------------------------------- المكتبة
+     Every set he has generated, one card each: the part's name (or the whole
+     curriculum), how many questions it holds, and a button that sits it as it
+     is. Nothing here is published or shared; it is his own bank, grouped. */
+  function setRows() {
+    var bookFile = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
+    var by = {}, order = [];
+    (window.Bank ? Bank.items() : []).forEach(function (q) {
+      var f = String((q && (q.file || q.sourceName)) || "");
+      if (!f) return;
+      if (!by[f]) { by[f] = { file: f, count: 0, book: f === bookFile }; order.push(f); }
+      by[f].count++;
+    });
+    return order.map(function (f) { return by[f]; }).sort(function (a, b) {
+      if (a.book !== b.book) return a.book ? -1 : 1;
+      return b.count - a.count;
+    });
+  }
+
+  /* every question in the shared pool, each with the owner's delete on it */
+  function poolQuestions(o) {
+    var list = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all") : [];
+    if (!list.length) {
+      return '<div class="q-list"><div class="q-empty">' + tr("Nothing in the pool yet.", "مفيش حاجة في أسئلة الجميع لسه.") + "</div></div>";
+    }
+    var rows = list.map(function (q, i) {
+      if (o.poolAsk && o.poolAsk.id === q.id) {
+        return '<div class="q-row q-ask"><span class="q-stem">' + A.esc(tr("Delete this question for everyone?", "تحذف السؤال ده من عند الجميع؟")) + "</span>" +
+          '<button class="btn btn-sm" data-act="one:qdelok">' + tr("Delete", "احذف") + "</button>" +
+          '<button class="btn btn-sm btn-ghost" data-act="one:qdelcancel">' + tr("Cancel", "إلغاء") + "</button></div>";
+      }
+      return '<div class="q-row"><span class="q-num">' + (i + 1) + "</span>" +
+        '<span class="q-stem" dir="' + A.dirOf(q.stem) + '">' + A.esc(String(q.stem || "").slice(0, 220)) + "</span>" +
+        '<button class="q-del" data-act="one:qdel:' + i + '" aria-label="' + tr("Delete this question", "احذف السؤال ده") + '">&times;</button></div>';
+    }).join("");
+    return '<div class="q-list">' + rows + "</div>";
+  }
+
+  A.viewSets = function () {
+    var rows = setRows();
     var o = one();
-    if (!o || o.srcTouched) return;
-    var n = (window.Bank && Bank.total) ? Bank.total() : 0;
-    if (n > 0) o.src = "saved";
+    /* the delete inside the pool is the owner's, and only his: a member never
+       sees the list at all, even on a device the owner has used */
+    var owner = !!(window.Shared && Shared.isAdmin && Shared.isAdmin());
+    o.setOrder = rows.map(function (r) { return r.file; });
+    var cards = rows.map(function (r, i) {
+      var name = r.book ? tr("Whole curriculum", "المنهج كامل") : r.file;
+      return '<div class="card set-card">' +
+        '<div class="set-line">' +
+          '<div class="set-name" dir="' + (r.book ? "auto" : A.dirOf(r.file)) + '">' + A.esc(name) + "</div>" +
+          '<div class="set-count">' + A.esc(r.count + " " + tr(r.count === 1 ? "question" : "questions", "سؤال")) + "</div>" +
+        "</div>" +
+        '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
+          '<button class="btn btn-primary btn-sm" data-act="sets:test:' + i + '">' + tr("Test me", "اختبرني") + "</button>" +
+          (r.book && owner
+            ? '<button class="btn btn-sm btn-ghost" data-act="sets:q" aria-expanded="' + (o.poolOpen ? "true" : "false") + '">' +
+              (o.poolOpen ? tr("Hide questions", "اخفي الأسئلة") : tr("Show questions", "اعرض الأسئلة")) + "</button>"
+            : "") +
+          '<button class="btn btn-sm" data-act="sets:more:' + i + '">' +
+              (r.book ? tr("Generate more for the whole curriculum", "ولّد أسئلة أكتر للمنهج كامل")
+                      : tr("Generate more for this part", "ولّد أسئلة أكتر للجزء ده")) + "</button>" +
+          '<button class="btn btn-sm btn-ghost" data-act="sets:del:' + i + '" aria-label="' + tr("Delete this set", "احذف المجموعة دي") + '">' + A.icon("trash", 15) + "</button>" +
+        "</div>" +
+        (r.book && owner && o.poolOpen ? poolQuestions(o) : "") +
+        "</div>";
+    }).join("");
+    return '<div class="page-head"><div><h1>' + tr("Library", "المكتبة") + "</h1>" +
+        '<p>' + tr("Every set you generated, ready to sit. Nothing here is shared with anyone.",
+                   "كل مجموعة ولّدتها، جاهزة تمتحن فيها. مفيش حاجة هنا بتتشارك مع حد.") + "</p></div>" +
+        '<button class="btn btn-primary" data-act="nav:builder">' + A.icon("plus") + " " + tr("New exam", "اختبار جديد") + "</button></div>" +
+      (rows.length
+        ? '<div class="stack">' + cards + "</div>"
+        : '<div class="card"><div class="empty"><b>' + tr("Nothing generated yet.", "مفيش حاجة اتولدت لسه.") + "</b>" +
+          '<p class="small muted">' + tr("Upload a part, or generate from the whole curriculum, and it appears here.",
+                                          "ارفع جزء، أو ولّد من المنهج كامل، وهيظهر هنا.") + "</p>" +
+          '<button class="btn btn-primary" data-act="nav:builder">' + tr("New exam", "اختبار جديد") + "</button></div></div>");
   };
 
   A.oneBody = function () {
-    A.oneAutoSrc();
     var phase = one().phase;
     if (phase === "gen") return A.oneGen();
     if (phase === "exam") return A.oneExam();
@@ -721,51 +577,6 @@
        disagree */
     one().scope = one().kind === "part" ? "part" : "curriculum";
     var o = one();
-
-    /* option 1: test from what is already saved, from the sources and parts
-       he picked. Unseen items first, never a repeat inside one exam, and say
-       so plainly when the pool runs short. No key and no upload needed. */
-    if (o.src === "saved") {
-      if (!Object.keys(o.sel || {}).length) {
-        o.message = { en: "Pick at least one saved source first.", ar: "اختار مصدر محفوظ الأول." };
-        paint(); return;
-      }
-      var got = Bank.pickExam(o.sel, o.count, o.level, outLang(o));
-      if (o.shuffle !== false && got.items && got.items.length) {
-        for (var gk = got.items.length - 1; gk > 0; gk--) {
-          var gj = Math.floor(Math.random() * (gk + 1));
-          var gt = got.items[gk]; got.items[gk] = got.items[gj]; got.items[gj] = gt;
-        }
-      }
-      if (!got.items.length) {
-        o.offerNew = true;
-        o.message = { en: "That choice has no saved questions yet. Generate new questions from the file, or pick another source.",
-                      ar: "الاختيار ده مفيش فيه أسئلة محفوظة بعد. ولّد أسئلة جديدة من الملف، أو اختار مصدر تاني." };
-        paint(); return;
-      }
-      var notice = "";
-      var noticeBoth = null;
-      function note(en, ar) { noticeBoth = noticeBoth || { en: "", ar: "" }; noticeBoth.en += en; noticeBoth.ar += ar; return tr(en, ar); }
-      if (got.items.length < o.count) {
-        notice = note("You asked for " + o.count + " questions and " + got.items.length + " are saved for that choice.",
-                      "طلبت " + o.count + " سؤال والمحفوظ للاختيار ده " + got.items.length + ".");
-      }
-      if (got.repeated) {
-        notice += (notice ? " " : "") + tr(got.repeated + " of them you have answered before, because the unseen ones ran out.",
-                                          got.repeated + " منهم جاوبتهم قبل كده، لأن اللي لسه ما شفتهوش خلص.");
-      }
-      if (got.offLevel) {
-        notice += (notice ? " " : "") + tr(got.offLevel + " are from another difficulty, because this source has none at " + o.level + " yet.",
-                                          got.offLevel + " من مستوى تاني، لأن المصدر ده مفيش فيه أسئلة بالمستوى " + o.level + " لسه.");
-      }
-      if (got.offLang) {
-        notice += (notice ? " " : "") + tr(got.offLang + " are in the other language, because this source has none in this one yet.",
-                                          got.offLang + " بلغة تانية، لأن المصدر ده مفيش فيه أسئلة باللغة دي لسه.");
-      }
-      o.noticeBoth = noticeBoth;
-      A.oneBegin(got.items, notice);
-      return;
-    }
 
     /* option 2: generate new items from the files he uploaded */
     /* the whole curriculum is the book in the centre: if nothing is attached,
@@ -1293,14 +1104,6 @@
     var st = s.oneExam;
 
     if (p[1] === "count") { setCount(parseInt(p[2], 10) || 10); return; }
-    if (p[1] === "pool") {
-      var key = "__pool:" + p[2];
-      o.sel = o.sel || {};
-      if (o.sel[key]) delete o.sel[key]; else o.sel[key] = { all: true };
-      o.message = "";
-      paint();
-      return;
-    }
     if (p[1] === "level") { o.level = p[2]; paint(); return; }
     if (p[1] === "shuffle") { o.shuffle = p[2] !== "off"; paint(); return; }
     if (p[1] === "time") { setTimeMode(p[2]); return; }
@@ -1308,29 +1111,6 @@
     if (p[1] === "tpreset") { setTimeMin(parseInt(p[2], 10) || 60); return; }
     if (p[1] === "mode") { o.mode = p[2]; paint(); return; }
     if (p[1] === "out") { o.outLang = p[2]; o.message = ""; paint(); return; }
-    if (p[1] === "src") { o.src = p[2]; o.srcTouched = true; o.message = ""; o.offerNew = false; paint(); return; }
-    if (p[1] === "drop") {
-      var di = parseInt(p[2], 10);
-      var df = (o.files || [])[di];
-      if (!df) return;
-      var have = Bank.count(df.name);
-      if (have > 0) { o.dropAsk = { i: di, name: df.name, count: have }; paint(); return; }
-      removeFile(di, false);
-      return;
-    }
-    if (p[1] === "dropkeep") { removeFile(parseInt(p[2], 10), false); return; }
-    if (p[1] === "dropdel") { removeFile(parseInt(p[2], 10), true); return; }
-    if (p[1] === "dropcancel") { o.dropAsk = null; paint(); return; }
-    if (p[1] === "srcaskkeep") {
-      if (!o.srcAsk) return;
-      removePart(o.srcAsk.file, false); return;
-    }
-    if (p[1] === "srcaskdel") {
-      if (!o.srcAsk) return;
-      removePart(o.srcAsk.file, true); return;
-    }
-    if (p[1] === "srcaskcancel") { o.srcAsk = null; paint(); return; }
-    if (p[1] === "poolq") { o.poolOpen = !o.poolOpen; o.poolAsk = null; paint(); return; }
     if (p[1] === "qdel") {
       var qq = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all")[parseInt(p[2], 10)] : null;
       if (!qq) return;
@@ -1367,48 +1147,12 @@
       });
       return;
     }
-    /* one tick in the one list: practise it, or generate from it again */
-    if (p[1] === "partsel") {
-      var pn = (o.partOrder || [])[parseInt(p[2], 10)];
-      if (!pn) return;
-      o.offerNew = false;
-      if (o.src === "saved") {
-        var psrc = (Bank.sources() || []).filter(function (x) { return x.file === pn; })[0];
-        if (!psrc || !psrc.count) return;
-        if (o.sel[pn]) delete o.sel[pn]; else o.sel[pn] = { all: true, parts: {} };
-        paint(); return;
-      }
-      var already = (o.files || []).some(function (x) { return nameOf(x) === pn; });
-      if (already) { o.files = o.files.filter(function (x) { return nameOf(x) !== pn; }); o.message = ""; paint(); return; }
-      Archive.get(pn).then(function (rec) {
-        if (!rec || !rec.text) {
-          o.message = { en: "That file has to be uploaded again before it can be used.", ar: "الملف ده لازم يترفع تاني قبل ما ينفع." };
-          paint(); return;
-        }
-        o.files = (o.files || []).concat([{ name: rec.name || pn, text: rec.text }]);
-        o.message = ""; paint();
-      });
-      return;
-    }
-    if (p[1] === "partdel") {
-      var dn = (o.partOrder || [])[parseInt(p[2], 10)];
-      if (!dn) return;
-      var dcnt = 0;
-      (Bank.sources() || []).forEach(function (x) { if (x.file === dn) dcnt = x.count; });
-      if (dcnt > 0) { o.srcAsk = { file: dn, count: dcnt }; paint(); return; }
-      removePart(dn, false);
-      return;
-    }
     if (p[1] === "scope") { o.scope = p[2]; o.message = ""; paint(); return; }
     if (p[1] === "kind") {
       /* the whole curriculum, or one part of it. Nothing else changes. */
       o.kind = p[2] === "part" ? "part" : "curriculum";
       o.scope = o.kind === "part" ? "part" : "curriculum";
-      o.srcAsk = null; o.dropAsk = null; o.message = ""; o.offerNew = false;
-      Object.keys(o.sel || {}).forEach(function (k) {
-        var isPool = k.indexOf("__pool:") === 0;
-        if (o.kind === "part" ? isPool : !isPool) delete o.sel[k];
-      });
+      o.message = "";
       paint(); return;
     }
     if (p[1] === "adv") { o.adv = !o.adv; paint(); return; }
@@ -1435,6 +1179,76 @@
       if (!window.confirm(tr("Start over and lose this exam?", "تبدأ من جديد وتضيع الاختبار ده؟"))) return;
       clearInterval(A.oneTimerId);
       s.oneExam = null; o.phase = "setup"; o.note = ""; paint(); return;
+    }
+  });
+
+  document.addEventListener("click", function (e) {
+    var node = e.target.closest("[data-act]");
+    if (!node) return;
+    var p = node.getAttribute("data-act").split(":");
+    if (p[0] !== "sets") return;
+    var o = one();
+    /* the pool toggle sits on the book's own card and needs no set index */
+    if (p[1] === "q") { o.poolOpen = !o.poolOpen; o.poolAsk = null; A.render(); return; }
+    var file = (o.setOrder || [])[parseInt(p[2], 10)];
+    if (!file) return;
+    var bookFile = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
+    var isBook = file === bookFile;
+    if (p[1] === "test") {
+      /* sit what is there, as it is: no model, no regeneration */
+      var want = Math.max(1, o.count || 10);
+      var got = Bank.pickExam((function () { var m = {}; m[file] = { all: true }; return m; })(), want, o.level, outLang(o));
+      var items = (got && got.items) || [];
+      /* the set is his own bank: if the picker's own filters come back empty,
+         sit the file's questions as they are rather than refusing */
+      if (!items.length) {
+        items = Bank.items().filter(function (q) { return String((q && (q.file || q.sourceName)) || "") === file; }).slice(0, want);
+      }
+      if (!items.length) { A.toast(tr("That set has no questions yet.", "المجموعة دي مفيش فيها أسئلة لسه.")); return; }
+      got.items = items;
+      var notice = got.items.length < want
+        ? tr("This set has " + got.items.length + " of the " + want + " you asked for.", "المجموعة دي فيها " + got.items.length + " من " + want + " اللي طلبتهم.")
+        : "";
+      A.oneBegin(got.items, notice);
+      return;
+    }
+    if (p[1] === "del") {
+      var name = isBook ? tr("the whole curriculum", "المنهج كامل") : file;
+      A.confirm({
+        title: tr("Delete this set?", "تحذف المجموعة دي؟"),
+        body: tr("The questions in " + name + " are removed from your account. Nothing else is touched.",
+                 "الأسئلة اللي في " + name + " هتتشال من حسابك. مفيش حاجة تانية هتتأثر."),
+        ok: tr("Delete", "احذف"), danger: true,
+        onOk: function () {
+          Bank.clearSource(file, { force: true });
+          if (window.Archive) Archive.del(file).catch(function () {});
+          A.toast(tr("Deleted.", "اتحذفت."));
+          A.render();
+        }
+      });
+      return;
+    }
+    if (p[1] === "more") {
+      o.kind = isBook ? "curriculum" : "part";
+      o.scope = o.kind === "part" ? "part" : "curriculum";
+      o.src = "new"; o.srcTouched = true; o.files = []; o.message = ""; o.phase = "setup";
+      A.go("builder");
+      if (isBook) {
+        Shared.bookText().then(function (b) {
+          if (b && b.text) { o.files = [{ name: b.name || file, text: b.text }]; }
+          else { o.message = { en: "The book is not in the centre yet.", ar: "المنهج لسه مش في المركز." }; }
+          A.render();
+        });
+        return;
+      }
+      if (window.Archive) {
+        Archive.get(file).then(function (rec) {
+          if (rec && rec.text) o.files = [{ name: rec.name || file, text: rec.text }];
+          else o.message = { en: "Upload that part again to generate more from it.", ar: "ارفع الجزء ده تاني عشان تولّد منه أكتر." };
+          A.render();
+        }).catch(function () { A.render(); });
+      }
+      return;
     }
   });
 
@@ -1508,7 +1322,6 @@
       var parts = files.filter(function (f) { return !isBook(f); });
       var refusedBook = parts.length !== files.length;
       one().files = parts.map(function (f) { return { name: f.name, file: f }; });
-      one().offerNew = false;
       one().message = refusedBook
         ? tr("That is the book. It belongs to the whole curriculum, not to a part.",
              "ده كتاب المنهج. مكانه في المنهج كامل مش في جزء معين.")

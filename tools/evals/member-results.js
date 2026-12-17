@@ -33,12 +33,14 @@
                 answer: 0, why: ['r','w','w','w'], concept: 'c', keys: [], tip: 't' }], 'easy');
 
     Store._testSession('firebase', member, f.mod, {});
+    /* the device list is shared by every run on this browser, so start empty */
+    try { await Store.clearResults(); } catch (e) {}
     App.s.user = { name: 'M', login: 'm@example.com' };
     App.s.results = []; App.s.openResult = null; App.s.exam = null;
-    App.s.one.phase = 'setup'; App.s.one.files = []; App.s.one.src = 'saved'; App.s.one.srcTouched = true;
-    App.s.one.sel = { '__pool:curriculum-all': { all: true } }; App.s.one.count = 1;
-    App.go('builder');
-    App.oneStart();
+    App.s.one.phase = 'setup'; App.s.one.files = []; App.s.one.count = 1;
+    App.go('sets');
+    document.querySelector('[data-act="sets:test:0"]').click();
+    await new Promise(function (r) { setTimeout(r, 400); });
     out.phase = App.s.view;
 
     document.querySelector('[data-act="exam:pick:0"]').click();

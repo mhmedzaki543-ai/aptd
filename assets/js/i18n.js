@@ -15,6 +15,7 @@
     "nav.settings": "Settings",
     "nav.account": "My account",
     "nav.library": "Resources",
+    "nav.sets": "Library",
     "nav.profile": "Profile",
 
     "lib.title": "Resources",
@@ -527,6 +528,7 @@
     "nav.settings": "الإعدادات",
     "nav.account": "حسابي",
     "nav.library": "المصادر",
+    "nav.sets": "المكتبة",
     "nav.profile": "الملف الشخصي",
 
     "lib.title": "المصادر",

@@ -79,10 +79,10 @@
   Store._testSession('firebase', member, f2.mod, {});
   App.s.user = { name: 'M', login: 'm@example.com' };
   App.s.results = []; App.s.openResult = null; App.s.exam = null;
-  App.s.one.phase = 'setup'; App.s.one.files = []; App.s.one.src = 'saved'; App.s.one.srcTouched = true;
-  App.s.one.sel = { '__pool:curriculum-all': { all: true } }; App.s.one.count = 1;
-  App.go('builder');
-  App.oneStart();
+  App.s.one.phase = 'setup'; App.s.one.files = []; App.s.one.count = 1;
+  App.go('sets');
+  document.querySelector('[data-act="sets:test:0"]').click();
+  await new Promise(function (r) { setTimeout(r, 400); });
   document.querySelector('[data-act="exam:pick:0"]').click();
   document.querySelector('[data-act="exam:check"]').click();
   document.querySelector('[data-act="exam:finish"]').click();
