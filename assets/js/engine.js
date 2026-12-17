@@ -217,7 +217,7 @@ window.Engine = (function () {
      only at domain level. Every count is an integer and the plan sums exactly
      to the number asked for. */
   function planFor(count, coverage) {
-    var wanted = Math.max(1, Math.min(200, parseInt(count, 10) || 10));
+    var wanted = Math.max(1, Math.min(1000, parseInt(count, 10) || 10));
     /* the blueprint only applies to what the material actually covers: a file
        holding one domain's parts is not asked for the other two */
     var cov = coverage || {};

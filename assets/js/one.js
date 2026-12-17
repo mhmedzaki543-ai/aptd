@@ -87,7 +87,7 @@
 
       '<div class="one-row">' +
         '<div class="one-field"><label for="oneCount">' + tr("Questions", "عدد الأسئلة") + "</label>" +
-          '<div class="row" style="gap:8px"><input class="input" id="oneCount" type="number" min="1" max="150" value="' + o.count + '" data-bind="oneCount" style="max-width:96px">' +
+          '<div class="row" style="gap:8px"><input class="input" id="oneCount" type="number" min="1" max="1000" value="' + o.count + '" data-bind="oneCount" style="max-width:96px">' +
             [10, 25, 50].map(function (n) { return '<button class="btn btn-sm" data-act="one:count:' + n + '">' + n + "</button>"; }).join("") +
           "</div></div>" +
         '<div class="one-field"><label>' + tr("Difficulty", "الصعوبة") + "</label>" +
@@ -97,6 +97,13 @@
             }).join("") +
           "</div></div>" +
       "</div>" +
+
+      ((o.count || 0) > 200
+        ? '<div class="tiny muted" style="margin-block:-4px 12px">' +
+            tr("Over 200 questions runs in batches and can take a while. Everything generated is saved to your bank as it goes, so stopping or running out of quota keeps what was made and you can carry on later.",
+               "أكتر من 200 سؤال بيتم على دفعات وممكن ياخد وقت. كل اللي بيتولّد بيتحفظ في بنكك أول بأول، فلو وقفت أو الحصة خلصت اللي اتعمل بيفضل زي ما هو وتقدر تكمل بعدين.") +
+          "</div>"
+        : "") +
 
       '<div class="one-field"><label>' + tr("Question language", "لغة الأسئلة") + "</label>" +
         '<div class="seg seg-wide">' +
@@ -892,7 +899,7 @@
     }
     if (p[1] === "start") {
       var ci = document.getElementById("oneCount");
-      if (ci) { var cv = parseInt(ci.value, 10); if (!isNaN(cv)) one().count = Math.max(1, Math.min(150, cv)); }
+      if (ci) { var cv = parseInt(ci.value, 10); if (!isNaN(cv)) one().count = Math.max(1, Math.min(1000, cv)); }
       A.oneStart(); return;
     }
     if (p[1] === "retry") { A.oneStart(); return; }
@@ -931,7 +938,7 @@
       return;
     }
     if (t2.getAttribute("data-bind") === "oneCount") {
-      one().count = Math.max(1, Math.min(150, parseInt(t2.value, 10) || 10));
+      one().count = Math.max(1, Math.min(1000, parseInt(t2.value, 10) || 10));
       return;
     }
     if (t2.getAttribute("data-bind") === "oneTimer") { one().timer = !!t2.checked; return; }

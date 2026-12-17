@@ -1095,6 +1095,43 @@ function check(name, cond, extra) {
   check("a file with no codes falls back to the full 20/50/30 blueprint",
     covRun.noneDomains === 0 && covRun.plain.sum === 10 && covRun.plain.n.length === 3, covRun.plain);
 
+  // --- the count is open up to 1000, and the plan still sums exactly there ---
+  const bigRun = await evalJs(`(function(){
+    function sumPlan(n){ var p = Engine.planFor(n); return {n:n, sum:p.reduce(function(s,d){return s+d.n;},0),
+      ints:p.every(function(d){ return d.n === Math.floor(d.n) && d.perCap.every(function(c){ return c.n === Math.floor(c.n); }); }),
+      perCapSum:p.every(function(d){ return d.perCap.reduce(function(s,c){return s+c.n;},0) === d.n; }),
+      parts:p.map(function(d){ return [d.domain, d.n]; })}; }
+    var plan5 = sumPlan(5), plan10 = sumPlan(10), plan25 = sumPlan(25), plan50 = sumPlan(50);
+    var plan500 = sumPlan(500), plan1000 = sumPlan(1000);
+    var only = Engine.planFor(1000, {domains:['professional'], caps:['2.1','2.2','2.3']});
+    var onlySum = only.reduce(function(s,d){return s+d.n;},0);
+    var onlyInts = only.every(function(d){ return d.perCap.every(function(c){ return c.n === Math.floor(c.n); }); });
+
+    /* the input and the read at Start both accept 1000 and clamp above it */
+    App.s.one.count = 10; App.go('builder');
+    var input = document.getElementById('oneCount');
+    var max = input.getAttribute('max');
+    input.value = '1000'; input.dispatchEvent(new Event('change', {bubbles:true}));
+    var took1000 = App.s.one.count;
+    input.value = '5000'; input.dispatchEvent(new Event('change', {bubbles:true}));
+    var clamped = App.s.one.count;
+    App.s.one.count = 500; App.render();
+    var bigLine = document.body.textContent.indexOf('Over 200 questions') >= 0;
+    App.s.one.count = 50; App.render();
+    var noLine = document.body.textContent.indexOf('Over 200 questions') < 0;
+    App.s.one.count = 10;
+    return {plan5:plan5, plan10:plan10, plan25:plan25, plan50:plan50, plan500:plan500, plan1000:plan1000,
+            onlySum:onlySum, onlyInts:onlyInts, max:max, took1000:took1000, clamped:clamped, bigLine:bigLine, noLine:noLine};
+  })()`);
+  ["plan5","plan10","plan25","plan50","plan500","plan1000"].forEach(function (k) {
+    check("the whole-curriculum plan sums exactly at " + bigRun[k].n,
+      bigRun[k].sum === bigRun[k].n && bigRun[k].ints === true && bigRun[k].perCapSum === true, bigRun[k]);
+  });
+  check("a 1000-question single-domain plan still sums and stays integer", bigRun.onlySum === 1000 && bigRun.onlyInts === true, bigRun);
+  check("the count field allows 1000", bigRun.max === "1000" && bigRun.took1000 === 1000, bigRun);
+  check("a count above 1000 is clamped to 1000", bigRun.clamped === 1000, bigRun);
+  check("the batching note shows above 200 and not at 50", bigRun.bigLine === true && bigRun.noLine === true, bigRun);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();
   chrome.kill();
