@@ -429,7 +429,13 @@
     result.timeUp = !!st.timeUp;
     A.s.exam = null;
     Store.clearExamState();
-    Store.saveResult(result).then(function () {
+    /* Everything below runs inside a promise, including the very first call:
+       a save that throws (no account yet, no Firestore) used to escape here and
+       leave him on the exam screen with nothing said. Now it always lands on the
+       result, and says so when the account did not take it. */
+    Promise.resolve().then(function () {
+      return Store.saveResult(result);
+    }).then(function () {
       return Store.listResults();
     }).then(function (list) {
       A.s.results = list || [];
@@ -439,30 +445,20 @@
       A.render();
       if (timeUp) A.toast(t("exam.timeUp"));
     }).catch(function (e) {
-      /* A refused write used to leave the exam screen stuck and say nothing.
-         Show the result he just earned, and say it did not reach the account. */
-      A.s.results = [result].concat(A.s.results || []);
+      var list = (A.s.results || []).filter(function (x) { return x && x.id !== result.id; });
+      A.s.results = [result].concat(list);
       A.s.openResult = result;
       A.s.view = "results";
       A.s.dialog = null;
       A.render();
-      A.toast((s.lang === "ar" ? "\u0627\u0644\u0646\u062a\u064a\u062c\u0629 \u0645\u062a\u0633\u062c\u0644\u062a\u0634 \u0639\u0644\u0649 \u062d\u0633\u0627\u0628\u0643: " : "The result did not save to your account: ") + ((e && e.message) || String(e)));
+      var why = (e && e.message) || String(e);
+      if (why === "notSignedIn") why = s.lang === "ar" ? "\u0627\u0644\u062d\u0633\u0627\u0628 \u0644\u0633\u0647 \u0645\u0634 \u062c\u0627\u0647\u0632" : "your account is not ready yet";
+      A.toast((s.lang === "ar"
+        ? "\u0627\u0644\u0646\u062a\u064a\u062c\u0629 \u0645\u062d\u0641\u0648\u0638\u0629 \u0639\u0644\u0649 \u0627\u0644\u062c\u0647\u0627\u0632 \u062f\u0647\u060c \u0628\u0633 \u0645\u0627 \u0648\u0635\u0644\u062a\u0634 \u0644\u062d\u0633\u0627\u0628\u0643: "
+        : "The result is saved on this device, but it did not reach your account: ") + why);
     });
   };
 
-  function scaledGauge(r) {
-    var pos = Math.max(0, Math.min(100, (r.scaled - 200) / 600 * 100));
-    var pass = (500 - 200) / 600 * 100;
-    return '<div class="gauge-wrap" dir="ltr">' +
-      '<div class="gauge"><span class="gauge-pass" style="left:' + pass + '%"></span>' +
-      '<span class="gauge-mark" style="left:' + pos + '%"></span></div>' +
-      '<div class="gauge-labels"><span>200</span><span>' + t("results.passLine") + '</span><span>800</span></div>' +
-      '<div class="row-wrap" style="margin-block-start:10px"><span class="badge ' + (r.scaled >= 500 ? "ok" : "bad") + '">' +
-      t("results.scaled") + ": " + r.scaled + '</span></div>' +
-      '<div class="tiny muted" style="margin-block-start:6px;max-width:48ch">' + t("results.scaledSub") + "</div></div>";
-  }
-
-  /* ============================== RESULTS ============================== */
   A.viewResults = function () {
     var r = A.s.openResult;
     if (!r) {

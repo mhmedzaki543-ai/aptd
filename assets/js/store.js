@@ -29,6 +29,16 @@ window.Store = (function () {
      object itself, and never a call back into this function. */
   function uid() { return mode === "firebase" ? (user ? user.id : null) : get("session", null); }
 
+  /* the Firestore handle and the account are only usable together, and either
+     can be missing for a moment: check both before touching the network */
+  function accountReady() { return !!(fb && fb.dbMod && uid()); }
+
+  /* results live on the device under the account they belong to, so they show
+     even when the account cannot be reached */
+  function resKey() { return "res." + (uid() || "device"); }
+  function deviceResults() { return get(resKey(), []); }
+  function putDeviceResults(list) { set(resKey(), (list || []).slice(0, 200)); }
+
   /* Legacy hash, kept only to read accounts created before PBKDF2 landed. */
   function hash(s) {
     var h = 5381, i;
@@ -291,51 +301,63 @@ window.Store = (function () {
       return Promise.resolve(true);
     },
 
-    /* ---------------- results ---------------- */
+    /* ---------------- results ----------------
+       A result is kept on the device the moment it exists, then pushed to the
+       account. The screen never waits on the network to show what he just
+       earned, and a refused or not-yet-ready account write can no longer
+       swallow it: every function here returns a promise and none of them can
+       throw before one is attached. */
     saveResult: function (result) {
-      if (mode === "firebase") {
-        var ref = fb.dbMod.doc(fb.db, "users", uid(), "results", result.id);
-        return fb.dbMod.setDoc(ref, result);
-      }
-      var all = get("res." + uid(), []);
-      all.unshift(result);
-      set("res." + uid(), all.slice(0, 200));
-      return Promise.resolve(true);
+      if (!result || !result.id) return Promise.reject(new Error("A result needs an id."));
+      putDeviceResults([result].concat(deviceResults().filter(function (x) { return x && x.id !== result.id; })));
+      if (mode !== "firebase") return Promise.resolve(true);
+      if (!accountReady()) return Promise.reject(new Error("notSignedIn"));
+      return Promise.resolve()
+        .then(function () { return fb.dbMod.setDoc(fb.dbMod.doc(fb.db, "users", uid(), "results", result.id), result); })
+        .then(function () { return true; });
     },
 
     deleteResult: function (id) {
-      if (mode === "firebase") {
-        var ref = fb.dbMod.doc(fb.db, "users", uid(), "results", id);
-        return fb.dbMod.deleteDoc(ref);
-      }
-      var rest = get("res." + uid(), []).filter(function (x) { return x.id !== id; });
-      set("res." + uid(), rest);
-      return Promise.resolve(true);
+      putDeviceResults(deviceResults().filter(function (x) { return x && x.id !== id; }));
+      if (mode !== "firebase" || !accountReady()) return Promise.resolve(true);
+      return Promise.resolve()
+        .then(function () { return fb.dbMod.deleteDoc(fb.dbMod.doc(fb.db, "users", uid(), "results", id)); })
+        .catch(function () { return true; });
     },
 
+    /* the account's list and the device's list, merged by id: whichever copy
+       is newer to this person, nothing he earned disappears */
     listResults: function () {
-      if (mode === "firebase") {
-        var col = fb.dbMod.collection(fb.db, "users", uid(), "results");
-        return fb.dbMod.getDocs(col).then(function (snap) {
-          var out = [];
-          snap.forEach(function (d) { out.push(d.data()); });
-          return out.sort(function (a, b) { return (b.finishedAt || 0) - (a.finishedAt || 0); });
-        });
-      }
-      return Promise.resolve(get("res." + uid(), []));
+      var local = deviceResults();
+      if (mode !== "firebase" || !accountReady()) return Promise.resolve(local);
+      return Promise.resolve()
+        .then(function () { return fb.dbMod.getDocs(fb.dbMod.collection(fb.db, "users", uid(), "results")); })
+        .then(function (snap) {
+          var seen = {}, out = [];
+          snap.forEach(function (d) {
+            var v = d.data();
+            if (v && v.id) { seen[v.id] = 1; out.push(v); }
+          });
+          local.forEach(function (x) { if (x && x.id && !seen[x.id]) out.push(x); });
+          out.sort(function (a, b) { return (b.finishedAt || 0) - (a.finishedAt || 0); });
+          putDeviceResults(out);
+          return out;
+        })
+        .catch(function () { return local; });
     },
 
     clearResults: function () {
-      if (mode === "firebase") {
-        var col = fb.dbMod.collection(fb.db, "users", uid(), "results");
-        return fb.dbMod.getDocs(col).then(function (snap) {
+      putDeviceResults([]);
+      if (mode !== "firebase" || !accountReady()) return Promise.resolve(true);
+      return Promise.resolve()
+        .then(function () { return fb.dbMod.getDocs(fb.dbMod.collection(fb.db, "users", uid(), "results")); })
+        .then(function (snap) {
           var jobs = [];
           snap.forEach(function (d) { jobs.push(fb.dbMod.deleteDoc(d.ref)); });
           return Promise.all(jobs);
-        });
-      }
-      del("res." + uid());
-      return Promise.resolve(true);
+        })
+        .then(function () { return true; })
+        .catch(function () { return true; });
     },
 
     /* ---------------- his own data, per user ----------------

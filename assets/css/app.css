@@ -700,6 +700,18 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .bank-empty{font-size:12.5px;color:var(--muted);margin-block-end:14px}.spin{display:inline-block;width:11px;height:11px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-1px}
 @keyframes spin{to{transform:rotate(360deg)}}.exam-notice{margin-block-end:14px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:13px}
 .one-key{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-block-end:14px}
+/* advanced options: one quiet line, closed until it is needed */
+.adv-toggle{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--line);background:var(--surface-2);
+  border-radius:var(--r);padding:10px 12px;font:inherit;font-size:13px;font-weight:650;color:var(--ink-2);cursor:pointer;margin-block-end:14px}
+.adv-toggle:hover{border-color:var(--brand);color:var(--ink)}
+.adv-caret{color:var(--muted);font-size:11px;line-height:1}
+.adv-sum{font-weight:400;margin-inline-start:auto;text-align:end}
+.adv-body{border:1px solid var(--line);border-radius:var(--r);padding:14px 14px 2px;margin-block:-8px 14px;background:var(--surface)}
+.adv-body .one-field{margin-block-end:14px}
+/* the key lives in Settings now: one line here, and only when it is missing */
+.one-nokey{color:var(--warn);margin-block:0 12px;display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
+.one-scope-note{margin-block:-4px 0 12px}
+.linkish{border:0;background:transparent;padding:0;font:inherit;font-weight:700;color:var(--brand);cursor:pointer;text-decoration:underline}
 .one-msg{margin-block-start:12px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:13px}
 .one-score{font-size:56px;font-weight:800;line-height:1;margin-block-start:8px}
 .one-score span{font-size:24px;color:var(--muted);font-weight:700}

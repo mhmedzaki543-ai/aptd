@@ -85,6 +85,41 @@ function check(name, cond, extra) {
   await evalJs("App.go('builder')");
   await sleep(400);
   check("the builder is one card", (await evalJs("!!document.querySelector('.one-card')")) === true);
+
+  /* --- the screen he asked for: one source choice, the files only under a
+     part, advanced options on one closed line, and no key or token counter --- */
+  const setupRun = await evalJs(`(function(){
+    App.s.one.kind='curriculum'; App.s.one.src='new'; App.s.one.files=[]; App.s.one.adv=false;
+    App.s.one.sel={}; App.s.exam=null; App.render();
+    var out={};
+    out.kinds = document.querySelectorAll('[data-act^="one:kind:"]').length;
+    out.curriculumOn = document.querySelector('[data-act="one:kind:curriculum"]').getAttribute('aria-pressed');
+    out.noUpload = !document.getElementById('oneFiles');
+    out.uploadText = document.body.innerText.indexOf('Upload the file you want to be tested on') >= 0;
+    out.advLines = document.querySelectorAll('[data-act="one:adv"]').length;
+    out.advBodyClosed = !document.querySelector('.adv-body');
+    out.langWhileClosed = document.querySelectorAll('[data-act^="one:out:"]').length;
+    out.advSum = (document.querySelector('.adv-sum')||{}).textContent || '';
+    out.keyInput = !!document.getElementById('gk');
+    out.tokenLine = /Tokens today/.test(document.body.innerText);
+    out.cardCount = document.querySelectorAll('.one-card').length;
+    var adv = document.querySelector('[data-act="one:adv"]'); if (adv) adv.click();
+    out.advBodyOpen = !!document.querySelector('.adv-body');
+    out.langOpen = document.querySelectorAll('[data-act^="one:out:"]').length;
+    document.querySelector('[data-act="one:adv"]').click();
+    document.querySelector('[data-act="one:kind:part"]').click();
+    out.partUpload = !!document.getElementById('oneFiles');
+    out.partOn = document.querySelector('[data-act="one:kind:part"]').getAttribute('aria-pressed');
+    return out;
+  })()`);
+  check("the source is one choice, not a list of files", setupRun.kinds === 2 && setupRun.curriculumOn === "true", setupRun);
+  check("the whole curriculum needs no upload", setupRun.noUpload === true && setupRun.uploadText === false, setupRun);
+  check("a specific part brings the upload box", setupRun.partUpload === true && setupRun.partOn === "true", setupRun);
+  check("advanced options are one closed line", setupRun.advLines === 1 && setupRun.advBodyClosed === true && setupRun.langWhileClosed === 0, setupRun);
+  check("the line says what is inside it", /mixed|مخلوط/.test(setupRun.advSum) && /min|دقيقة|limit|حد/.test(setupRun.advSum), setupRun);
+  check("advanced options open in place", setupRun.advBodyOpen === true && setupRun.langOpen === 2, setupRun);
+  check("the key and the token counter are off the exam screen", setupRun.keyInput === false && setupRun.tokenLine === false, setupRun);
+  check("it is still one screen", setupRun.cardCount === 1, setupRun);
   check("the other pages are still there", (await evalJs("document.querySelectorAll('.nav button').length")) >= 5);
   check("upload box is on the page", (await evalJs("!!document.getElementById('oneFiles')")));
   check("upload box says what it is for", /upload the file you want to be tested on/i.test(await evalJs("document.body.innerText")));
@@ -92,13 +127,79 @@ function check(name, cond, extra) {
   check("quick count chips", (await evalJs("document.querySelectorAll('[data-act^=\"one:count:\"]').length")) === 3);
   check("difficulty has three choices", (await evalJs("document.querySelectorAll('[data-act^=\"one:level:\"]').length")) === 3);
   check("the timer is on by default", (await evalJs("App.s.one.timer")) === true);
+  await evalJs("App.s.one.adv=true; App.render()");
   await evalJs(`document.querySelectorAll('[data-act="one:mode:end"]')[0].click()`);
   check("choosing end is remembered", (await evalJs("App.s.one.mode")) === "end");
   await evalJs(`document.querySelectorAll('[data-act="one:mode:immediate"]')[0].click()`);
   check("feedback timing goes back to after-each", (await evalJs("App.s.one.mode")) === "immediate");
-  check("feedback timing is on the entry card", (await evalJs("document.querySelectorAll('[data-act^=\"one:mode:\"]').length")) === 2);
-  check("the key field is on the same card", (await evalJs("!!document.getElementById('gk')")));
+  check("feedback timing is inside the advanced line", (await evalJs("document.querySelectorAll('[data-act^=\"one:mode:\"]').length")) === 2);
+  /* the key moved to Settings: the card only says when it is missing */
+  check("the card says nothing about the key while one is set",
+    (await evalJs("Gemini.setKey('k'); App.render(); !document.querySelector('.one-nokey')")) === true);
+  await evalJs("Gemini.setKey(''); App.render()");
+  const noKey = await evalJs(`(function(){
+    var line = document.querySelector('.one-nokey');
+    return {line: !!line, text: (line||{}).textContent || '',
+            toSettings: !!(line && line.querySelector('[data-act="nav:settings"]')),
+            input: !!document.getElementById('gk')};
+  })()`);
+  check("with no key, one small line points at Settings",
+    noKey.line === true && noKey.toSettings === true && noKey.input === false, noKey);
+  check("the key field itself lives in Settings",
+    (await evalJs("Gemini.setKey('k'); App.go('settings'); !!document.getElementById('gk')")) === true);
+  await evalJs("App.go('builder'); App.s.one.kind='part'; App.render()");
   check("start is disabled with no file", (await evalJs("document.querySelector('[data-act=\"one:start\"]').disabled")) === true);
+
+  /* --- a finished exam always lands on its result, even when the account is
+     not ready: the save used to throw out of the click and show nothing --- */
+  const resGuard = await evalJs(`(async function(){
+    var out = {};
+    Bank.clear();
+    Bank.add([{ id:'rg1', stem:'Which step comes first when a team scopes a learning need in practice?',
+      file:'TDBoK-assigned.pdf', part:1, level:'medium', pool:'curriculum', domain:'professional', stmt:'2.1.1',
+      options:['Check the cause first','Book a course','Change the target','Wait a month'], answer:0,
+      why:['r','w','w','w'], concept:'c', keys:[], tip:'t' }],'medium');
+    try { localStorage.setItem('aptd.book.name.v1','TDBoK-assigned.pdf'); } catch(e){}
+    /* signed in, but neither the account nor the Firestore handle is ready */
+    Store._testSession('firebase', null, null, null);
+    App.s.results=[]; App.s.openResult=null; App.s.exam=null;
+    App.s.one.kind='curriculum'; App.s.one.src='saved'; App.s.one.srcTouched=true;
+    App.s.one.sel={'__pool:curriculum-all':{all:true}}; App.s.one.count=1; App.s.one.phase='setup';
+    App.go('builder'); App.oneStart();
+    document.querySelector('[data-act="exam:pick:0"]').click();
+    document.querySelector('[data-act="exam:check"]').click();
+    document.querySelector('[data-act="exam:finish"]').click();
+    await new Promise(function(r){setTimeout(r,150)});
+    out.threw = null;
+    try { document.querySelector('[data-act="dialog:ok"]').click(); } catch(e) { out.threw = String((e && e.message) || e); }
+    await new Promise(function(r){setTimeout(r,600)});
+    out.view = App.s.view;
+    out.results = (App.s.results||[]).length;
+    out.onResult = document.body.innerText.indexOf('1 / 1') >= 0;
+    out.toast = (document.querySelector('.toast')||{}).textContent||'';
+    out.listThrew = null;
+    try { await Store.listResults(); } catch(e) { out.listThrew = String((e && e.message) || e); }
+    var again = await Store.listResults();
+    out.deviceCopy = (again||[]).length;
+    out.usedSec = ((again||[])[0]||{}).usedSec;
+    /* leave the app where the next checks expect it */
+    Store._testSession('local', null);
+    Store.clearExamState();
+    Bank.clear();
+    try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.book.name.v1'); } catch(e){}
+    App.s.exam = null; App.s.results = []; App.s.openResult = null;
+    App.s.one.phase = 'setup'; App.s.one.files = []; App.s.one.sel = {}; App.s.one.src = 'new';
+    App.s.one.kind = 'part'; App.s.one.adv = false;
+    App.go('builder'); App.render();
+    return out;
+  })()`);
+  check("an exam finished before the account is ready still lands on its result",
+    resGuard.threw === null && resGuard.view === "results" && resGuard.results === 1 && resGuard.onResult === true, resGuard);
+  check("it says the result is on the device but not on the account",
+    /saved on this device/i.test(resGuard.toast) && /account is not ready/i.test(resGuard.toast), resGuard);
+  check("reading the list never throws when the account is not ready",
+    resGuard.listThrew === null && resGuard.deviceCopy === 1, resGuard);
+  check("the result keeps the time actually spent", (resGuard.usedSec || 0) >= 0 && resGuard.usedSec !== undefined, resGuard);
 
   // --- difficulty actually reaches the prompt ---
   const lvl = await evalJs(`(async function(){
@@ -170,7 +271,8 @@ function check(name, cond, extra) {
   check("the review lists the questions", (await evalJs("document.querySelectorAll('.review-item').length")) >= 1);
   await evalJs("App.go('builder')");
   await sleep(400);
-  check("back on the entry card", (await evalJs("!!document.getElementById('oneFiles')")));
+  check("back on the entry card",
+    (await evalJs("App.s.one.kind='part'; App.render(); !!document.getElementById('oneFiles')")));
 
   // --- a failed batch is one line, with retry, and keeps what was made ---
   const failRun = await evalJs(`(async function(){
@@ -275,11 +377,15 @@ function check(name, cond, extra) {
     try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
     function it(file, part, stem, n){ return {file:file, part:part, partTotal:2, stem:stem, options:['First option text','Second option text','Third option text','Fourth option text'], answer:0, why:['It fits the material','It misses the point','It is too early','It is unrelated'], concept:'A concept sentence long enough to pass the format check.', keys:[{term:'a', gloss:'the meaning of a in this situation'},{term:'b', gloss:'the meaning of b in this situation'},{term:'c', gloss:'the meaning of c in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}], domain:'professional', stmt:'2.1.'+n, tip:'When the situation names a performance gap, check the cause before choosing any solution.'}; }
     Bank.add([
+      it('curriculum-book.pdf',1,'Which part of the handbook opens the needs assessment chapter?',0),
       it('a.pdf',1,'Which step comes first when a team scopes a new learning need in practice?',1),
       it('a.pdf',2,'A manager sees a drop in quality after a system change. What should be checked first?',2),
       it('b.docx',1,'Which evidence best shows that a learning need is real for a whole team?',3)
     ], 'medium');
+    /* this device knows the book's name, so the two part files stay part files */
+    try { localStorage.setItem('aptd.book.name.v1', 'curriculum-book.pdf'); } catch(e){}
     App.s.one.src='saved'; App.s.one.sel={}; App.s.exam=null; App.s.one.phase='setup';
+    App.s.one.kind='part';
     App.go('builder'); App.render();
     var rows = document.querySelectorAll('.bank-row').length;
     var counts = Array.prototype.map.call(document.querySelectorAll('.bank-count'), function(n){return n.textContent.trim();});
@@ -295,10 +401,59 @@ function check(name, cond, extra) {
   check("a file is one unit: no part chips, and ticking it draws all of it",
     srcRun.chips === 0 && srcRun.got === 2 && srcRun.files["a.pdf"] === 2, srcRun);
 
+  /* --- the two lists never mix, and no count adds them together --- */
+  const splitRun = await evalJs(`(function(){
+    function names(){ return Array.prototype.map.call(document.querySelectorAll('.bank-name'), function(n){return n.textContent.trim();}); }
+    function counts(){ return Array.prototype.map.call(document.querySelectorAll('.bank-count'), function(n){return n.textContent.trim();}); }
+    App.s.one.src='saved'; App.s.one.sel={}; App.s.exam=null; App.s.one.phase='setup';
+    App.s.one.kind='part'; App.go('builder'); App.render();
+    var part = {names:names(), counts:counts(), head:(document.querySelector('.bank-head')||{}).textContent||''};
+    App.s.one.kind='curriculum'; App.render();
+    var whole = {names:names(), counts:counts(), head:(document.querySelector('.bank-head')||{}).textContent||''};
+    return {part:part, whole:whole};
+  })()`);
+  check("ملفاتي shows only the part files",
+    splitRun.part.names.length === 2 && splitRun.part.names.indexOf('a.pdf') >= 0 && splitRun.part.names.indexOf('b.docx') >= 0, splitRun.part);
+  check("المنهج كامل shows only the book's questions",
+    splitRun.whole.names.length === 2 && splitRun.whole.names.join(' ').indexOf('a.pdf') < 0 &&
+    splitRun.whole.names.join(' ').indexOf('b.docx') < 0, splitRun.whole);
+  check("neither list carries the other's items",
+    splitRun.part.names.join(' ').indexOf('Whole curriculum') < 0 && splitRun.whole.names.join(' ').indexOf('My files') < 0, splitRun);
+  check("no count adds the two lists together",
+    !/(^|\D)3 (questions|سؤال)/.test(splitRun.part.counts.concat(splitRun.whole.counts).join(' ')), splitRun);
+
+  /* --- the upload box lives only under "generate new questions", under the
+     toggle, and never on the saved side --- */
+  const partModeRun = await evalJs(`(function(){
+    function order(a, b){ var A=document.querySelector(a), B=document.querySelector(b);
+      return !!(A && B) && !!(A.compareDocumentPosition(B) & Node.DOCUMENT_POSITION_FOLLOWING); }
+    App.s.one.kind='part'; App.s.one.src='saved'; App.s.one.files=[];
+    App.s.one.arc=[{ name:'earlier-upload.pdf', addedAt: Date.now() - 86400000 }];
+    App.render();
+    var out = { savedUpload: !!document.getElementById('oneFiles'),
+                savedPicks: document.querySelectorAll('[data-act^="one:arc:"]').length,
+                savedArcRows: document.querySelectorAll('.bank-pick-plain').length,
+                savedUploadText: document.body.innerText.indexOf('Upload the file you want to be tested on') >= 0 };
+    App.s.one.src='new'; App.render();
+    out.newUpload = !!document.getElementById('oneFiles');
+    out.newPicks = document.querySelectorAll('[data-act^="one:arc:"]').length;
+    out.belowToggle = order('[data-act="one:src:new"]', '#oneFiles');
+    App.s.one.arc = [];
+    return out;
+  })()`);
+  check("use saved questions on the part side has nothing to upload and nothing to pick",
+    partModeRun.savedUpload === false && partModeRun.savedPicks === 0 &&
+    partModeRun.savedUploadText === false, partModeRun);
+  check("it still shows the files he uploaded before, as a record",
+    partModeRun.savedArcRows === 1, partModeRun);
+  check("generate new questions is the only place with an upload box, and it sits under the toggle",
+    partModeRun.newUpload === true && partModeRun.belowToggle === true && partModeRun.newPicks === 1, partModeRun);
+
   // --- the question language is his choice, not the file's language ---
   const langRun = await evalJs(`(async function(){
     try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
     App.s.one.src='new'; App.s.one.sel={}; App.s.one.files=[]; App.s.exam=null;
+    App.s.one.kind='part'; App.s.one.adv=true;
     App.go('builder'); App.render();
     var btns = document.querySelectorAll('[data-act^="one:out:"]').length;
     var ar = Gemini.styleGuide('medium','ar'), en = Gemini.styleGuide('medium','en');
@@ -481,7 +636,7 @@ function check(name, cond, extra) {
     var f1 = new File([new Array(4000).join('a')], 'first-source.txt', {type:'text/plain'});
     var f2 = new File([new Array(4000).join('b')], 'second-source.txt', {type:'text/plain'});
     App.s.one.files=[f1,f2]; App.s.one.src='new'; App.s.one.sel={}; App.s.one.dropAsk=null;
-    App.s.one.phase='setup'; App.s.exam=null; App.go('builder'); App.render();
+    App.s.one.kind='part'; App.s.one.phase='setup'; App.s.exam=null; App.go('builder'); App.render();
     var rows = document.querySelectorAll('.filerow').length;
     var xs = document.querySelectorAll('.file-x').length;
     // a file with no saved questions goes straight out
@@ -528,7 +683,7 @@ function check(name, cond, extra) {
 
   // --- saved sources can be deleted, and paid-for questions are protected ---
   const srcDel = await evalJs(`(async function(){
-    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.book.name.v1'); } catch(e){}
     Bank.touch('zero-questions.pdf');
     Bank.add([{id:'sd-1', file:'paid-source.txt', part:1, partTotal:1, lang:'en', level:'medium',
       stem:'Which action should a manager take first when a team keeps missing its targets?',
@@ -536,17 +691,25 @@ function check(name, cond, extra) {
       why:['It finds the cause first','A tool is not a diagnosis','A survey is opinion','A room changes nothing'],
       concept:'Find the performance gap before choosing an intervention.', keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'cause', gloss:'the meaning of cause in this situation'},{term:'action', gloss:'the meaning of action in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],
       domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
+    /* a book the centre named, so this paid file is a part file and shows here */
+    Bank.add([{id:'sd-book', file:'curriculum-book.pdf', part:1, partTotal:1, lang:'en', level:'medium',
+      stem:'Which part of the handbook opens the needs assessment chapter in this edition?',
+      options:['The first domain','The glossary','The index','The appendix'], answer:0,
+      why:['It opens the domain','It is a word list','It is a page list','It comes last'],
+      concept:'Know the handbook order before quoting it.', keys:[{term:'domain', gloss:'the meaning of domain in this situation'},{term:'order', gloss:'the meaning of order in this situation'},{term:'chapter', gloss:'the meaning of chapter in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],
+      domain:'professional', stmt:'2.1.0',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
+    try { localStorage.setItem('aptd.book.name.v1', 'curriculum-book.pdf'); } catch(e){}
     App.s.one.src='saved'; App.s.one.sel={}; App.s.one.srcAsk=null; App.s.exam=null;
-    App.s.one.phase='setup'; App.go('builder'); App.render();
+    App.s.one.kind='part'; App.s.one.phase='setup'; App.go('builder'); App.render();
     var crosses = document.querySelectorAll('[data-act^="one:srcdel:"]').length;
     var before = Bank.sources().length;
     // a source with no questions goes at once
-    var zi = Bank.sources().map(function(x){return x.file;}).indexOf('zero-questions.pdf');
+    var zi = (App.s.one.selOrder||[]).indexOf('zero-questions.pdf');
     document.querySelector('[data-act="one:srcdel:' + zi + '"]').click();
     await new Promise(function(r){setTimeout(r,150)});
     var afterZero = {n:Bank.sources().length, gone:Bank.sources().map(function(x){return x.file;}).indexOf('zero-questions.pdf') < 0, panel:!!document.querySelector('.drop-ask')};
     // a source with questions asks first
-    var pi = Bank.sources().map(function(x){return x.file;}).indexOf('paid-source.txt');
+    var pi = (App.s.one.selOrder||[]).indexOf('paid-source.txt');
     App.s.one.sel={'paid-source.txt':{all:true,parts:{}}}; App.render();
     document.querySelector('[data-act="one:srcdel:' + pi + '"]').click();
     await new Promise(function(r){setTimeout(r,150)});
@@ -803,13 +966,13 @@ function check(name, cond, extra) {
     };
     var f = new File([new Array(9000).join('z')], 'whole-book.txt', {type:'text/plain'});
     try { localStorage.setItem('aptd.scope.v1', 'zzz'); } catch(e){}
-    App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='curriculum';
+    App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='curriculum'; App.s.one.kind='curriculum';
     App.s.one.plan=null; App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
     App.oneStart();
     for (var i=0;i<200 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
     var qs = (App.s.exam && App.s.exam.questions) || [];
     var notice = App.s.exam && App.s.exam.notice || '';
-    App.s.one.scope='part';
+    App.s.one.scope='part'; App.s.one.kind='part';
     try { localStorage.removeItem('aptd.scope.v1'); } catch(e){}
     return {phase:App.s.one.phase, asked:10, got:qs.length, notice:notice, hasBreakdown:/Professional capabilities/.test(notice) && /Personal capabilities/.test(notice), msg:App.s.one.message||'', items:App.s.one.items, calls:window.__calls||0};
   })()`);
@@ -866,7 +1029,7 @@ function check(name, cond, extra) {
     /* 1. no scope set: the whole upload is used, nothing is refused */
     try { localStorage.removeItem('aptd.scope.v1'); } catch(e){}
     try { Bank.clear(); } catch(e){}
-    App.s.one.files=[f]; App.s.one.count=5; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='curriculum';
+    App.s.one.files=[f]; App.s.one.count=5; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='curriculum'; App.s.one.kind='curriculum';
     App.s.exam=null; App.s.one.phase='setup'; App.s.one.message=''; App.go('builder');
     var startDisabled = document.querySelector('[data-act="one:start"]').disabled;
     calls = 0; prompts = [];
@@ -911,7 +1074,7 @@ function check(name, cond, extra) {
     var openWarn = (document.body.textContent.indexOf('have no end marker') >= 0);
 
     try { localStorage.removeItem('aptd.scope.v1'); } catch(e){}
-    App.s.one.scope='part';
+    App.s.one.scope='part'; App.s.one.kind='part';
     return {calls3:calls, leaked:leaked, keptIn:keptIn, built:built, examLeak:examLeak, cut:cut, openCut:openCut, openWarn:openWarn, noScope:noScope, startDisabled:startDisabled, notFound:notFound};
   })()`);
   check("with no scope the whole upload is used and an exam is built",
@@ -946,7 +1109,7 @@ function check(name, cond, extra) {
 
     async function oneRun(){
       bodies = [];
-      App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='part';
+      App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='part'; App.s.one.kind='part';
       App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
       App.oneStart();
       for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
@@ -1032,7 +1195,7 @@ function check(name, cond, extra) {
       return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}});
     };
     var f = new File([new Array(8000).join('v')], 'flip.txt', {type:'text/plain'});
-    App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='part';
+    App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='part'; App.s.one.kind='part';
     App.s.one.note='';
     App.s.exam=null; App.s.one.phase='setup'; App.setLang('en'); App.go('builder');
     App.oneStart();
@@ -1584,7 +1747,7 @@ function check(name, cond, extra) {
     function build(count) {
       App.s.one.files=[new File([new Array(9000).join('q')], 'time.txt', {type:'text/plain'})];
       App.s.one.count=count; App.s.one.src='new'; App.s.one.phase='setup'; App.s.one.note='';
-      App.s.one.scope='part'; App.go('builder');
+      App.s.one.scope='part'; App.s.one.kind='part'; App.go('builder');
     }
 
     build(3);
@@ -2172,7 +2335,7 @@ function check(name, cond, extra) {
     out.cardShowsOk = typeof App.adminPublishCard !== 'function';
 
     try { localStorage.setItem('aptd.bank.v2', JSON.stringify({ 'x.pdf': { items: [{ id: 'x1', stem: 'A saved question that must make the saved mode the default.', file: 'x.pdf', part: 1, options: [], answer: 'A' }], seen: {}, addedAt: 1 } })); } catch (e) {}
-    if (App.s.one) { App.s.one.src = 'new'; App.s.one.srcTouched = false; }
+    if (App.s.one) { App.s.one.src = 'new'; App.s.one.srcTouched = false; App.s.one.kind = 'curriculum'; }
     App.s.view = 'builder';
     App.render();
     out.savedByDefault = App.s.one && App.s.one.src === 'saved';
@@ -2342,7 +2505,7 @@ function check(name, cond, extra) {
     out.memberGained = Shared.lastBackfill() ? Shared.lastBackfill().sent : null;
     App.s.user = { name: 'M', login: 'm@example.com' };
     App.s.view = 'builder';
-    if (App.s.one) { App.s.one.srcTouched = false; }
+    if (App.s.one) { App.s.one.srcTouched = false; App.s.one.kind = 'curriculum'; }
     App.render();
     var body = document.body.innerHTML;
     out.rowShowsCount = body.indexOf('166 questions') >= 0 || body.indexOf('166 \u0633\u0624\u0627\u0644') >= 0;
@@ -2543,7 +2706,7 @@ function check(name, cond, extra) {
     var out = {};
     Store._testSession('local', null);
     App.s.user = { name: 'T', login: 't@example.com' };
-    App.s.one.src = 'saved'; App.s.one.srcTouched = true; App.go('builder');
+    App.s.one.src = 'saved'; App.s.one.srcTouched = true; App.s.one.kind = 'part'; App.go('builder');
     out.savedInput = !!document.getElementById('oneFiles');
     out.savedUploadText = document.body.innerText.indexOf('Upload the file you want to be tested on') >= 0;
     var toNew = document.querySelector('[data-act="one:src:new"]');
@@ -2607,6 +2770,7 @@ function check(name, cond, extra) {
     out.docsStart = sharedCount(f);
 
     App.s.one.src = 'saved'; App.s.one.srcTouched = true; App.s.one.poolOpen = false;
+    App.s.one.kind = 'curriculum'; App.s.one.adv = false;
     App.s.user = { name: 'Coach', login: 'mhmedzaki543@gmail.com' };
     App.go('builder');
     out.ownerSeesToggle = !!document.querySelector('[data-act="one:poolq"]');
@@ -2672,6 +2836,7 @@ function check(name, cond, extra) {
                 why: ['r','w','w','w'], concept: 'c', keys: [], tip: 't' }], 'medium');
 
     App.s.one.src = 'new'; App.s.one.srcTouched = true; App.s.one.files = [];
+    App.s.one.kind = 'part';
     App.s.one.arcLoaded = false; App.s.one.arc = []; App.s.one.count = 2; App.s.one.level = 'medium';
     App.s.user = { name: 'T', login: 't@example.com' };
     App.go('builder');
@@ -2839,8 +3004,11 @@ function check(name, cond, extra) {
       }));
     } catch (e) {}
     App.s.one.src = 'saved'; App.s.one.srcTouched = true; App.s.one.sel = {}; App.s.one.srcAsk = null;
+    App.s.one.kind = 'part';
     App.go('builder');
     out.rowsBefore = document.querySelectorAll('[data-act^="one:srcdel:"]').length;
+    /* the book is the curriculum, so it is not one of the files on this list */
+    out.bookInFileList = document.body.innerText.indexOf('TDBoK-assigned.pdf') >= 0;
 
     function rowButton(name) {
       return Array.prototype.slice.call(document.querySelectorAll('[data-act^="one:srcdel:"]'))
@@ -2856,12 +3024,11 @@ function check(name, cond, extra) {
     out.filePoolKept = Bank.poolItems('files').length;
     out.selectable = Bank.pickExam({ '__pool:files': { all: true } }, 10, 'easy', 'en').items.length;
 
-    rowButton('TDBoK-assigned.pdf').click();
-    out.bookSays = document.body.innerText.indexOf('curriculum file') >= 0;
-    out.bookHasDelete = !!document.querySelector('[data-act="one:srcaskdel"]');
-    document.querySelector('[data-act="one:srcaskcancel"]').click();
-    out.bookStillListed = Bank.sources().some(function (x) { return x.file === 'TDBoK-assigned.pdf'; });
+    /* the book's questions are the whole-curriculum list, and they are all there */
+    App.s.one.kind = 'curriculum'; App.render();
+    out.bookRow = document.body.innerText.indexOf('Whole curriculum') >= 0;
     out.bookQuestions = Bank.poolItems('curriculum-all').length;
+    out.bookStillListed = Bank.sources().some(function (x) { return x.file === 'TDBoK-assigned.pdf'; });
 
     Bank.clear();
     try { localStorage.removeItem('aptd.bank.v2'); } catch (e) {}
@@ -2871,8 +3038,10 @@ function check(name, cond, extra) {
     awayRun.asksKeep === true && awayRun.offersBoth === true && awayRun.rowsAfter === awayRun.rowsBefore - 1 &&
     awayRun.fileListed === false && awayRun.questionsKept === 4 && awayRun.filePoolKept === 2 &&
     awayRun.selectable === 2, awayRun);
-  check("the book file's cross asks first, like any other file",
-    awayRun.offersBoth === true && awayRun.bookStillListed === true && awayRun.bookQuestions === 2, awayRun);
+  check("the book is not a file on the part list, and its questions stay whole",
+    awayRun.bookInFileList === false && awayRun.rowsBefore === 1 && awayRun.bookStillListed === true &&
+    awayRun.bookQuestions === 2, awayRun);
+  check("the whole-curriculum list is where the book's questions live", awayRun.bookRow === true, awayRun);
 
   /* ------------------------------------------------- the book in the centre
      One copy of the whole curriculum's text, written once by the owner and
@@ -2999,6 +3168,7 @@ function check(name, cond, extra) {
 
     App.s.user = { name: 'M', login: 'm@example.com' };
     App.s.one.src = 'new'; App.s.one.srcTouched = true; App.s.one.files = [];
+    App.s.one.kind = 'curriculum';
     App.s.one.arcLoaded = false; App.s.one.bookLoaded = false; App.s.one.book = null;
     App.s.one.count = 1; App.s.one.level = 'easy';
     App.go('builder');

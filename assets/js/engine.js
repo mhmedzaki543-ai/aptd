@@ -277,7 +277,10 @@ window.Engine = (function () {
     var res = {
       id: "r" + now.toString(36) + Math.random().toString(36).slice(2, 6),
       startedAt: exam.startedAt, finishedAt: now,
-      usedSec: Math.min(exam.durationSec, Math.round((now - exam.startedAt) / 1000)),
+      /* the time actually used: with no limit there is nothing to clamp to */
+      usedSec: Math.max(0, (exam.durationSec > 0
+        ? Math.min(exam.durationSec, Math.round((now - exam.startedAt) / 1000))
+        : Math.round((now - exam.startedAt) / 1000))),
       totalSec: exam.durationSec,
       mode: exam.mode, lang: exam.lang, domains: exam.domains, caps: exam.caps, mock: !!exam.mock,
       total: exam.questions.length, correct: 0, unanswered: 0,

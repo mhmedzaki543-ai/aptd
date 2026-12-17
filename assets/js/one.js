@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "part", plan: null, bankKey: "", savedUsed: 0, shuffle: true,
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
     timeMode: "none", timeMin: 60,
     arc: [], arcAsk: null, arcLoaded: false, poolOpen: false, poolAsk: null,
     book: null, bookLoaded: false };
@@ -69,11 +69,69 @@
   }
 
   /* ---------------------------------------------------------------- setup */
+  /* Advanced options: one line that opens. Closed by default, so the screen
+     carries only what starting an exam needs. */
+  function advSummary(o) {
+    var lang = outLang(o) === "ar" ? tr("Arabic", "عربي") : tr("English", "إنجليزي");
+    var order = o.shuffle === false ? tr("as generated", "زي ما اتولد") : tr("mixed", "مخلوط");
+    var time = o.timeMode === "custom" ? (o.timeMin || 60) + " " + tr("min", "دقيقة") : tr("no limit", "بلا حد");
+    var fb = o.mode === "end" ? tr("feedback at the end", "التصحيح في الآخر") : tr("feedback after each question", "التصحيح بعد كل سؤال");
+    return lang + " · " + order + " · " + time + " · " + fb;
+  }
+
+  function advBlock(o) {
+    var open = !!o.adv;
+    var body =
+        '<div class="one-field"><label>' + tr("Question language", "لغة الأسئلة") + "</label>" +
+          '<div class="seg seg-wide">' +
+            '<button data-act="one:out:en" aria-pressed="' + (outLang(o) === "en") + '">' + tr("English", "إنجليزي") + "</button>" +
+            '<button data-act="one:out:ar" aria-pressed="' + (outLang(o) === "ar") + '">' + tr("Arabic", "عربي") + "</button>" +
+          "</div></div>" +
+
+        '<div class="one-field"><label>' + tr("Order", "الترتيب") + "</label>" +
+          '<div class="seg seg-wide">' +
+            '<button data-act="one:shuffle:on" aria-pressed="' + (o.shuffle !== false) + '">' + tr("Mixed", "مخلوط") + "</button>" +
+            '<button data-act="one:shuffle:off" aria-pressed="' + (o.shuffle === false) + '">' + tr("As generated", "زي ما اتولد") + "</button>" +
+          "</div></div>" +
+
+        '<div class="one-field"><label>' + tr("Time", "الوقت") + "</label>" +
+          '<div class="seg seg-wide">' +
+            '<button data-act="one:time:none" aria-pressed="' + (o.timeMode !== "custom") + '">' + tr("No limit", "بلا حد") + "</button>" +
+            '<button data-act="one:time:custom" aria-pressed="' + (o.timeMode === "custom") + '">' + tr("Custom", "مخصص") + "</button>" +
+          "</div>" +
+          (o.timeMode !== "custom" ? "" :
+            '<div class="row-wrap" style="gap:8px;align-items:center;margin-block-start:8px">' +
+              '<div class="count-ctl">' +
+                '<button class="count-step" type="button" data-act="one:tstep:-1" aria-label="' + tr("One minute fewer", "دقيقة أقل") + '">&minus;</button>' +
+                '<input class="input count-input" id="oneMinutes" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" dir="ltr" value="' + (o.timeMin || 60) + '" data-bind="oneMinutes" aria-label="' + tr("Minutes", "دقايق") + '">' +
+                '<button class="count-step" type="button" data-act="one:tstep:1" aria-label="' + tr("One minute more", "دقيقة أكتر") + '">+</button>' +
+              "</div>" +
+              '<div class="count-presets">' +
+                [30, 60, 90].map(function (n) { return '<button class="btn btn-sm" data-act="one:tpreset:' + n + '">' + n + "</button>"; }).join("") +
+              "</div>" +
+              '<span class="tiny muted">' + tr("minutes", "دقيقة") + "</span>" +
+            "</div>") +
+        "</div>" +
+
+        '<div class="one-field"><label>' + tr("Feedback", "تصحيح الإجابات") + "</label>" +
+          '<div class="seg seg-wide">' +
+            '<button data-act="one:mode:immediate" aria-pressed="' + (o.mode !== "end") + '">' + tr("After each question", "بعد كل سؤال") + "</button>" +
+            '<button data-act="one:mode:end" aria-pressed="' + (o.mode === "end") + '">' + tr("At the end", "في الآخر") + "</button>" +
+          "</div></div>" ;
+    return '<button class="adv-toggle" type="button" data-act="one:adv" aria-expanded="' + (open ? "true" : "false") + '">' +
+        '<span class="adv-caret">' + (open ? "\u25be" : "\u25b8") + "</span>" +
+        tr("Advanced options", "خيارات متقدمة") +
+        '<span class="tiny muted adv-sum">' + A.esc(advSummary(o)) + "</span></button>" +
+      (open ? '<div class="adv-body">' + body + "</div>" : "");
+  }
+
   A.oneSetup = function () {
     A.oneAutoSrc();
     var o = one();
     /* the archive of files already uploaded is read once per visit to this side */
-    if (o.src !== "saved" && !o.arcLoaded && window.Archive) {
+    /* the archive is read on the part side in both modes: on the generate side
+       it is a picker, on the saved side it is a record of what he already has */
+    if (o.kind === "part" && !o.arcLoaded && window.Archive) {
       o.arcLoaded = true;
       loadArchive().then(function () { repaintQuiet(); });
     }
@@ -89,13 +147,25 @@
 
     return '<div class="one-card">' +
       "<h1>" + tr("APTD practice", "تدريب APTD") + "</h1>" +
-      '<p class="sub">' + (o.src === "saved"
-        ? tr("Pick the questions you want to be tested on, then start.", "اختار الأسئلة اللي عايز تتاختبر فيها، وبعدين ابدأ.")
-        : tr("Upload what you want to be tested on, then start.", "ارفع اللي عايز تتاختبر فيه، وبعدين ابدأ.")) + "</p>" +
+      '<p class="sub">' + (o.kind === "part"
+        ? tr("Questions on one part of the curriculum.", "أسئلة على جزء معين من المنهج.")
+        : tr("Questions on the whole curriculum. Nothing to upload.", "أسئلة على المنهج كامل. مفيش حاجة تترفع.")) + "</p>" +
 
-      /* uploading belongs to making questions. The saved side has nothing to
-         upload: everything it can use is already there. */
-      (o.src === "saved" ? "" :
+      /* one clear choice first: the whole curriculum, or one part of it */
+      '<div class="seg seg-wide">' +
+        '<button data-act="one:kind:curriculum" aria-pressed="' + (o.kind !== "part") + '">' + tr("Whole curriculum", "المنهج كامل") + "</button>" +
+        '<button data-act="one:kind:part" aria-pressed="' + (o.kind === "part") + '">' + tr("A specific part", "جزء معين") + "</button>" +
+      "</div>" +
+
+      /* then where the questions come from: already saved, or made now */
+      '<div class="seg seg-wide">' +
+        '<button data-act="one:src:saved" aria-pressed="' + (o.src === "saved") + '">' + tr("Use saved questions", "استخدم المحفوظ") + "</button>" +
+        '<button data-act="one:src:new" aria-pressed="' + (o.src !== "saved") + '">' + tr("Generate new questions", "ولّد أسئلة جديدة") + "</button>" +
+      "</div>" +
+
+      /* uploading belongs to making questions, and to nothing else: the
+         saved side has nothing to upload, everything it can use is there. */
+      (o.kind === "part" && o.src !== "saved" ?
         '<label class="drop" for="oneFiles">' +
           A.icon("upload", 22) +
           '<b>' + tr("Upload the file you want to be tested on", "ارفع الملف اللي عايز تتاختبر فيه") + "</b>" +
@@ -121,32 +191,27 @@
               '<button class="btn btn-sm btn-ghost" data-act="one:dropdel:' + o.dropAsk.i + '">' + tr("Delete the questions too", "احذف الأسئلة كمان") + "</button>" +
               '<button class="btn btn-sm btn-ghost" data-act="one:dropcancel">' + tr("Cancel", "إلغاء") + "</button>" +
             "</div></div>"
-          : "") +
+          : "")
 
-        bookList(o) +
-        archiveList(o)) +
+        : "") +
 
-      '<div class="seg seg-wide">' +
-        '<button data-act="one:src:saved" aria-pressed="' + (o.src === "saved") + '">' + tr("Use saved questions", "استخدم المحفوظ") + "</button>" +
-        '<button data-act="one:src:new" aria-pressed="' + (o.src !== "saved") + '">' + tr("Generate new questions", "ولّد أسئلة جديدة") + "</button>" +
-      "</div>" +
+      (o.kind === "part" && o.src !== "saved" ? archiveList(o, true) : "") +
 
       (o.src === "saved" ? savedList(o) : "") +
+      (o.kind !== "part" && o.src !== "saved" ? bookList(o) : "") +
+      /* on the saved side the archive is a record of what he already has, not a
+         picker: no checkbox there, because nothing there is being chosen */
+      (o.kind === "part" && o.src === "saved" ? archiveList(o, false) : "") +
 
-      (o.src === "saved" ? "" :
-        '<div class="one-field"><label>' + tr("Scope", "المجال") + "</label>" +
-          '<div class="seg seg-wide">' +
-            '<button data-act="one:scope:part" aria-pressed="' + (o.scope !== "curriculum") + '">' + tr("This file", "الملف ده") + "</button>" +
-            '<button data-act="one:scope:curriculum" aria-pressed="' + (o.scope === "curriculum") + '">' + tr("Whole curriculum", "المنهج كله") + "</button>" +
-          "</div>" +
-          (o.scope !== "curriculum" ? "" :
-            '<div class="tiny muted" style="margin-block:6px 12px">' + A.esc((function () {
-              var sc = scopeParts();
-              if (!sc.parts.length) return tr("The whole file you upload, split 20/50/30 across the domains and areas it contains.", "الملف اللي رفعته كله، متقسم 20/50/30 على المجالات والأجزاء اللي فيه.");
-              return tr("Exam scope: " + sc.parts.length + " assigned part(s) of the book.", "المجال: " + sc.parts.length + " جزء محدد من الكتاب.") +
-                (scopeOpenEnd(sc.parts) ? tr(" " + scopeOpenEnd(sc.parts) + " have no end marker, so they run on to the next assigned part.", " " + scopeOpenEnd(sc.parts) + " ملهمش علامة نهاية، فبيمتدوا للجزء المحدد اللي بعدهم.") : "");
-            })()) + "</div>") +
-        "</div>") +
+      /* what the exam will cover, said plainly on the whole-curriculum side */
+      (o.kind !== "part" && scopeParts().parts.length ?
+        '<div class="tiny muted one-scope-note">' + A.esc((function () {
+          var sc = scopeParts();
+          var open = scopeOpenEnd(sc.parts);
+          return tr("Exam scope: " + sc.parts.length + " assigned part(s) of the book.", "المجال: " + sc.parts.length + " جزء محدد من الكتاب.") +
+            (open ? tr(" " + open + " have no end marker, so they run on to the next assigned part.",
+                       " " + open + " ملهمش علامة نهاية، فبيمتدوا للجزء المحدد اللي بعدهم.") : "");
+        })()) + "</div>" : "") +
 
       '<div class="one-field"><label for="oneNote">' + tr("Notes for this exam only", "ملاحظات للامتحان ده") +
         ' <span class="tiny muted">' + tr("(optional, not saved)", "(اختياري، مش بيتحفظ)") + "</span></label>" +
@@ -180,74 +245,23 @@
           "</div>"
         : "") +
 
-      '<div class="one-field"><label>' + tr("Question language", "لغة الأسئلة") + "</label>" +
-        '<div class="seg seg-wide">' +
-          '<button data-act="one:out:en" aria-pressed="' + (outLang(o) === "en") + '">' + tr("English", "إنجليزي") + "</button>" +
-          '<button data-act="one:out:ar" aria-pressed="' + (outLang(o) === "ar") + '">' + tr("Arabic", "عربي") + "</button>" +
-        "</div></div>" +
-
-      '<div class="one-field"><label>' + tr("Order", "الترتيب") + "</label>" +
-        '<div class="seg seg-wide">' +
-          '<button data-act="one:shuffle:on" aria-pressed="' + (o.shuffle !== false) + '">' + tr("Mixed", "مخلوط") + "</button>" +
-          '<button data-act="one:shuffle:off" aria-pressed="' + (o.shuffle === false) + '">' + tr("As generated", "زي ما اتولد") + "</button>" +
-        "</div></div>" +
-
-      '<div class="one-field"><label>' + tr("Time", "الوقت") + "</label>" +
-        '<div class="seg seg-wide">' +
-          '<button data-act="one:time:none" aria-pressed="' + (o.timeMode !== "custom") + '">' + tr("No limit", "بلا حد") + "</button>" +
-          '<button data-act="one:time:custom" aria-pressed="' + (o.timeMode === "custom") + '">' + tr("Custom", "مخصص") + "</button>" +
-        "</div>" +
-        (o.timeMode !== "custom" ? "" :
-          '<div class="row-wrap" style="gap:8px;align-items:center;margin-block-start:8px">' +
-            '<div class="count-ctl">' +
-              '<button class="count-step" type="button" data-act="one:tstep:-1" aria-label="' + tr("One minute fewer", "دقيقة أقل") + '">&minus;</button>' +
-              '<input class="input count-input" id="oneMinutes" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" dir="ltr" value="' + (o.timeMin || 60) + '" data-bind="oneMinutes" aria-label="' + tr("Minutes", "دقايق") + '">' +
-              '<button class="count-step" type="button" data-act="one:tstep:1" aria-label="' + tr("One minute more", "دقيقة أكتر") + '">+</button>' +
-            "</div>" +
-            '<div class="count-presets">' +
-              [30, 60, 90].map(function (n) { return '<button class="btn btn-sm" data-act="one:tpreset:' + n + '">' + n + "</button>"; }).join("") +
-            "</div>" +
-            '<span class="tiny muted">' + tr("minutes", "دقيقة") + "</span>" +
-          "</div>") +
-      "</div>" +
-
-      '<div class="one-field"><label>' + tr("Feedback", "تصحيح الإجابات") + "</label>" +
-        '<div class="seg seg-wide">' +
-          '<button data-act="one:mode:immediate" aria-pressed="' + (o.mode !== "end") + '">' + tr("After each question", "بعد كل سؤال") + "</button>" +
-          '<button data-act="one:mode:end" aria-pressed="' + (o.mode === "end") + '">' + tr("At the end", "في الآخر") + "</button>" +
-        "</div></div>" +
+      advBlock(o) +
 
       (hasKey ? "" :
-        '<div class="one-key"><div class="tiny muted" style="margin-block-end:6px">' +
-          tr("Paste your Gemini API key once. It stays in this browser.", "الصق مفتاح Gemini مرة واحدة. بيفضل في المتصفح ده.") + "</div>" +
-          '<div class="row" style="gap:8px"><input class="input" id="gk" type="password" placeholder="AIza..." dir="ltr" style="flex:1 1 auto">' +
-          '<button class="btn" data-act="gem:save">' + tr("Save", "حفظ") + "</button></div></div>") +
-
-      (function () {
-        /* our own count of what we spent today, from Google's own usage numbers.
-           It is not an official allowance, and the line says so. */
-        if (!window.Gemini || !Gemini.usageState) return "";
-        var u = Gemini.usageState();
-        var tone = u.level === "over" ? "color:var(--bad)" : (u.level === "warn" ? "color:var(--warn)" : "color:var(--muted)");
-        return '<div class="tiny" style="margin-block:10px 2px;' + tone + '">' +
-          A.esc(tr("Tokens today: " + u.spent.toLocaleString() + " of " + u.limit.toLocaleString() + " (" + u.pct + "%)",
-                   "توكنز النهاردة: " + u.spent.toLocaleString() + " من " + u.limit.toLocaleString() + " (" + u.pct + "%)")) +
-          (u.level === "warn" ? A.esc(tr(" · getting close to your daily limit", " · قربت من حدك اليومي")) : "") +
-          (u.level === "over" ? A.esc(tr(" · almost at your daily limit", " · خلاص على حدك اليومي")) : "") +
-          "</div>" +
-          '<div class="tiny muted" style="margin-block-end:10px">' +
-          A.esc(tr("Our own count from each response, not an official Google figure: Google does not report what is left.",
-                   "ده عددنا إحنا من كل رد، مش رقم رسمي من جوجل: جوجل مش بتقول اللي فاضل.")) + "</div>";
-      })() +
+        '<div class="tiny one-nokey">' +
+          tr("No Gemini key on this device yet. ", "مفيش مفتاح Gemini على الجهاز ده لسه. ") +
+          '<button class="linkish" data-act="nav:settings">' + tr("Add it in Settings", "ضيفه من الإعدادات") + "</button>" +
+        "</div>") +
 
       '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' +
         (((o.src === "saved") ? Object.keys(o.sel || {}).length : (o.files && o.files.length)) ? "" : " disabled") + ">" +
         tr("Start", "ابدأ") + "</button>" +
 
-      '<div class="one-foot">' +
-        '<span class="one-saved">' + tr(saved + " questions already saved for this source",
-                                                saved + " سؤال محفوظ للمصدر ده") + "</span>" +
-      "</div>" +
+      (o.files && o.files.length
+        ? '<div class="one-foot"><span class="one-saved">' +
+            tr(saved + " questions already saved for this source", saved + " سؤال محفوظ للمصدر ده") +
+          "</span></div>"
+        : "") +
       (o.message ? '<div class="one-msg">' + A.esc(o.message) + "</div>" : "") +
       (o.offerNew && o.src === "saved" && Object.keys(o.sel || {}).length > 0 && !savedHasQuestions(o)
         ? '<button class="btn btn-block" style="margin-block-start:8px" data-act="one:src:new">' +
@@ -292,20 +306,21 @@
 
   /* the saved sources, with counts, and the parts inside each one */
   function savedList(o) {
-    var srcs = Bank.sources();
-    if (!srcs.length) {
+    var bf = (window.Shared && Shared.lastBackfill) ? Shared.lastBackfill() : null;
+    var gained = (bf && bf.sent > 0 && (Date.now() - (bf.at || 0)) < 600000) ? bf.sent : 0;
+    var bookFile = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
+    /* The two lists never mix. "المنهج كامل" holds the book's questions only;
+       "ملفاتي" holds the part files only. No count adds them together. */
+    var whole = o.kind !== "part";
+    var srcs = whole ? [] : Bank.sources().filter(function (x) { return x.file !== bookFile; });
+    if (!whole && !srcs.length) {
       return '<div class="bank-empty">' + tr("Nothing saved yet. Switch to \"Generate new questions\" and upload a file; what it makes appears here.",
                                             "مفيش محفوظ لسه. حوّل على \"ولّد أسئلة جديدة\" وارفع ملف، واللي هيتولد منه هيظهر هنا.") + "</div>";
     }
-    /* the three pools, named so the difference is obvious: this account's own
-       whole-curriculum questions, everyone's, and this account's own files */
-    var pools = [
+    var pools = whole ? [
       { key: "curriculum-mine", en: "Whole curriculum - my questions", ar: "المنهج كامل — أسئلتي" },
-      { key: "curriculum-all", en: "Whole curriculum - everyone's questions", ar: "المنهج كامل — أسئلة الجميع" },
-      { key: "files", en: "My files", ar: "ملفاتي" }
-    ];
-    var bf = (window.Shared && Shared.lastBackfill) ? Shared.lastBackfill() : null;
-    var gained = (bf && bf.sent > 0 && (Date.now() - (bf.at || 0)) < 600000) ? bf.sent : 0;
+      { key: "curriculum-all", en: "Whole curriculum - everyone's questions", ar: "المنهج كامل — أسئلة الجميع" }
+    ] : [];
     var owner = !!(window.Shared && Shared.isAdmin && Shared.isAdmin());
     var poolRows = pools.map(function (p) {
       var n = (window.Bank && Bank.poolItems) ? Bank.poolItems(p.key).length : 0;
@@ -328,6 +343,7 @@
         "</div>";
     }).join("");
 
+    o.selOrder = srcs.map(function (x) { return x.file; });
     var rows = srcs.map(function (src, i) {
       var chosen = o.sel[src.file] || {};
       /* a file is one unit: it is ticked for the exam or it is not */
@@ -343,7 +359,10 @@
         "</div>" +
         "</div>";
     }).join("");
-    rows = poolRows + rows;
+    var head = whole
+      ? '<div class="bank-head">' + tr("Whole curriculum", "المنهج كامل") + "</div>"
+      : '<div class="bank-head">' + tr("My files", "ملفاتي") + "</div>";
+    rows = head + poolRows + rows;
     var ask = "";
     if (o.srcAsk) {
       if (o.srcAsk.locked) {
@@ -364,7 +383,8 @@
           "</div></div>";
       }
     }
-    return '<div class="bank-list"><div class="bank-head">' + tr("Saved sources", "المصادر المحفوظة") + "</div>" + ask + rows + "</div>";
+    /* one head per list, so which list you are reading is never a guess */
+    return '<div class="bank-list">' + ask + rows + "</div>";
   }
 
   /* every question in the shared pool, each with the owner's delete on it */
@@ -406,7 +426,7 @@
   /* the files already uploaded, kept on the device so one can be generated
      from again without finding it on disk. Taking one out of here leaves the
      questions already made from it alone: they were paid for. */
-  function archiveList(o) {
+  function archiveList(o, asPicks) {
     var arc = o.arc || [];
     if (!arc.length) return "";
     var counts = {};
@@ -427,13 +447,20 @@
       var n = counts[a.name] || 0;
       return '<div class="bank-row' + (picked ? " bank-row-on" : "") + '">' +
         '<div class="bank-line">' +
-          '<label class="bank-pick"><input type="checkbox" data-act="one:arc:' + i + '"' + (picked ? " checked" : "") + ">" +
-            '<span class="bank-name" dir="' + A.dirOf(a.name) + '">' + A.esc(a.name) + "</span>" +
-            '<span class="bank-count">' + (n ? n + " " + tr(n === 1 ? "question" : "questions", "سؤال") + " · " : "") + A.esc(when(a.addedAt)) + "</span></label>" +
+          (asPicks === false
+            ? '<span class="bank-pick bank-pick-plain">' +
+                '<span class="bank-name" dir="' + A.dirOf(a.name) + '">' + A.esc(a.name) + "</span>" +
+                '<span class="bank-count">' + (n ? n + " " + tr(n === 1 ? "question" : "questions", "سؤال") + " · " : "") + A.esc(when(a.addedAt)) + "</span></span>"
+            : '<label class="bank-pick"><input type="checkbox" data-act="one:arc:' + i + '"' + (picked ? " checked" : "") + ">" +
+                '<span class="bank-name" dir="' + A.dirOf(a.name) + '">' + A.esc(a.name) + "</span>" +
+                '<span class="bank-count">' + (n ? n + " " + tr(n === 1 ? "question" : "questions", "سؤال") + " · " : "") + A.esc(when(a.addedAt)) + "</span></label>") +
           '<button class="btn btn-sm btn-ghost bank-x" data-act="one:arcdel:' + i + '" title="' + tr("Remove this file from the archive", "احذف الملف ده من الأرشيف") + '">×</button>' +
         "</div></div>";
     }).join("");
-    return '<div class="bank-list"><div class="bank-head">' + tr("Already uploaded", "مرفوع قبل كده") + "</div>" + ask + rows + "</div>";
+    var head = asPicks === false
+      ? tr("Files you uploaded before", "ملفات رفعتها قبل كده")
+      : tr("Already uploaded", "مرفوع قبل كده");
+    return '<div class="bank-list"><div class="bank-head">' + head + "</div>" + ask + rows + "</div>";
   }
 
   /* taking a file out of the archive. Its questions stay where they are. */
@@ -645,6 +672,9 @@
   A.setOneTime = function (mode, min) { one().timeMode = mode === "custom" ? "custom" : "none"; setTimeMin(min || 60); };
 
   A.oneStart = function () {
+    /* the source kind is the scope: no second control, no way for the two to
+       disagree */
+    one().scope = one().kind === "part" ? "part" : "curriculum";
     var o = one();
 
     /* option 1: test from what is already saved, from the sources and parts
@@ -1215,7 +1245,8 @@
     if (p[1] === "dropdel") { removeFile(parseInt(p[2], 10), true); return; }
     if (p[1] === "dropcancel") { o.dropAsk = null; paint(); return; }
     if (p[1] === "srcdel") {
-      var s1 = Bank.sources()[parseInt(p[2], 10)];
+      var sName = (o.selOrder || [])[parseInt(p[2], 10)];
+      var s1 = (Bank.sources() || []).filter(function (x) { return x.file === sName; })[0];
       if (!s1) return;
       /* the book is not a file he can drop: say so instead of doing nothing */
       if (window.Shared && Shared.isLocked && Shared.isLocked(s1.file)) {
@@ -1302,9 +1333,22 @@
     if (p[1] === "arcaskdel") { var askArc = o.arcAsk; if (askArc) removeArchived(askArc.name); else paint(); return; }
     if (p[1] === "arcaskcancel") { o.arcAsk = null; paint(); return; }
     if (p[1] === "scope") { o.scope = p[2]; o.message = ""; paint(); return; }
+    if (p[1] === "kind") {
+      /* the whole curriculum, or one part of it. Nothing else changes. */
+      o.kind = p[2] === "part" ? "part" : "curriculum";
+      o.scope = o.kind === "part" ? "part" : "curriculum";
+      o.srcAsk = null; o.dropAsk = null; o.message = ""; o.offerNew = false;
+      Object.keys(o.sel || {}).forEach(function (k) {
+        var isPool = k.indexOf("__pool:") === 0;
+        if (o.kind === "part" ? isPool : !isPool) delete o.sel[k];
+      });
+      paint(); return;
+    }
+    if (p[1] === "adv") { o.adv = !o.adv; paint(); return; }
     if (p[1] === "sel") {
       o.offerNew = false;
-      var src = Bank.sources()[parseInt(p[2], 10)];
+      var pickName = (o.selOrder || [])[parseInt(p[2], 10)];
+      var src = (Bank.sources() || []).filter(function (x) { return x.file === pickName; })[0];
       if (!src) return;
       if (o.sel[src.file]) delete o.sel[src.file];
       else o.sel[src.file] = { all: true, parts: {} };
