@@ -354,6 +354,56 @@ window.Shared = (function () {
     });
   }
 
+  /* ------------------------------------------------- the owner's pool delete
+     Every question in the pool, grouped by the file it came from and the
+     account that published it, so the owner can take one file's rows out for
+     good. The owner can only delete pool rows: another account's own device
+     data is out of reach by design, and does not need reaching, because the
+     copies everyone adopted are marked as published and reconcile against the
+     pool on their next load. */
+  function poolFiles(authorId) {
+    if (!canUseShared()) return Promise.resolve([]);
+    return Store.listSharedQuestions().then(function (list) {
+      var by = {};
+      (list || []).forEach(function (q) {
+        if (!q || !q.file) return;
+        if (authorId && q.by && q.by !== authorId) return;
+        var row = by[q.file] || (by[q.file] = { file: q.file, count: 0 });
+        row.count++;
+      });
+      return Object.keys(by).map(function (f) { return by[f]; })
+        .sort(function (a, b) { return b.count - a.count || (a.file < b.file ? -1 : 1); });
+    }).catch(function () { return []; });
+  }
+
+  function deletePoolFile(file, authorId) {
+    var f = String(file || "");
+    if (!f) return Promise.resolve({ deleted: 0 });
+    if (!isAdmin()) return Promise.resolve({ deleted: 0, error: "only the owner can remove pool questions" });
+    return Store.listSharedQuestions().then(function (list) {
+      var hit = (list || []).filter(function (q) {
+        if (!q || q.file !== f) return false;
+        return !authorId || !q.by || q.by === authorId;
+      });
+      var chain = Promise.resolve(), gone = 0;
+      hit.forEach(function (q) {
+        chain = chain.then(function () {
+          return Store.deleteSharedQuestion(q.id).then(function () { gone++; }).catch(function () {});
+        });
+      });
+      return chain.then(function () {
+        /* his own device holds these as his own questions, not as adopted
+           copies, so nothing would drop them there: take them out here too */
+        var mine = (window.Store && Store.currentUser && Store.currentUser()) ? Store.currentUser().id : "";
+        var local = 0;
+        if (mine && (!authorId || authorId === mine) && window.Bank && Bank.removeItem) {
+          hit.forEach(function (q) { if (Bank.removeItem(q.id)) local++; });
+        }
+        return { deleted: gone, local: local };
+      });
+    }).catch(function (e) { return { deleted: 0, error: (e && e.message) || String(e) }; });
+  }
+
   /* Remove a published source for everyone: its questions leave the shared
      pool and the owner's own bank, then a publish makes that the complete
      published set, which members reconcile against on their next load. */
@@ -451,6 +501,8 @@ window.Shared = (function () {
     publishFail: publishFail,
     removePublishedSource: removePublishedSource,
     deleteQuestion: deleteQuestion,
+    poolFiles: poolFiles,
+    deletePoolFile: deletePoolFile,
     backfill: backfill,
     lastBackfill: lastBackfill,
     bookInfo: bookInfo,

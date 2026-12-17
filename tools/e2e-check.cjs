@@ -3056,6 +3056,23 @@ function check(name, cond, extra) {
     memberRes.shape.pct === 100 && memberRes.shape.correct === 1 && memberRes.shape.total === 1 &&
     memberRes.shape.answers === 1 && memberRes.shape.byDomain === true, memberRes);
 
+  /* ------------------------------------- the owner deletes a shared file
+     One action per file, by author, out of the pool; the copies other accounts
+     adopted go on their next load. And a refused result write is shown. */
+  const adminDel = await evalJs(fs.readFileSync(__dirname + "/evals/admin-delete-and-results.js", "utf8"));
+  check("the owner sees each account's shared files with their counts",
+    Array.isArray(adminDel.files) && adminDel.files.length === 2 &&
+    adminDel.files.filter(function (x) { return x.file === "TDBoK-assigned.pdf" && x.count === 2; }).length === 1 &&
+    adminDel.memberFiles.length === 1 && adminDel.memberFiles[0].file === "member-file.pdf", adminDel);
+  check("deleting one file's questions takes exactly those rows out of the pool",
+    adminDel.before === 4 && adminDel.after === 3 && adminDel.deleted.deleted === 1 &&
+    adminDel.bookLeft === 2 && adminDel.otherAuthorLeft === 1, adminDel);
+  check("a member who had adopted one of those rows loses it on the next load",
+    adminDel.memberHadIt === 1 && adminDel.memberAfterSync === 0, adminDel);
+  check("a refused result write keeps the result on screen and says why",
+    adminDel.refusedView === "results" && adminDel.refusedShown === 1 &&
+    adminDel.refusedSaved === 0 && /did not save|permissions/i.test(adminDel.refusedToast), adminDel);
+
   const srcScan = scanSource(__dirname + "/../assets/js");
   /* the scanner has to be able to see the bug it is there for */
   const probe = { a: 1, b: 2, a: 3 };
