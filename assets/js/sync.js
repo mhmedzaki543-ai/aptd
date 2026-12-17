@@ -96,7 +96,9 @@ window.Sync = (function () {
     return {
       save: function (n, p) { return Store.saveUserData(n, p); },
       load: function (n) { return Store.loadUserData(n); },
-      list: function () { return Store.listUserData(); }
+      list: function () { return Store.listUserData(); },
+      listResults: function () { return Store.listResults(); },
+      saveResult: function (r) { return Store.saveResult(r); }
     };
   }
 
@@ -163,6 +165,63 @@ window.Sync = (function () {
     schedule();
   }
 
+  /* ------------------------------------------------------------- results
+     Before cloud mode, every exam a person took was saved on this device under
+     "res.<local id>", one key per account that ever signed in here. A new
+     cloud account reads its results from users/<uid>/results, which starts
+     empty, so those exams look lost while sitting right there in the browser.
+     They are carried up on the first sign-in: every key that looks like a
+     local results key, merged by id, skipping what the account already has,
+     and the device copies are left exactly where they are. */
+  var RESULTS_PREFIX = "aptd.v1.res.";
+
+  function localResultKeys() {
+    var out = [];
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf(RESULTS_PREFIX) === 0) out.push(k);
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  function localResults() {
+    var all = [], ids = {};
+    localResultKeys().forEach(function (k) {
+      var arr = [];
+      try { arr = JSON.parse(localStorage.getItem(k) || "[]") || []; } catch (e) { arr = []; }
+      (arr || []).forEach(function (r) {
+        if (!r || !r.id || ids[r.id]) return;
+        ids[r.id] = 1;
+        all.push(r);
+      });
+    });
+    return all;
+  }
+
+  function carryResults() {
+    var a = adapter();
+    var mine = localResults();
+    if (!a.listResults || !a.saveResult) return Promise.resolve({ unsupported: true, added: 0, total: mine.length });
+    if (!mine.length) { return Promise.resolve({ added: 0, total: 0, alreadyThere: 0 }); }
+    return a.listResults().then(function (remote) {
+      var have = {};
+      (remote || []).forEach(function (r) { if (r && r.id) have[r.id] = 1; });
+      var add = mine.filter(function (r) { return !have[r.id]; });
+      return Promise.all(add.map(function (r) { return a.saveResult(r); })).then(function () {
+        var st = readState();
+        st.results = { state: "synced", at: Date.now(), err: "",
+                       carried: ((st.results && st.results.carried) || 0) + add.length };
+        writeState(st);
+        return { added: add.length, total: mine.length, alreadyThere: mine.length - add.length };
+      });
+    }).catch(function (e) {
+      mark("results", "failed", (e && e.message) || e);
+      return { added: 0, total: mine.length, error: (e && e.message) || String(e) };
+    });
+  }
+
   /* -------------------------------------------------------------- sign-in
      The first time an account sees this device: anything here that the
      account does not have goes up. Anything the account has and this device
@@ -205,12 +264,17 @@ window.Sync = (function () {
         return { name: n, failed: true, error: (e && e.message) || String(e) };
       });
     })).then(function (res) {
-      var out = { results: res };
+      var out = { items: res };
       out.pushed = res.filter(function (r) { return r.pushed; }).length;
       out.pulled = res.filter(function (r) { return r.pulled; }).length;
       out.conflicts = res.filter(function (r) { return r.conflict; }).length;
       out.failed = res.filter(function (r) { return r.failed; }).length;
-      return out;
+      return carryResults().then(function (r) {
+        out.carried = r.added || 0;
+        out.resultsOnDevice = r.total || 0;
+        out.resultsFailed = r.error ? 1 : 0;
+        return out;
+      });
     });
   }
 
@@ -219,7 +283,7 @@ window.Sync = (function () {
     var st = readState();
     var items = {};
     var pending = 0, failed = 0, lastAt = 0;
-    ITEMS.concat([{ name: "sources" }]).forEach(function (it) {
+    ITEMS.concat([{ name: "sources" }, { name: "results" }]).forEach(function (it) {
       var s = st[it.name] || { state: mode() === "firebase" ? "waiting" : "local", at: 0, err: "" };
       items[it.name] = s;
       if (s.state === "pending") pending++;
@@ -230,6 +294,7 @@ window.Sync = (function () {
     try { conflicts = JSON.parse(localStorage.getItem(CONFLICT_KEY) || "[]") || []; } catch (e) { conflicts = []; }
     return {
       mode: mode(),
+      carried: (st.results && st.results.carried) || 0,
       signedIn: signedIn(),
       items: items,
       pending: pending,
@@ -280,6 +345,8 @@ window.Sync = (function () {
     touch: touch,
     flush: flush,
     onSignIn: onSignIn,
+    carryResults: carryResults,
+    localResults: localResults,
     status: status,
     /* tests only */
     _forceMode: function (m, user) { forced = m || null; forcedUser = !!user; },

@@ -46,7 +46,24 @@ window.Backup = (function () {
       bank: bank || {},
       settings: settingsNow(),
       results: (function () {
-        try { return JSON.parse(localStorage.getItem("aptd.v1.res." + sessionId()) || "[]"); } catch (e) { return []; }
+        /* every results key on this device, whichever local account wrote it:
+           exams taken before cloud mode must still land in a backup */
+        var all = [], ids = {};
+        try {
+          for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (!k || k.indexOf("aptd.v1.res.") !== 0) continue;
+            var arr = [];
+            try { arr = JSON.parse(localStorage.getItem(k) || "[]") || []; } catch (e) { arr = []; }
+            (arr || []).forEach(function (r) {
+              if (!r || !r.id || ids[r.id]) return;
+              ids[r.id] = 1;
+              all.push(r);
+            });
+          }
+        } catch (e) {}
+        all.sort(function (a, b) { return (b.finishedAt || 0) - (a.finishedAt || 0); });
+        return all;
       })(),
       /* the sources are the files inside the bank; carried here so the file
          reads as what it is, and so a reader can see them without parsing */

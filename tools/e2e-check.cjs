@@ -1642,6 +1642,8 @@ function check(name, cond, extra) {
     var LS = function(k){ try { return localStorage.getItem(k); } catch(e){ return null; } };
     var LSS = function(k,v){ try { localStorage.setItem(k,v); } catch(e){} };
     try { localStorage.setItem('aptd.bank.v2','{}'); } catch(e){}
+    var clearRes = function(){ var ks=[]; try { for (var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if (k && k.indexOf('aptd.v1.res.')===0) ks.push(k); } } catch(e){} ks.forEach(function(k){ try { localStorage.removeItem(k); } catch(e){} }); return ks.length; };
+    clearRes();
     try { localStorage.setItem('aptd.v1.session', JSON.stringify('local-user')); } catch(e){}
     try { localStorage.setItem('aptd.v1.res.local-user','[]'); } catch(e){}
 
@@ -1726,6 +1728,7 @@ function check(name, cond, extra) {
      real: nothing here talks to Firebase, and the app stays in local mode. */
   const syncRun = await evalJs(`(async function(){
     var out = {};
+    var clearRes = function(){ var ks=[]; try { for (var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if (k && k.indexOf('aptd.v1.res.')===0) ks.push(k); } } catch(e){} ks.forEach(function(k){ try { localStorage.removeItem(k); } catch(e){} }); return ks.length; };
     out.modeFlag = (window.APTD_CONFIG && APTD_CONFIG.mode) || "local";
     out.modeOverride = !!window.APTD_MODE_OVERRIDE;
     out.storeMode = Store.mode();
@@ -1834,6 +1837,49 @@ function check(name, cond, extra) {
     out.conflict = {conflicts: conf.conflicts, local: localStorage.getItem('aptd.instr.v1'),
                     remote: store5.instr.payload, keptAside: Sync.status().conflicts};
 
+    /* 7. a returning user: the device holds exams under an old local id and
+       the account already holds one of them plus one of its own */
+    Sync._reset();
+    var store7 = {},
+        remoteResults = [{id:'r-remote', finishedAt:5000, total:10, correct:6}],
+        saved7 = [];
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ store7[n] = {name:n, payload:p}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store7[n] || null); },
+      list: function(){ return Promise.resolve([]); },
+      listResults: function(){ return Promise.resolve(remoteResults.slice()); },
+      saveResult: function(r){ saved7.push(r.id); remoteResults.push(r); return Promise.resolve(true); }
+    });
+    clearRes();
+    try {
+      localStorage.setItem('aptd.v1.res.local-old', JSON.stringify([
+        {id:'r-old-1', finishedAt:1000, total:10, correct:5},
+        {id:'r-remote', finishedAt:5000, total:10, correct:6}
+      ]));
+      localStorage.setItem('aptd.v1.res.local-second', JSON.stringify([
+        {id:'r-old-2', finishedAt:2000, total:20, correct:14}
+      ]));
+    } catch(e){}
+    var back = await Sync.onSignIn();
+    var keysStill = [];
+    try { for (var i=0;i<localStorage.length;i++){ var kk=localStorage.key(i); if (kk && kk.indexOf('aptd.v1.res.')===0) keysStill.push(kk); } } catch(e){}
+    out.returning = {carried: back.carried, onDevice: back.resultsOnDevice,
+                     saved: saved7.slice().sort(),
+                     remoteNow: remoteResults.map(function(r){return r.id;}).sort(),
+                     localKeys: keysStill.sort(),
+                     localOne: (JSON.parse(localStorage.getItem('aptd.v1.res.local-old')||'[]')||[]).length,
+                     statusCarried: Sync.status().carried};
+
+    /* 8. the card says it happened */
+    var cardCarried = App.syncCard();
+    out.cardSaysCarried = /carried over|\u0627\u062a\u0646\u0642\u0644/.test(cardCarried);
+
+    /* 9. a backup taken now still contains those stranded exams */
+    var dump9 = Backup.collect();
+    out.backupIds = (dump9.results || []).map(function(r){return r.id;}).sort();
+    Sync._reset();
+
     /* 7. the card says which of the two situations he is in */
     Sync._reset();
     var cardLocal = App.syncCard();
@@ -1867,6 +1913,17 @@ function check(name, cond, extra) {
     syncRun.conflict.remote === "this device words" && syncRun.conflict.keptAside >= 1, syncRun.conflict);
   check("the Settings card says whether the data is on the device or on the account",
     syncRun.cards.local === true && syncRun.cards.remote === true, syncRun.cards);
+  check("a returning user's past exams are carried up, and the ones the account already had are not duplicated",
+    syncRun.returning.carried === 2 && syncRun.returning.onDevice === 3 &&
+    JSON.stringify(syncRun.returning.saved) === JSON.stringify(["r-old-1","r-old-2"]) &&
+    JSON.stringify(syncRun.returning.remoteNow) === JSON.stringify(["r-old-1","r-old-2","r-remote"]), syncRun.returning);
+  check("the device keeps its own results keys untouched",
+    JSON.stringify(syncRun.returning.localKeys) === JSON.stringify(["aptd.v1.res.local-old","aptd.v1.res.local-second"]) &&
+    syncRun.returning.localOne === 2, syncRun.returning);
+  check("the card reports how many past results were carried over",
+    syncRun.cardSaysCarried === true && syncRun.returning.statusCarried === 2, syncRun.returning);
+  check("a backup taken now still contains those stranded exams",
+    JSON.stringify(syncRun.backupIds) === JSON.stringify(["r-old-1","r-old-2","r-remote"]), syncRun.backupIds);
 
   /* ------------------------------------------------- auth wiring and mode
      Two bugs shipped to him at once: the Google button had a handler and no
