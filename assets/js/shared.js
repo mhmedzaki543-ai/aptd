@@ -152,6 +152,56 @@ window.Shared = (function () {
 
   function lastBackfill() { return json(BACKFILL_KEY) || null; }
 
+  /* ------------------------------------------------------- the book, central
+     One copy of the whole curriculum's text in Firestore, so a colleague can
+     generate whole-curriculum questions without ever uploading the book. The
+     owner sends it once; every device keeps it in its archive after the first
+     read, so it is downloaded once per device, not once per exam. */
+  var BOOK_KEY = "__book__";
+
+  var BOOK_INFO = null;
+  function bookInfo() {
+    if (BOOK_INFO) return BOOK_INFO;
+    if (!canUseShared()) return Promise.resolve(null);
+    BOOK_INFO = Store.loadBookText().then(function (doc) {
+      return doc && doc.text ? { name: doc.name || curriculumFile() || "", chars: doc.chars } : null;
+    }).catch(function () { return null; });
+    return BOOK_INFO;
+  }
+  function bookInfoReset() { BOOK_INFO = null; }
+
+  function bookText() {
+    function fromCentre() {
+      if (!canUseShared()) return Promise.resolve(null);
+      return Store.loadBookText().then(function (doc) {
+        if (!doc || !doc.text) return null;
+        var rec = { name: BOOK_KEY, label: doc.name || curriculumFile() || "", text: doc.text };
+        if (window.Archive) return Archive.put(rec).then(function () { return { name: rec.label, text: doc.text }; });
+        return { name: rec.label, text: doc.text };
+      }).catch(function () { return null; });
+    }
+    if (!window.Archive) return fromCentre();
+    return Archive.get(BOOK_KEY).then(function (rec) {
+      if (rec && rec.text) return { name: rec.label || curriculumFile() || "", text: rec.text };
+      return fromCentre();
+    }).catch(fromCentre);
+  }
+
+  /* the owner's device sends the book once, without being asked, when it holds
+     the text already. Nothing else ever writes it. */
+  function seedBook() {
+    if (!canUseShared() || !isAdmin()) return Promise.resolve({ skipped: true });
+    var name = curriculumFile();
+    if (!name || !window.Archive) return Promise.resolve({ skipped: true });
+    return Archive.get(name).then(function (rec) {
+      if (!rec || !rec.text) return { none: true };
+      return Store.loadBookText().then(function (doc) {
+        if (doc && doc.text && doc.chars === rec.text.length && doc.name === name) return { same: true };
+        return Store.saveBookText(rec.text, name).then(function (r) { BOOK_INFO = null; return { sent: true, chars: r.chars }; });
+      });
+    }).catch(function (e) { return { error: (e && e.message) || String(e) }; });
+  }
+
   /* ------------------------------------------------------------- the roles */
   function isAdmin() {
     try { return !!(window.Store && Store.isAdmin && Store.isAdmin()); } catch (e) { return false; }
@@ -189,6 +239,7 @@ window.Shared = (function () {
     if (!canUseShared()) return Promise.resolve({ skipped: true });
     return syncBank().then(function (bank) {
       return backfill(bank && bank.ids).then(function (bf) {
+      if (isAdmin()) { try { seedBook(); } catch (e) {} }
       if (isAdmin() && instrShared()) { try { syncSharedInstr(); } catch (e) {} }
       return adopt().then(function (rest) {
         noteState({
@@ -402,6 +453,10 @@ window.Shared = (function () {
     deleteQuestion: deleteQuestion,
     backfill: backfill,
     lastBackfill: lastBackfill,
+    bookInfo: bookInfo,
+    bookInfoReset: bookInfoReset,
+    bookText: bookText,
+    seedBook: seedBook,
     instrShared: instrShared,
     setInstrShared: setInstrShared,
     syncSharedInstr: syncSharedInstr,

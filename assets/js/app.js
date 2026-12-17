@@ -369,6 +369,9 @@ window.App = (function () {
           A.navBtn("library") + A.navBtn("settings")) + "</nav>" +
       "</header>" +
       '<main class="container">' + body + "</main>" +
+      (window.APTD_BUILD ? '<div class="build-line">' +
+        (A.s.lang === "ar" ? "\u0627\u0644\u0625\u0635\u062f\u0627\u0631 " : "Build ") +
+        '<span dir="ltr">' + A.esc(window.APTD_BUILD) + "</span></div>" : "") +
       (A.chatHtml ? A.chatHtml() : "") +
     "</div>";
   };

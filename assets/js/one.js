@@ -9,7 +9,8 @@
 
   s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "part", plan: null, bankKey: "", savedUsed: 0, shuffle: true,
     timeMode: "none", timeMin: 60,
-    arc: [], arcAsk: null, arcLoaded: false, poolOpen: false, poolAsk: null };
+    arc: [], arcAsk: null, arcLoaded: false, poolOpen: false, poolAsk: null,
+    book: null, bookLoaded: false };
   /* the last time setting is remembered on the device, like the other controls */
   try {
     var savedTime = JSON.parse(localStorage.getItem("aptd.time.v1") || "null");
@@ -49,7 +50,11 @@
       if (!String(text).trim()) return null;
       e.text = text;
       return Archive.put({ name: e.name, text: text, size: (e.file && e.file.size) || 0, pages: (r && r.pages) || null });
-    }).then(function () { return loadArchive(); }).then(function () { repaintQuiet(); }).catch(function () {});
+    }).then(function () {
+      /* the owner's device sends the book to the centre once, by itself */
+      if (window.Shared && Shared.seedBook) { try { Shared.seedBook(); } catch (x) {} }
+      return loadArchive();
+    }).then(function () { repaintQuiet(); }).catch(function () {});
   }
   /* a background repaint must never steal the cursor from a field he is in */
   function repaintQuiet() {
@@ -71,6 +76,11 @@
     if (o.src !== "saved" && !o.arcLoaded && window.Archive) {
       o.arcLoaded = true;
       loadArchive().then(function () { repaintQuiet(); });
+    }
+    /* and so is the book the centre holds, if there is one */
+    if (o.src !== "saved" && !o.bookLoaded && window.Shared && Shared.bookInfo) {
+      o.bookLoaded = true;
+      Shared.bookInfo().then(function (b) { o.book = b; repaintQuiet(); });
     }
     var hasKey = window.Gemini && Gemini.hasKey();
     var names = (o.files || []).map(function (f) { return A.esc(nameOf(f)); }).join(" · ");
@@ -113,6 +123,7 @@
             "</div></div>"
           : "") +
 
+        bookList(o) +
         archiveList(o)) +
 
       '<div class="seg seg-wide">' +
@@ -371,6 +382,23 @@
         '<button class="q-del" data-act="one:qdel:' + i + '" aria-label="' + tr("Delete this question", "احذف السؤال ده") + '">&times;</button></div>';
     }).join("");
     return '<div class="q-list">' + rows + "</div>";
+  }
+
+  /* The book from the centre: a colleague generates whole-curriculum
+     questions from it without ever uploading anything. Hidden once this device
+     already holds the book itself. */
+  function bookList(o) {
+    var b = o.book;
+    if (!b || !b.name) return "";
+    /* hidden only when this device already holds the book's own text */
+    if ((o.arc || []).some(function (a) { return a.name === b.name; })) return "";
+    var picked = (o.files || []).some(function (x) { return nameOf(x) === b.name; });
+    return '<div class="bank-list"><div class="bank-head">' + tr("The book", "المنهج") + "</div>" +
+      '<div class="bank-row' + (picked ? " bank-row-on" : "") + '"><div class="bank-line">' +
+        '<label class="bank-pick"><input type="checkbox" data-act="one:book"' + (picked ? " checked" : "") + ">" +
+          '<span class="bank-name" dir="' + A.dirOf(b.name) + '">' + A.esc(b.name) + "</span>" +
+          '<span class="bank-count">' + tr("from the centre, no upload", "من المركز، من غير رفع") + "</span></label>" +
+      "</div></div></div>";
   }
 
   /* the files already uploaded, kept on the device so one can be generated
@@ -1224,6 +1252,25 @@
       Shared.deleteQuestion(ask.id).then(function (r) {
         o.message = (r && r.error) ? tr("Could not delete it: " + r.error, "مقدرتش أحذفه: " + r.error) : "";
         paint();
+      });
+      return;
+    }
+    if (p[1] === "book") {
+      var bookName = (o.book && o.book.name) || "";
+      if (!bookName) return;
+      if ((o.files || []).some(function (x) { return nameOf(x) === bookName; })) {
+        o.files = (o.files || []).filter(function (x) { return nameOf(x) !== bookName; });
+        o.message = ""; paint(); return;
+      }
+      Shared.bookText().then(function (got) {
+        if (!got || !got.text) {
+          o.message = tr("The book is not in the centre yet.", "المنهج لسه مش في المركز.");
+          paint(); return;
+        }
+        o.files = (o.files || []).concat([{ name: got.name || bookName, text: got.text }]);
+        /* the book is the whole curriculum: picking it means that scope */
+        o.scope = "curriculum";
+        o.message = ""; paint();
       });
       return;
     }

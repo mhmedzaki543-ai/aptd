@@ -114,6 +114,16 @@
               '<div class="card-sub">' + A.esc(tr(Shared.state().backfillFailed + " question(s) were refused. They stay on your account, and the site tries again on the next load. What it got: " + (Shared.state().backfillError || "no reason given"),
                                                        Shared.state().backfillFailed + " سؤال اترفضوا. هما لسه على حسابك، والموقع بيحاول تاني مع كل تحميل. اللي جاله: " + (Shared.state().backfillError || "مفيش سبب واضح"))) + "</div></div>"
           : "") +
+        (window.Shared && Shared.isAdmin && Shared.isAdmin()
+          ? '<div class="card"><div class="card-title">' + tr("The book, for everyone", "المنهج للجميع") + "</div>" +
+              '<div class="card-sub">' + tr("Colleagues generate whole-curriculum questions from this copy, so nobody has to upload the book again. If this device already holds the book, the site sends it by itself when the page loads; otherwise send it here once.",
+                                            "زمايلك بيولّدوا أسئلة المنهج كامل من النسخة دي، فمحدش محتاج يرفع الكتاب تاني. لو الكتاب موجود على الجهاز ده، الموقع بيبعته لوحده مع التحميل؛ غير كده ابعته من هنا مرة واحدة.") + "</div>" +
+              '<div class="row" style="margin-block-start:10px;gap:8px;align-items:center">' +
+                '<label class="btn btn-sm" for="seedBookFile">' + A.icon("upload", 14) + " " + tr("Send the book once", "ابعت المنهج مرة واحدة") + "</label>" +
+                '<input type="file" id="seedBookFile" class="hide" data-file="seedbook" accept=".pdf,.docx,.txt">' +
+                '<span class="tiny muted">' + tr("Once, and never again.", "مرة واحدة وخلاص.") + "</span>" +
+              "</div></div>"
+          : "") +
         A.geminiCard() +
         '<div class="card"><div class="card-title">' + tr("Your sources", "مصادرك") + "</div>" +
           '<div class="card-sub">' + tr("The coach's published book is fixed: it cannot be removed or replaced. Anything you upload is yours to remove.",
@@ -475,6 +485,22 @@
   });
 
   document.addEventListener("change", function (e) {
+    if (e.target && e.target.getAttribute && e.target.getAttribute("data-file") === "seedbook") {
+      var sb = (e.target.files || [])[0];
+      if (!sb) return;
+      var out = A.s.one && A.s.one.book;
+      Gemini.extract(sb).then(function (r) {
+        var text = (r && r.text) || "";
+        if (!String(text).trim()) { A.toast(tr("That file has no text the site can read.", "الملف ده مفيهوش نص ينفع الموقع يقراه.")); return null; }
+        return Store.saveBookText(text, sb.name).then(function () {
+          A.toast(tr("The book is in the centre now. Nobody uploads it again.", "المنهج بقى في المركز. محدش هيرفعه تاني."));
+          if (window.Shared && Shared.bookInfoReset) Shared.bookInfoReset();
+          if (A.s.one) { A.s.one.book = null; A.s.one.bookLoaded = false; }
+          A.render();
+        });
+      }).catch(function (err) { A.toast((err && err.message) || String(err)); });
+      return;
+    }
     if (e.target && e.target.getAttribute && e.target.getAttribute("data-file") === "backup") {
       var bf = e.target.files && e.target.files[0];
       if (!bf) return;

@@ -2869,6 +2869,193 @@ function check(name, cond, extra) {
     awayRun.bookSays === true && awayRun.bookHasDelete === false &&
     awayRun.bookStillListed === true && awayRun.bookQuestions === 2, awayRun);
 
+  /* ------------------------------------------------- the book in the centre
+     One copy of the whole curriculum's text, written once by the owner and
+     read by every active account, so a colleague generates from the book
+     without ever uploading it. */
+  const bookStore = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {}, reads = 0;
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, d) { docs[ref.path] = JSON.parse(JSON.stringify(d)); return Promise.resolve(true); },
+        getDoc: function (ref) { var d = docs[ref.path]; return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } }); },
+        getDocs: function (col) {
+          if (col.path === 'book') reads++;
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs, reads: function () { return reads; } };
+    }
+    ['aptd.bank.v2','aptd.shared.bankcache.v1','aptd.shared.backfill.v1','aptd.shared.state.v1',
+     'aptd.shared.meta.v1','aptd.shared.instrshare.v1','aptd.instr.shared.v1']
+      .forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    try { await Archive.clear(); } catch (e) {}
+    Bank.clear();
+
+    var f = fakeFire();
+    var coach = { id: 'u-coach', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+    var member = { id: 'u-m', name: 'M', login: 'm@example.com' };
+
+    /* a book long enough to need two chunks */
+    var text = 'The curriculum. '.repeat(45000);   /* ~720,000 characters */
+    out.chars = text.length;
+
+    /* only the owner may send it */
+    Store._testSession('firebase', member, f.mod, {});
+    var memberErr = '';
+    try { await Store.saveBookText(text, 'TDBoK-assigned.pdf'); } catch (e) { memberErr = e.message || String(e); }
+    out.memberRefused = memberErr;
+
+    Store._testSession('firebase', coach, f.mod, {});
+    var saved = await Store.saveBookText(text, 'TDBoK-assigned.pdf');
+    out.chunks = Object.keys(f.docs).filter(function (k) { return k.indexOf('book/') === 0; }).length;
+    out.savedChunks = saved.chunks;
+
+    /* a member reads it back, whole */
+    Store._testSession('firebase', member, f.mod, {});
+    var got = await Store.loadBookText();
+    out.readBack = !!got && got.chars === text.length && got.text === text && got.name === 'TDBoK-assigned.pdf';
+
+    /* and the device keeps it: the second read does not go to Firestore */
+    var before = f.reads();
+    var first = await Shared.bookText();
+    var second = await Shared.bookText();
+    out.firstName = first && first.name;
+    out.cachedSame = !!second && second.text === text;
+    out.readsAfterTwo = f.reads() - before;
+
+    Store._testSession('local', null);
+    Bank.clear();
+    try { await Archive.clear(); } catch (e) {}
+    return out;
+  })()`);
+  check("only the owner can put the book in the centre",
+    /only the owner/.test(bookStore.memberRefused || "") && bookStore.savedChunks === 2 && bookStore.chunks === 2, bookStore);
+  check("any active account reads the whole book back, however it was chunked",
+    bookStore.readBack === true && bookStore.firstName === "TDBoK-assigned.pdf", bookStore);
+  check("the device keeps the book after the first read instead of downloading it again",
+    bookStore.cachedSame === true && bookStore.readsAfterTwo === 1, bookStore);
+
+  /* a member with nothing uploaded generates from the book, and from the pool */
+  const bookGen = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, d) { docs[ref.path] = JSON.parse(JSON.stringify(d)); return Promise.resolve(true); },
+        getDoc: function (ref) { var d = docs[ref.path]; return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } }); },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    function q(id, stem) {
+      return { id: id, stem: stem, file: 'TDBoK-assigned.pdf', part: 1, level: 'easy', pool: 'curriculum',
+               by: 'u-coach', options: ['a','b','c','d'], answer: 0, why: ['r','w','w','w'], concept: 'c', keys: [], tip: 't' };
+    }
+    ['aptd.bank.v2','aptd.shared.bankcache.v1','aptd.shared.backfill.v1','aptd.shared.state.v1',
+     'aptd.shared.meta.v1','aptd.shared.instrshare.v1','aptd.instr.shared.v1']
+      .forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    try { await Archive.clear(); } catch (e) {}
+    Bank.clear();
+
+    var f = fakeFire();
+    var member = { id: 'u-m', name: 'M', login: 'm@example.com' };
+    f.docs['book/0'] = { i: 0, total: 1, name: 'TDBoK-assigned.pdf', by: 'u-coach',
+      text: 'Needs assessment decides what the training has to solve. '.repeat(200) };
+    f.docs['sharedBank/q-1'] = { by: 'u-coach', item: q('q-1', 'Which step comes first when a team scopes a learning need in practice?') };
+    f.docs['sharedBank/q-2'] = { by: 'u-coach', item: q('q-2', 'Which evidence shows a learning need is real for a whole team?') };
+
+    Store._testSession('firebase', member, f.mod, {});
+    await Shared.onLoad();
+    out.memberBank = Bank.items().length;
+
+    App.s.user = { name: 'M', login: 'm@example.com' };
+    App.s.one.src = 'new'; App.s.one.srcTouched = true; App.s.one.files = [];
+    App.s.one.arcLoaded = false; App.s.one.bookLoaded = false; App.s.one.book = null;
+    App.s.one.count = 1; App.s.one.level = 'easy';
+    App.go('builder');
+    for (var i = 0; i < 40 && !document.querySelector('[data-act="one:book"]'); i++) {
+      await new Promise(function (r) { setTimeout(r, 100); });
+    }
+    out.bookRow = !!document.querySelector('[data-act="one:book"]');
+    out.bookRowSaysNoUpload = document.body.innerText.indexOf('no upload') >= 0;
+
+    document.querySelector('[data-act="one:book"]').click();
+    for (var j = 0; j < 40 && !(App.s.one.files || []).length; j++) { await new Promise(function (r) { setTimeout(r, 100); }); }
+    out.picked = (App.s.one.files || []).length;
+    out.pickedHasText = !!(App.s.one.files[0] && typeof App.s.one.files[0].text === 'string' && App.s.one.files[0].text.length > 100);
+
+    Gemini.setKey('stub-key');
+    var bodies = [];
+    window.fetch = function (url, opts) {
+      bodies.push(JSON.parse(opts.body).contents[0].parts[0].text);
+      var items = [{stem:'A sales team keeps missing its targets after a full week of training; which action comes first?',options:['Check whether the cause is a skill gap at all','Repeat the same week of training','Add a second week of training','Change the sales targets'],answer:0,why:['A gap that is not about skill will not close with training','Repeating the same content repeats the same result','More of the wrong solution costs more and fixes nothing','Changing the target hides the problem instead of solving it'],concept:'Before designing any solution, find out whether the gap is skill, environment or expectation.',keys:[{term:'needs assessment', gloss:'the meaning of needs assessment in this situation'},{term:'gap', gloss:'the meaning of gap in this situation'},{term:'training', gloss:'the meaning of training in this situation'},{term:'role', gloss:'the meaning of role in this situation'},{term:'solve', gloss:'the meaning of solve in this situation'}],domain:'professional',stmt:'3.2.4',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}];
+      var body = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: items }) }] } }] });
+      return Promise.resolve({ ok: true, text: function () { return Promise.resolve(body); } });
+    };
+    App.oneStart();
+    for (var k = 0; k < 80 && App.s.one.phase === 'gen'; k++) { await new Promise(function (r) { setTimeout(r, 100); }); }
+    out.genPhase = App.s.one.phase;
+    out.promptHasBook = (bodies[0] || '').indexOf('Needs assessment decides what the training has to solve') >= 0;
+
+    /* and from saved questions alone: no file, no key needed */
+    App.s.one.phase = 'setup'; App.s.one.files = []; App.s.one.src = 'saved'; App.s.one.srcTouched = true;
+    App.s.one.sel = { '__pool:curriculum-all': { all: true } }; App.s.exam = null;
+    App.go('builder');
+    var startBtn = document.querySelector('[data-act="one:start"]');
+    out.startEnabled = !!startBtn && !startBtn.disabled;
+    App.oneStart();
+    out.savedPhase = App.s.one.phase;
+    out.savedQuestions = (App.s.exam && App.s.exam.questions || []).length;
+
+    Store._testSession('local', null);
+    Bank.clear();
+    try { await Archive.clear(); } catch (e) {}
+    return out;
+  })()`);
+  check("a member who uploaded nothing sees the book and can pick it",
+    bookGen.bookRow === true && bookGen.bookRowSaysNoUpload === true &&
+    bookGen.picked === 1 && bookGen.pickedHasText === true, bookGen);
+  check("whole-curriculum generation runs from the centre's book",
+    bookGen.genPhase === "exam" && bookGen.promptHasBook === true, bookGen);
+  check("generating from saved questions needs no file at all",
+    bookGen.startEnabled === true && bookGen.savedPhase === "exam" && bookGen.savedQuestions >= 1, bookGen);
+
+  /* --------------------------------------- a member's own results
+     A finished exam has to land under the member's own account and show on
+     their own Results tab. This drives the real exam screen and the real
+     finish, with a fake Firestore, signed in as a member. */
+  const memberRes = await evalJs(fs.readFileSync(__dirname + "/evals/member-results.js", "utf8"));;
+  check("a member's finished exam is written under their own account, not the owner's",
+    memberRes.hasFinish === true && memberRes.mine === 1 && memberRes.others === 0, memberRes);
+  check("the member's own Results tab shows it, with the shape the view reads",
+    memberRes.inApp === 1 && memberRes.readBack === 1 && memberRes.tabShows === true &&
+    memberRes.shape.pct === 100 && memberRes.shape.correct === 1 && memberRes.shape.total === 1 &&
+    memberRes.shape.answers === 1 && memberRes.shape.byDomain === true, memberRes);
+
   const srcScan = scanSource(__dirname + "/../assets/js");
   /* the scanner has to be able to see the bug it is there for */
   const probe = { a: 1, b: 2, a: 3 };
@@ -2876,6 +3063,17 @@ function check(name, cond, extra) {
   check("the duplicate-key scan covers every script and finds none",
     srcScan.files >= 15 && srcScan.dupKeys.length === 0, srcScan);
   check("nothing compares the mode function to a string", srcScan.badCompare.length === 0, srcScan.badCompare);
+
+  /* a deploy must never be served stale: one token, on every local asset, and
+     the same token shown in the page */
+  const html = fs.readFileSync(__dirname + "/../index.html", "utf8");
+  const token = (html.match(/window\.APTD_BUILD="([^"]+)"/) || [])[1] || "";
+  const bareRefs = html.match(/(src|href)="\.\/(config\.js|assets\/(js|css)\/[^"?]+)"/g) || [];
+  const stamped = token ? html.split("?v=" + token).length - 1 : 0;
+  check("every local script and stylesheet carries the build token",
+    token.length >= 8 && bareRefs.length === 0 && stamped >= 25, {token: token, bare: bareRefs, stamped: stamped});
+  const stampShown = await evalJs("(function(){ var n=document.querySelector('.build-line'); return n ? n.textContent.trim() : ''; })()");
+  check("the page shows which build it is running", typeof stampShown === "string" && stampShown.indexOf(token) >= 0, {shown: stampShown, token: token});
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

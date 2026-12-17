@@ -41,7 +41,7 @@ window.Archive = (function () {
   function put(rec) {
     if (!rec || !rec.name || typeof rec.text !== "string") return Promise.resolve(false);
     var row = {
-      name: String(rec.name).slice(0, 160), text: rec.text,
+      name: String(rec.name).slice(0, 160), text: rec.text, label: String(rec.label || "").slice(0, 160),
       size: rec.size || 0, pages: rec.pages || null, addedAt: rec.addedAt || Date.now()
     };
     return tx("readwrite", function (store) {
@@ -68,7 +68,11 @@ window.Archive = (function () {
         var cur = ev.target.result;
         if (!cur) return;
         var v = cur.value;
-        box.result.push({ name: v.name, size: v.size || 0, addedAt: v.addedAt || 0, chars: (v.text || "").length });
+        /* records starting with __ are kept for the app itself, not shown as
+           files the person uploaded */
+        if (String(v.name || "").indexOf("__") !== 0) {
+          box.result.push({ name: v.name, size: v.size || 0, addedAt: v.addedAt || 0, chars: (v.text || "").length });
+        }
         cur.continue();
       };
       return box;

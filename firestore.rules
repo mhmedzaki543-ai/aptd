@@ -77,6 +77,14 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    /* The book's text, kept in the centre so any active account can generate
+       whole-curriculum questions without uploading it. The owner writes it;
+       everyone active reads it; a disabled account is refused. */
+    match /book/{doc} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
     /* The question bank and the site settings: readable by signed-in active
        accounts only, writable by the owner only. This is what keeps the study
        content behind a sign-in. */

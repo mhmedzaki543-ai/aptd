@@ -476,6 +476,62 @@ window.Store = (function () {
       return Promise.resolve({ name: u.name, email: u.login, role: api.isAdmin() ? "admin" : "member", disabled: false });
     },
 
+    /* ---------------- the book, kept in the centre ----------------
+       The whole curriculum's text, written once by the owner and read by every
+       active account, so a colleague can generate from the book without ever
+       uploading it. Split into chunks because Firestore caps one document at
+       1 MiB; the text of a book is about 400 KB, so it is one or two. */
+    saveBookText: function (text, name) {
+      var t = String(text || "");
+      if (!t.trim()) return Promise.reject(new Error("no text"));
+      var label = String(name || "").slice(0, 160);
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        if (!api.isAdmin()) return Promise.reject(new Error("only the owner can publish the book"));
+        var size = 600000, parts = [], i;
+        for (i = 0; i < t.length; i += size) parts.push(t.slice(i, i + size));
+        var chain = Promise.resolve();
+        parts.forEach(function (p, k) {
+          chain = chain.then(function () {
+            return fb.dbMod.setDoc(fb.dbMod.doc(fb.db, "book", String(k)),
+              { i: k, total: parts.length, text: p, name: label, at: Date.now(), by: user.id });
+          });
+        });
+        /* a shorter copy than last time leaves chunks behind: drop them */
+        return chain.then(function () {
+          return fb.dbMod.getDocs(fb.dbMod.collection(fb.db, "book"));
+        }).then(function (snap) {
+          var extra = [];
+          snap.forEach(function (d) { if (Number(d.id) >= parts.length) extra.push(d.id); });
+          return Promise.all(extra.map(function (id) { return fb.dbMod.deleteDoc(fb.dbMod.doc(fb.db, "book", id)); }));
+        }).then(function () { return { chunks: parts.length, chars: t.length, name: label }; });
+      }
+      set("book", { text: t, name: label, at: Date.now() });
+      return Promise.resolve({ chunks: 1, chars: t.length, name: label });
+    },
+
+    loadBookText: function () {
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        return fb.dbMod.getDocs(fb.dbMod.collection(fb.db, "book")).then(function (snap) {
+          var rows = [], name = "";
+          snap.forEach(function (d) {
+            var v = d.data() || {};
+            rows.push({ i: Number(v.i || 0), text: String(v.text || "") });
+            if (!name && v.name) name = String(v.name);
+          });
+          if (!rows.length) return null;
+          rows.sort(function (a, b) { return a.i - b.i; });
+          var text = rows.map(function (r) { return r.text; }).join("");
+          if (!text.trim()) return null;
+          return { text: text, chars: text.length, name: name };
+        });
+      }
+      var b = get("book", null);
+      if (!b || !b.text || !String(b.text).trim()) return Promise.resolve(null);
+      return Promise.resolve({ text: b.text, chars: b.text.length, name: b.name || "" });
+    },
+
     /* ---------------- the shared instructions ----------------
        One small document, written only by the owner when his "share my
        instructions" switch is on, read by every active account. */
