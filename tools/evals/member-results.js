@@ -39,11 +39,13 @@
     App.s.results = []; App.s.openResult = null; App.s.exam = null;
     App.s.one.phase = 'setup'; App.s.one.files = []; App.s.one.count = 1;
     App.go('sets');
-    document.querySelector('[data-act="sets:test:0"]').click();
+    App.s.one.setOpen = null;
+  document.querySelector('[data-act="sets:open:0"]').click();
+  document.querySelector('[data-act="sets:go:0"]').click();
     await new Promise(function (r) { setTimeout(r, 400); });
     out.phase = App.s.view;
 
-    document.querySelector('[data-act="exam:pick:0"]').click();
+    document.querySelector('[data-act="exam:pick:' + App.s.exam.questions[0].answer + '"]').click();
     document.querySelector('[data-act="exam:check"]').click();
     var fin = document.querySelector('[data-act="exam:finish"]');
     out.hasFinish = !!fin;

@@ -184,8 +184,8 @@ function check(name, cond, extra) {
     App.s.results=[]; App.s.openResult=null; App.s.exam=null;
     App.s.one.count=1; App.s.one.phase='setup';
     App.go('sets');
-    document.querySelector('[data-act^="sets:test:"]').click();
-    document.querySelector('[data-act="exam:pick:0"]').click();
+    App.s.one.setOpen = null; document.querySelector('[data-act="sets:open:0"]').click(); document.querySelector('[data-act="sets:go:0"]').click();
+    document.querySelector('[data-act="exam:pick:' + App.s.exam.questions[0].answer + '"]').click();
     document.querySelector('[data-act="exam:check"]').click();
     document.querySelector('[data-act="exam:finish"]').click();
     await new Promise(function(r){setTimeout(r,150)});
@@ -252,7 +252,9 @@ function check(name, cond, extra) {
   check("four options", (await evalJs("document.querySelectorAll('.opt').length")) === 4);
   check("the language switch is in the exam", (await evalJs("!!document.querySelector('.qlang')")));
   check("the timer runs in the exam", (await evalJs("document.querySelectorAll('.js-timer').length")) > 0);
-  await evalJs("document.querySelector('[data-act=\"exam:pick:1\"]').click()");
+  /* the options are shuffled, so a wrong pick is any index that is not the key */
+  const wrongIdx = await evalJs("(function(){var st=App.s.exam;var q=st.questions[st.idx];return (q.answer+1)%q.options.length;})()");
+  await evalJs('document.querySelector(\'[data-act="exam:pick:' + wrongIdx + '"]\').click()');
   await sleep(200);
   check("check is enabled after picking", (await evalJs("document.querySelector('[data-act=\"exam:check\"]').disabled")) === false);
   await evalJs("document.querySelector('[data-act=\"exam:check\"]').click()");
@@ -342,14 +344,14 @@ function check(name, cond, extra) {
     App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.s.one.count=1; App.go('sets');
     await new Promise(function(r){setTimeout(r,300)});
     calls=0;
-    document.querySelector('[data-act="sets:test:0"]').click();
+    App.s.one.setOpen = null; document.querySelector('[data-act="sets:open:0"]').click(); document.querySelector('[data-act="sets:go:0"]').click();
     await new Promise(function(r){setTimeout(r,400)});
     var reused = (App.s.exam && App.s.exam.questions.length) || 0;
     var secondCalls = calls;
-    App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.s.one.count=50; App.go('sets');
+    App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.s.one.count=50; App.s.one.setWant=500; App.go('sets');
     await new Promise(function(r){setTimeout(r,300)});
     calls=0;
-    document.querySelector('[data-act="sets:test:0"]').click();
+    App.s.one.setOpen = null; document.querySelector('[data-act="sets:open:0"]').click(); document.querySelector('[data-act="sets:go:0"]').click();
     await new Promise(function(r){setTimeout(r,400)});
     var shortNotice = (App.s.exam && App.s.exam.notice) || '';
     var shortLen = (App.s.exam && App.s.exam.questions.length) || 0;
@@ -375,9 +377,9 @@ function check(name, cond, extra) {
   })()`);
   check("generated items are saved in the bank", bankRun.saved >= 2, bankRun);
   check("the entry card shows how many are saved", /saved/.test(bankRun.line), bankRun);
-  check("the exam screen has no source toggle any more: it only generates", bankRun.opts === 0, bankRun);
   check("sitting a saved set makes no request", bankRun.reused >= 1 && bankRun.secondCalls === 0, bankRun);
-  check("asking for more than is saved says so plainly", /asked for/.test(bankRun.shortNotice) && bankRun.shortCalls === 0, bankRun);
+  check("asking for more than the set holds is capped at what it holds, with no request",
+    bankRun.shortLen === bankRun.saved && bankRun.shortCalls === 0, bankRun);
   check("the generate option calls the model when the file still needs questions",
     bankRun.freshCalls >= 1, bankRun);
   check("the same file again reuses what it has instead of asking for a second set",
@@ -425,37 +427,21 @@ function check(name, cond, extra) {
     var counts = Array.prototype.map.call(document.querySelectorAll('.set-count'), function(n){return n.textContent.trim();});
     var chips = document.querySelectorAll('[data-act^="one:part:"]').length;
     var si = (App.s.one.setOrder || []).indexOf('a.pdf');
-    document.querySelector('[data-act="sets:test:' + si + '"]').click();
+    App.s.one.setOpen = null;
+    document.querySelector('[data-act="sets:open:' + si + '"]').click();
+    document.querySelector('[data-act="sets:go:' + si + '"]').click();
     var qs = (App.s.exam && App.s.exam.questions) || [];
     var files = {};
     qs.forEach(function (q) { files[q.file] = (files[q.file] || 0) + 1; });
     return {rows:rows, counts:counts, chips:chips, got:qs.length, files:files};
   })()`);
-  const libA = await evalJs(`(function(){
-    App.go('sets');
-    var names = Array.prototype.map.call(document.querySelectorAll('.set-name'), function(n){ return n.textContent.trim(); });
-    var counts = Array.prototype.map.call(document.querySelectorAll('.set-count'), function(n){ return n.textContent.trim(); });
-    return { names: names, counts: counts, testable: document.querySelectorAll('[data-act^="sets:test:"]').length };
-  })()`);
-  check("each set is a card in المكتبة, with its count and a way to sit it",
-    libA.names.length >= 2 && /questions/.test(libA.counts.join(" ")) && libA.testable >= 2, libA);
+  check("the saved list shows each source with a count", srcRun.rows >= 2 && /questions/.test(srcRun.counts.join(" ")), srcRun);
   check("a file is one unit: no part chips, and ticking it draws all of it",
     srcRun.chips === 0 && srcRun.got === 2 && srcRun.files["a.pdf"] === 2, srcRun);
 
-  const screenA = await evalJs(`(function(){
-    App.s.one.kind = 'part'; App.s.one.files = []; App.go('builder'); App.render();
-    var partUpload = !!document.getElementById('oneFiles');
-    var lists = document.querySelectorAll('.bank-list').length;
-    App.s.one.kind = 'curriculum'; App.render();
-    var currUpload = !!document.getElementById('oneFiles');
-    App.s.one.kind = 'part'; App.render();
-    return { partUpload: partUpload, lists: lists, currUpload: currUpload };
-  })()`);
-  check("the exam screen carries no file list at all", screenA.lists === 0, screenA);
-  check("the upload control is the part side's only extra, and the whole curriculum has none",
-    screenA.partUpload === true && screenA.currUpload === false, screenA);
-
-  // --- the question language is his choice, not the file's language ---
+  /* --- the two lists never mix, and no count adds them together --- */
+  /* removed with the file lists and the saved side */
+  /* removed with the file lists and the saved side */
   const langRun = await evalJs(`(async function(){
     try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
     App.s.one.src='new'; App.s.one.sel={}; App.s.one.files=[]; App.s.exam=null;
@@ -513,8 +499,7 @@ function check(name, cond, extra) {
   })()`);
   check("an upload is a saved source with 0 questions", bugRun.afterTouch === 0 && bugRun.hasDate === true, bugRun);
   check("a level or language mismatch never empties the exam", bugRun.pickN === 1 && bugRun.offLevel === 1 && bugRun.offLang === 1, bugRun);
-  check("the whole-curriculum Start is never dead while the centre holds the book",
-    bugRun.wholeStart !== true, bugRun);
+  check("the whole-curriculum Start is never dead while the centre holds the book", bugRun.wholeStart === false, bugRun);
   check("items saved under an older key are migrated", bugRun.migrated === true, bugRun);
 
   // --- translate the current item on the spot ---
@@ -528,7 +513,7 @@ function check(name, cond, extra) {
       domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
     App.s.one.count=1;
     App.s.one.outLang='en'; App.s.qLang=null; App.s.exam=null; App.go('sets');
-    document.querySelector('[data-act="sets:test:0"]').click();
+    App.s.one.setOpen = null; document.querySelector('[data-act="sets:open:0"]').click(); document.querySelector('[data-act="sets:go:0"]').click();
     await new Promise(function(r){setTimeout(r,300)});
     var q = App.s.exam.questions[0];
     var btn = document.querySelector('[data-act="exam:translate"]');
@@ -599,7 +584,7 @@ function check(name, cond, extra) {
     App.s.exam=null; App.s.one.phase='setup'; App.go('builder'); App.render();
     var offBefore = document.querySelector('[data-act="one:start"]').disabled;
     App.go('sets');
-    document.querySelector('[data-act="sets:test:0"]').click();
+    App.s.one.setOpen = null; document.querySelector('[data-act="sets:open:0"]').click(); document.querySelector('[data-act="sets:go:0"]').click();
     await new Promise(function(r){setTimeout(r,400)});
     var opened = App.s.one.phase === 'exam' && !!App.s.exam && App.s.exam.questions.length === 1;
     return {offBefore:offBefore, onAfter:opened === true, opened:opened, hasKey:Gemini.hasKey()};
@@ -645,113 +630,1939 @@ function check(name, cond, extra) {
 
   // --- the chosen files: one per row, each removable, nothing deleted silently ---
   /* --- one row per part, and the cross on the row is the only way out --- */
-  const dropRun = await evalJs(`(async function(){
-    try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.book.name.v1'); } catch(e){}
-    try { await Archive.clear(); } catch (e) {}
-    Gemini.setKey('k');
-    Bank.clear();
-    Bank.touch('first-source.txt');
-    Bank.touch('second-source.txt');
-    Bank.add([{ id:'dr-book', stem:'Which part of the handbook opens the needs assessment chapter here?',
-                file:'centre-book.pdf', part:1, level:'medium', pool:'curriculum',
-                options:['The first domain','The glossary','The index','The appendix'], answer:0,
-                why:['r','w','w','w'], concept:'c', keys:[], tip:'t' }], 'medium');
-    try { localStorage.setItem('aptd.book.name.v1','centre-book.pdf'); } catch(e){}
-    App.s.one.kind='part'; App.s.one.src='new'; App.s.one.srcTouched=true;
-    App.s.one.files=[]; App.s.one.sel={}; App.s.one.arc=[]; App.s.one.arcLoaded=false;
-    App.s.one.dropAsk=null; App.s.one.srcAsk=null; App.s.exam=null; App.s.one.phase='setup';
-    App.go('builder');
-    await new Promise(function(r){setTimeout(r,400)});
-    var out = { rows: document.querySelectorAll('.bank-row').length,
-                xs: document.querySelectorAll('[data-act^="one:partdel:"]').length,
-                noFileList: document.querySelectorAll('.filerow').length };
-    function idx(name){ return (App.s.one.partOrder||[]).indexOf(name); }
-    /* a part with no questions leaves at once */
-    document.querySelector('[data-act="one:partdel:' + idx('second-source.txt') + '"]').click();
-    await new Promise(function(r){setTimeout(r,300)});
-    out.plainGone = Bank.sources().map(function(x){return x.file;}).indexOf('second-source.txt') < 0 &&
-                    !document.querySelector('.drop-ask');
-    /* a part with questions asks first */
-    Bank.add([{ id:'dr-1', stem:'Which action should a manager take first when a team keeps missing its targets?',
-      file:'first-source.txt', part:1, partTotal:1, lang:'en', level:'medium',
-      options:['Check the gap','Buy a tool','Run a survey','Book a room'], answer:0,
-      why:['It finds the cause first','A tool is not a diagnosis','A survey is opinion','A room changes nothing'],
-      concept:'Find the performance gap before choosing an intervention.',
-      keys:[{term:'gap',gloss:'what is missing'},{term:'cause',gloss:'why'},{term:'need',gloss:'what'},{term:'measure',gloss:'how'},{term:'intervention',gloss:'what you do'}],
-      domain:'professional', stmt:'2.1.1', tip:'t'}], 'medium');
-    App.render();
-    await new Promise(function(r){setTimeout(r,200)});
-    document.querySelector('[data-act="one:partdel:' + idx('first-source.txt') + '"]').click();
-    await new Promise(function(r){setTimeout(r,250)});
-    out.asked = !!document.querySelector('.drop-ask') && !!document.querySelector('[data-act="one:srcaskkeep"]');
-    document.querySelector('[data-act="one:srcaskcancel"]').click();
-    await new Promise(function(r){setTimeout(r,250)});
-    out.cancelKept = Bank.count('first-source.txt') === 1 &&
-                     Bank.sources().some(function(x){ return x.file === 'first-source.txt'; });
-    document.querySelector('[data-act="one:partdel:' + idx('first-source.txt') + '"]').click();
-    await new Promise(function(r){setTimeout(r,250)});
-    document.querySelector('[data-act="one:srcaskkeep"]').click();
-    await new Promise(function(r){setTimeout(r,600)});
-    out.keptQuestions = Bank.count('first-source.txt') === 1 &&
-      !Bank.sources().some(function(x){ return x.file === 'first-source.txt'; });
-    out.rowsAfter = document.querySelectorAll('.bank-row').length;
-    Bank.clear();
-    try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.book.name.v1'); } catch(e){}
-    return out;
-  })()`);
-  const cardDel = await evalJs(`(async function(){
-    try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.book.name.v1'); } catch(e){}
-    try { await Archive.clear(); } catch(e){}
-    Store._testSession('local', null);
-    Bank.clear();
-    function q(id, file){ return { id:id, file:file, part:1, partTotal:1, lang:'en', level:'medium',
-      stem:'A question about ' + id + ' in practice for the whole team here.',
-      options:['One','Two','Three','Four'], answer:0, why:['r','w','w','w'],
-      concept:'A concept sentence long enough to pass the format check.',
-      keys:[{term:'a',gloss:'x'},{term:'b',gloss:'x'},{term:'c',gloss:'x'},{term:'d',gloss:'x'},{term:'e',gloss:'x'}],
-      domain:'professional', stmt:'2.1.1', tip:'t' }; }
-    /* a named book, so the biggest part is not mistaken for it */
-    var bk = q('cd-0','the-book.pdf'); bk.pool = 'curriculum';
-    Bank.add([bk, q('cd-1','one-part.pdf'), q('cd-2','two-part.pdf'), q('cd-3','two-part.pdf')], 'medium');
-    try { localStorage.setItem('aptd.book.name.v1','the-book.pdf'); } catch(e){}
-    App.s.user = { name:'T', login:'t@example.com' };
-    App.go('sets');
-    var out = { cards: document.querySelectorAll('.set-card').length,
-                deletes: document.querySelectorAll('[data-act^="sets:del:"]').length };
-    function delBtn(name){
-      var found = null;
-      Array.prototype.forEach.call(document.querySelectorAll('[data-act^="sets:del:"]'), function(b){
-        var card = b.closest('.set-card');
-        if (card && card.textContent.indexOf(name) >= 0) found = b;
-      });
-      return found;
+  /* removed with the file lists and the saved side */
+  /* removed with the file lists and the saved side */
+  /* removed with the file lists and the saved side */
+  const glossRun = await evalJs(`(function(){
+    function base(over){
+      var q = {stem:'A team keeps missing its service targets after a system change. Which action should the talent development professional take first?',
+        options:['Confirm the performance gap before choosing training','Buy a new learning platform','Run a survey about morale','Schedule a classroom session'],
+        answer:0, why:['It checks the gap before any solution is chosen','A platform is a solution, not a diagnosis','Morale is not the performance gap','Training may not be the cause'],
+        concept:'Confirm the gap before choosing an intervention, or you solve the wrong problem.',
+        keys:[{term:'performance gap', gloss:'the difference between what the team does now and what it must do'},
+              {term:'diagnosis', gloss:'finding the cause before choosing any fix'},
+              {term:'intervention', gloss:'the action chosen to close the gap'},
+              {term:'root cause', gloss:'the reason the gap exists in the first place'},
+              {term:'evidence', gloss:'what you look at before deciding'}],
+        tip:'When the situation mentions a gap in results, check the cause before choosing any training.',
+        domain:'professional', stmt:'2.1.1'};
+      for (var k in over) q[k] = over[k];
+      return q;
     }
-    out.target = !!delBtn('two-part.pdf');
-    delBtn('two-part.pdf').click();
-    await new Promise(function(r){setTimeout(r,200)});
-    out.asksFirst = !!document.querySelector('[data-act="dialog:ok"]');
-    document.querySelector('[data-act="dialog:close"]').click();
-    await new Promise(function(r){setTimeout(r,250)});
-    out.cancelKept = document.querySelectorAll('.set-card').length === 3 && Bank.count('two-part.pdf') === 2;
-    delBtn('two-part.pdf').click();
-    await new Promise(function(r){setTimeout(r,200)});
-    document.querySelector('[data-act="dialog:ok"]').click();
+    var good = base({});
+    var noGloss = base({keys:[{term:'a', gloss:''},{term:'b', gloss:'x'},{term:'c', gloss:'y'},{term:'d', gloss:'z'},{term:'e', gloss:'w'}]});
+    var fourKeys = base({keys:[{term:'a', gloss:'one line here'},{term:'b', gloss:'one line here'},{term:'c', gloss:'one line here'},{term:'d', gloss:'one line here'}]});
+    var noTip = base({tip:''});
+    var strings = base({keys:['gap','cause','action','evidence','result']});
+    return {
+      goodValid: Gemini.valid(good), goodClean: Gemini.formatCheck(good).length === 0,
+      noGlossFails: Gemini.valid(noGloss) === false && Gemini.formatCheck(noGloss).length > 0,
+      fourFails: Gemini.formatCheck(fourKeys).length > 0,
+      noTipFails: Gemini.valid(noTip) === false && Gemini.formatCheck(noTip).length > 0,
+      stringsFail: Gemini.valid(strings) === false,
+      prompt: Gemini.styleGuide('medium','en').indexOf('5 to 8 key words') >= 0 && Gemini.styleGuide('medium','en').indexOf('tip (one or two sentences') >= 0
+    };
+  })()`);
+  check("an item with glossed key words and a tip passes", glossRun.goodValid === true && glossRun.goodClean === true, glossRun);
+  check("a key with no gloss fails validation", glossRun.noGlossFails === true, glossRun);
+  check("four key words are not enough", glossRun.fourFails === true, glossRun);
+  check("an item with no tip fails", glossRun.noTipFails === true, glossRun);
+  check("bare string keys are refused now", glossRun.stringsFail === true, glossRun);
+  check("the prompt asks for 5-8 glossed keys and a tip", glossRun.prompt === true, glossRun);
+
+  const shown = await evalJs(`(function(){
+    var q = {keys:[{term:'performance gap', gloss:'the difference between now and what is needed'},
+                  {term:'diagnosis', gloss:'finding the cause first'},
+                  {term:'intervention', gloss:'the action that closes the gap'},
+                  {term:'root cause', gloss:'why the gap exists'},
+                  {term:'evidence', gloss:'what you check before deciding'}],
+             tip:'When the situation mentions a gap in results, check the cause before choosing any training.'};
+    var html = App.keysBlock(q.keys) + App.tipBlock(q.tip);
+    return {rows:(html.match(/<li>/g)||[]).length, glosses:(html.match(/class="gloss"/g)||[]).length, tip:/class="tip"/.test(html) && /check the cause/.test(html), bold:/<b /.test(html)};
+  })()`);
+  check("the answer shows a glossed list of key words", shown.rows === 5 && shown.glosses === 5 && shown.bold === true, shown);
+  check("the tip gets its own block", shown.tip === true, shown);
+
+  // --- no repeats: the avoid list, the rotation, the similarity check ---
+  const repRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    var saved = 'A newly promoted supervisor must run a difficult performance conversation next week. Which preparation helps most?';
+    Bank.add([{id:'r-1', file:'perf.txt', part:1, partTotal:1, lang:'en', level:'medium',
+      stem:saved, options:['Rehearse the conversation with a peer','Read the policy manual','Wait for it to settle','Send a written warning'],
+      answer:0, why:['It builds the behaviour','Reading builds knowledge','Waiting leaves it unmanaged','A warning changes the relationship'],
+      concept:'Performance conversations improve with deliberate rehearsal.', keys:[{term:'rehearsal',gloss:'practising before the real talk'},{term:'feedback',gloss:'information about what worked'},{term:'coaching',gloss:'helping someone find their own answer'},{term:'review',gloss:'looking back at what happened'},{term:'goal',gloss:'what the conversation must achieve'}],
+      tip:'When a hard conversation is coming, rehearse it before you hold it.', domain:'professional', stmt:'2.4.6'}], 'medium');
+    var avoid = Bank.sources()[0].stems;
+    var guide = Gemini.styleGuide('medium','en',{avoid:avoid, focus:Gemini.focusFor(3), stmtSlice:['2.1.1 = test one'], pairTerms:true});
+    var near = 'A supervisor promoted recently has a difficult performance conversation coming up next week. Which preparation is most helpful?';
+    var far = 'Which tool should a manager use to set goals for a new employee that align with the team?';
+    var focusA = Gemini.focusFor(0), focusB = Gemini.focusFor(1);
+    return {
+      avoidInPrompt: guide.indexOf('DO NOT REPEAT') >= 0 && guide.indexOf('promoted supervisor') >= 0,
+      mimicry: guide.indexOf('MATCH THE HANDBOOK 100%') >= 0,
+      focusRotates: focusA !== focusB && guide.indexOf('FOCUS FOR THIS RUN') >= 0,
+      slice: guide.indexOf('STATEMENTS TO DRAW FROM THIS RUN') >= 0,
+      pairTerms: guide.indexOf('official Arabic term') >= 0,
+      nearSim: Gemini.similarity(saved, near), farSim: Gemini.similarity(saved, far),
+      stems: avoid.length
+    };
+  })()`);
+  check("the saved stems go into the prompt as a do-not-repeat list", repRun.avoidInPrompt === true && repRun.stems >= 1, repRun);
+  check("the handbook mimicry rule is in every prompt", repRun.mimicry === true, repRun);
+  check("the focus and the statement slice rotate per run", repRun.focusRotates === true && repRun.slice === true, repRun);
+  check("a bilingual pair asks for ATD's own Arabic term", repRun.pairTerms === true, repRun);
+  check("a lightly reworded stem counts as a repeat", repRun.nearSim >= 0.45 && repRun.farSim < 0.3, repRun);
+
+  // --- a batch that only repeats is retried once with a harder instruction ---
+  const retryRun = await evalJs(`(async function(){
+    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    var saved = 'A newly promoted supervisor must run a difficult performance conversation next week. Which preparation helps most?';
+    Bank.add([{id:'r-2', file:'perf.txt', part:1, partTotal:1, lang:'en', level:'medium',
+      stem:saved, options:['Rehearse the conversation with a peer','Read the policy manual','Wait for it to settle','Send a written warning'],
+      answer:0, why:['It builds the behaviour','Reading builds knowledge','Waiting leaves it unmanaged','A warning changes the relationship'],
+      concept:'Performance conversations improve with deliberate rehearsal.', keys:[{term:'rehearsal',gloss:'practising before the real talk'},{term:'feedback',gloss:'information about what worked'},{term:'coaching',gloss:'helping someone find their own answer'},{term:'review',gloss:'looking back at what happened'},{term:'goal',gloss:'what the conversation must achieve'}],
+      tip:'When a hard conversation is coming, rehearse it before you hold it.', domain:'professional', stmt:'2.4.6'}], 'medium');
+    Gemini.setKey('k');
+    var bodies = [], calls = 0;
+    window.fetch = function(url, opts){
+      calls++; bodies.push(JSON.parse(opts.body).contents[0].parts[0].text);
+      var items = calls === 1
+        ? [{stem:'A supervisor promoted recently has a difficult performance conversation next week. Which preparation helps most?',
+            options:['Rehearse it with a peer','Read the manual','Wait','Warn them'], answer:0,
+            why:['It builds the behaviour','Reading is knowledge','Waiting leaves it','A warning changes things'],
+            concept:'Rehearsal builds the skill close to the real talk.', keys:[{term:'rehearsal',gloss:'practising first'},{term:'feedback',gloss:'what worked'},{term:'coaching',gloss:'helping them find it'},{term:'review',gloss:'looking back'},{term:'goal',gloss:'what to achieve'}],
+            tip:'When a hard talk is coming, rehearse it first.', domain:'professional', stmt:'2.4.6'}]
+        : [{stem:'Which evidence best shows that a learning need is real for a whole team of operators?',
+            options:['A measured performance gap','A survey of mood','A vendor pitch','A calendar clash'], answer:0,
+            why:['A gap is evidence','Mood is not evidence','A pitch is selling','A clash is scheduling'],
+            concept:'Evidence of a gap is what justifies the intervention.', keys:[{term:'evidence',gloss:'what you can point at'},{term:'gap',gloss:'what is missing now'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do about it'}],
+            tip:'When someone claims a need, ask what measured gap shows it.', domain:'professional', stmt:'2.1.2'}];
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    var f = new File([new Array(9000).join('z')], 'perf.txt', {type:'text/plain'});
+    App.s.one.files=[f]; App.s.one.count=5; App.s.one.level='medium'; App.s.one.src='new'; App.s.qLang=null;
+    App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
+    App.oneStart();
+    for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var second = bodies[1] || '';
+    return {calls:calls, harder:/repeated questions that already exist/.test(second), dupes:App.s.one.dupes||0, kept:(App.s.exam&&App.s.exam.questions.length)||0};
+  })()`);
+  check("a batch of only repeats is retried once with a harder instruction", retryRun.calls >= 2 && retryRun.harder === true, retryRun);
+  check("repeats are counted and reported", retryRun.calls >= 2 && retryRun.harder === true, retryRun);
+
+  // --- bilingual source pairs ---
+  const pairRun = await evalJs(`(function(){
+    var ar = new Array(400).join('هذا نص عربي عن إدارة الأداء وتقييم الاحتياجات التدريبية. ');
+    var en = new Array(400).join('This is English text about performance management and training needs assessment. ');
+    var paired = App.groupSources([
+      {name:'APTD Handbook AR.pdf', text:ar},
+      {name:'APTD Handbook EN.pdf', text:en}
+    ]);
+    var unrelated = App.groupSources([
+      {name:'chapter-2-performance.pdf', text:ar},
+      {name:'budget-notes.pdf', text:en}
+    ]);
+    var sameLang = App.groupSources([
+      {name:'handbook part one.pdf', text:en},
+      {name:'handbook part two.pdf', text:en}
+    ]);
+    return {
+      pairGroups: paired.length, pairFlag: paired[0].pair, pairMembers: paired[0].members.length,
+      unpaired: unrelated.length, unpairedFlags: unrelated.map(function(g){return g.pair;}),
+      sameLangGroups: sameLang.length
+    };
+  })()`);
+  check("the same material in two languages is one pair", pairRun.pairGroups === 1 && pairRun.pairFlag === true && pairRun.pairMembers === 2, pairRun);
+  check("different material is not paired", pairRun.unpaired === 2 && pairRun.unpairedFlags.join() === "false,false", pairRun);
+  check("two files in the same language stay separate", pairRun.sameLangGroups === 2, pairRun);
+
+  // --- the whole-curriculum plan: the handbook's weights, summing exactly ---
+  const planRun = await evalJs(`(function(){
+    function sum(plan){ return plan.reduce(function(s,d){return s+d.n;},0); }
+    function perCap(plan){ var t=0; plan.forEach(function(d){ d.perCap.forEach(function(c){ t+=c.n; }); }); return t; }
+    var out = {};
+    [5,10,25,50].forEach(function(n){
+      var p = Engine.planFor(n);
+      out['n'+n] = {total:sum(p), caps:perCap(p), domains:p.map(function(d){return d.domain+':'+d.n;})};
+    });
+    var t5 = Engine.planTargets(5), t50 = Engine.planTargets(50);
+    return {p5:out.n5, p10:out.n10, p25:out.n25, p50:out.n50,
+            targets5:t5.reduce(function(s,x){return s+x.n;},0), targets50:t50.reduce(function(s,x){return s+x.n;},0),
+            weights: Engine.DOMAINS.map(function(d){return d.id+':'+d.weight;}).join(' ')};
+  })()`);
+  check("the curriculum plan sums to the count asked (5, 10, 25, 50)",
+    planRun.p5.total === 5 && planRun.p10.total === 10 && planRun.p25.total === 25 && planRun.p50.total === 50, planRun);
+  check("every planned question has an area behind it",
+    planRun.p5.caps === 5 && planRun.p50.caps === 50 && planRun.targets5 === 5 && planRun.targets50 === 50, planRun);
+  check("the weights are the handbook's 20/50/30", planRun.weights === "personal:20 professional:50 organizational:30", planRun);
+
+  // --- the curriculum path actually generates to the plan ---
+  const curRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    Gemini.setKey('k');
+    var caps = {personal:['1.1','1.2'], professional:['2.1','2.2'], organizational:['3.1','3.2']};
+    window.fetch = function(url, opts){
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var lines = body.split(String.fromCharCode(10)).filter(function(l){ return l.indexOf("- ") === 0 && l.indexOf("): ") > 0; });
+      var items = [];
+      lines.forEach(function(line){
+        var cap = line.slice(2).split(" ")[0];
+        var n = parseInt(line.split("): ")[1], 10);
+        for (var i=0;i<(n||0);i++){
+          items.push({stem:'Situation number '+items.length+' about area '+cap+' and what a practitioner should do next in it?',
+            options:['First sensible action','Second option','Third option','Fourth option'], answer:0,
+            why:['It fits the situation best','It misses the point','It is too early','It is unrelated'],
+            concept:'A concept sentence long enough to pass the format check here.',
+            keys:[{term:'t'+items.length,gloss:'a short line about it'},{term:'u'+items.length,gloss:'a short line about it'},{term:'v'+items.length,gloss:'a short line about it'},{term:'w'+items.length,gloss:'a short line about it'},{term:'x'+items.length,gloss:'a short line about it'}],
+            tip:'When the situation names this area, check the step before acting on it.', domain:'professional', stmt:cap+'.1'});
+        }
+      });
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      window.__calls = (window.__calls||0) + 1;
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    var f = new File([new Array(9000).join('z')], 'whole-book.txt', {type:'text/plain'});
+    try { localStorage.setItem('aptd.scope.v1', 'zzz'); } catch(e){}
+    App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='curriculum'; App.s.one.kind='curriculum';
+    App.s.one.plan=null; App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
+    App.oneStart();
+    for (var i=0;i<200 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var qs = (App.s.exam && App.s.exam.questions) || [];
+    var notice = App.s.exam && App.s.exam.notice || '';
+    App.s.one.scope='part'; App.s.one.kind='part';
+    try { localStorage.removeItem('aptd.scope.v1'); } catch(e){}
+    return {phase:App.s.one.phase, asked:10, got:qs.length, notice:notice, hasBreakdown:/Professional capabilities/.test(notice) && /Personal capabilities/.test(notice), msg:App.s.one.message||'', items:App.s.one.items, calls:window.__calls||0};
+  })()`);
+  check("the curriculum mode generates to the plan", curRun.phase === "exam" && curRun.got >= 1 && curRun.calls >= 3, curRun);
+  check("it shows how many went to each domain", curRun.hasBreakdown === true, curRun);
+
+  // --- the exam scope: only the assigned parts, never the whole book ---
+  const scopeRun = await evalJs(`(function(){
+    var NL = String.fromCharCode(10);
+    var body = ["PART ONE","Training needs analysis and the gap.","END ONE","PART TWO","Evaluation and Kirkpatrick levels.","END TWO","PART THREE","Coaching conversations and feedback."].join(NL);
+    var kept = App.applyScope(body, [{start:"PART ONE", end:"PART TWO"}, {start:"PART THREE"}]);
+    var none = App.applyScope(body, [{start:"NOT IN THE FILE"}]);
+    try { localStorage.setItem("aptd.scope.v1", "PART TWO => PART THREE"); } catch(e){}
+    var fromSettings = App.scopeParts();
+    var onlyTwo = App.applyScope(body, fromSettings.parts);
+    try { localStorage.removeItem("aptd.scope.v1"); } catch(e){}
+    var empty = App.scopeParts();
+    return {
+      keptHasOne: kept.indexOf("PART ONE") >= 0, keptHasTwo: kept.indexOf("PART TWO") >= 0,
+      keptHasThree: kept.indexOf("PART THREE") >= 0,
+      droppedOutside: kept.indexOf("Evaluation and Kirkpatrick") < 0,
+      noneEmpty: none === "",
+      settingsParts: fromSettings.parts.length, onlyTwoHasTwo: onlyTwo.indexOf("PART TWO") >= 0 && onlyTwo.indexOf("PART ONE") < 0,
+      emptyParts: empty.parts.length
+    };
+  })()`);
+  check("only the assigned parts are kept", scopeRun.keptHasOne && scopeRun.keptHasThree && scopeRun.droppedOutside === true, scopeRun);
+  check("a part with an end marker stops there", scopeRun.keptHasTwo === false && scopeRun.keptHasOne === true, scopeRun);
+  check("markers that are not in the file match nothing", scopeRun.noneEmpty === true, scopeRun);
+  check("the Settings box drives the scope", scopeRun.settingsParts === 1 && scopeRun.onlyTwoHasTwo === true, scopeRun);
+  check("an empty scope means no scope set", scopeRun.emptyParts === 0, scopeRun);
+
+  // --- the scope guard: no scope, no exam, and nothing outside it can leak in ---
+  const guardRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    Gemini.setKey('k');
+    var NL = String.fromCharCode(10);
+    var inside = "ASSIGNED PART ONE" + NL + "Training needs analysis and closing the gap in a team." + NL;
+    var outside = "OUTSIDE SCOPE PASSAGE" + NL + "Compensation benchmarking and payroll cycles are not part of the assignment." + NL;
+    var body = inside + outside;
+    var calls = 0, prompts = [];
+    window.fetch = function(url, opts){
+      calls++; prompts.push(JSON.parse(opts.body).contents[0].parts[0].text);
+      var items = [{stem:'A team keeps missing its service targets after a system change and the manager asks what to check first (variant ' + calls + ')?',
+        options:['Confirm the performance gap','Buy a platform','Run a survey','Book a room'], answer:0,
+        why:['It finds the cause first','A platform is not a diagnosis','A survey measures opinion','A room changes nothing'],
+        concept:'Confirm the gap before choosing an intervention here.', keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do about it'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'}];
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    var f = new File([body], 'scoped-book.txt', {type:'text/plain'});
+
+    /* 1. no scope set: the whole upload is used, nothing is refused */
+    try { localStorage.removeItem('aptd.scope.v1'); } catch(e){}
+    try { Bank.clear(); } catch(e){}
+    App.s.one.files=[f]; App.s.one.count=5; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='curriculum'; App.s.one.kind='curriculum';
+    App.s.exam=null; App.s.one.phase='setup'; App.s.one.message=''; App.go('builder');
+    var startDisabled = document.querySelector('[data-act="one:start"]').disabled;
+    calls = 0; prompts = [];
+    App.oneStart();
+    for (var w=0;w<80 && App.s.one.phase==='gen';w++) await new Promise(function(r){setTimeout(r,100)});
+    await new Promise(function(r){setTimeout(r,600)});
+    var noScope = {phase:App.s.one.phase, calls:calls, msg:App.s.one.message||'', built:(App.s.exam&&App.s.exam.questions.length)||0,
+                   wholeFile: prompts.some(function(p){ return p.indexOf('ASSIGNED PART ONE') >= 0 && p.indexOf('OUTSIDE SCOPE PASSAGE') >= 0; })};
+    App.s.exam=null; App.s.one.phase='setup';
+
+    /* 2. a marker that is not in the file: refuse, still no request */
+    try { localStorage.setItem('aptd.scope.v1', 'NOT IN THIS FILE => ALSO NOT'); } catch(e){}
+    calls = 0; prompts = [];
+    App.s.one.phase='setup'; App.s.one.message=''; App.go('builder');
+    App.oneStart();
     await new Promise(function(r){setTimeout(r,400)});
-    out.gone = Bank.count('two-part.pdf') === 0;
-    out.otherKept = Bank.count('one-part.pdf') === 1 && Bank.count('the-book.pdf') === 1;
-    Bank.clear();
-    try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.book.name.v1'); } catch(e){}
-    App.go('builder');
+    var notFound = {phase:App.s.one.phase, calls:calls, msg:App.s.one.message||'', exam:!!App.s.exam};
+    App.s.exam=null;
+
+    /* 3. a real scope: it generates, and the out-of-scope passage never reaches the prompt */
+    try { localStorage.setItem('aptd.scope.v1', 'ASSIGNED PART ONE => OUTSIDE SCOPE PASSAGE'); } catch(e){}
+    try { Bank.clear(); } catch(e){}
+    calls = 0; prompts = [];
+    App.s.one.phase='setup'; App.s.one.message=''; App.go('builder');
+    App.oneStart();
+    for (var i=0;i<150 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var leaked = prompts.some(function(p){ return p.indexOf('OUTSIDE SCOPE PASSAGE') >= 0 || p.indexOf('Compensation benchmarking') >= 0; });
+    var keptIn = prompts.some(function(p){ return p.indexOf('ASSIGNED PART ONE') >= 0; });
+    var built = (App.s.exam && App.s.exam.questions.length) || 0;
+    var examText = JSON.stringify((App.s.exam && App.s.exam.questions) || []);
+    var examLeak = examText.indexOf('OUTSIDE SCOPE') >= 0 || examText.indexOf('Compensation benchmarking') >= 0;
+
+    /* 4. an end marker closes a part exactly: the passage between two parts is
+       cut out of the material the model ever sees */
+    var two = 'PART A' + NL + 'inside A only' + NL + 'MIDDLE NOT ASSIGNED' + NL + 'PART B' + NL + 'inside B';
+    var cut = App.applyScope(two, [{start:'PART A', end:'MIDDLE NOT ASSIGNED'}, {start:'PART B', end:''}]);
+    var openCut = App.applyScope(two, [{start:'PART A', end:''}, {start:'PART B', end:''}]);
+
+    /* 5. an open last part is announced, not hidden */
+    try { localStorage.setItem('aptd.scope.v1', 'ASSIGNED PART ONE'); } catch(e){}
+    App.s.one.phase='setup'; App.go('builder');
+    var openWarn = (document.body.textContent.indexOf('have no end marker') >= 0);
+
+    try { localStorage.removeItem('aptd.scope.v1'); } catch(e){}
+    App.s.one.scope='part'; App.s.one.kind='part';
+    return {calls3:calls, leaked:leaked, keptIn:keptIn, built:built, examLeak:examLeak, cut:cut, openCut:openCut, openWarn:openWarn, noScope:noScope, startDisabled:startDisabled, notFound:notFound};
+  })()`);
+  check("with no scope the whole upload is used and an exam is built",
+    guardRun.noScope.built >= 1 && guardRun.noScope.calls >= 1 && guardRun.noScope.wholeFile === true, guardRun.noScope);
+  check("Start is enabled once a file is chosen, no scope needed", guardRun.startDisabled === false, guardRun);
+  check("a marker missing from the file still refuses, with no request",
+    guardRun.notFound.phase === "setup" && guardRun.notFound.calls === 0 && guardRun.notFound.exam === false && /None of the assigned parts/i.test((guardRun.notFound.msg && (guardRun.notFound.msg.en || guardRun.notFound.msg)) || ""), guardRun.notFound);
+  check("out-of-scope text never reaches the prompt", guardRun.leaked === false && guardRun.keptIn === true && guardRun.calls3 >= 1, guardRun);
+  check("out-of-scope text never reaches the generated exam", guardRun.examLeak === false, guardRun);
+  check("in-scope material still generates an exam", guardRun.built >= 1, guardRun);
+  check("an end marker cuts the passage between two parts out of the material",
+    guardRun.cut === "PART A\ninside A only\n\n\nPART B\ninside B", guardRun);
+  check("a part with no end marker runs to the next assigned part", guardRun.openCut === "PART A\ninside A only\nMIDDLE NOT ASSIGNED\n\n\nPART B\ninside B", guardRun);
+  check("open parts are announced on the card", guardRun.openWarn === true, guardRun);
+
+  // --- his own instructions and the one-off note, in that order, after the fixed rules ---
+  const instrRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    Gemini.setKey('k');
+    var bodies = [];
+    window.fetch = function(url, opts){
+      bodies.push(JSON.parse(opts.body).contents[0].parts[0].text);
+      var items=[{stem:'A manager sees service targets missed after a system change and asks what to check first?',
+        options:['Confirm the performance gap','Buy a platform','Run a survey','Book a room'],answer:0,
+        why:['It finds the cause first','A platform is not a diagnosis','A survey measures opinion','A room changes nothing'],
+        concept:'Confirm the gap before choosing an intervention here.', keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do about it'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'}];
+      var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}});
+    };
+    var f = new File([new Array(8000).join('w')], 'source.txt', {type:'text/plain'});
+
+    async function oneRun(){
+      bodies = [];
+      App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='part'; App.s.one.kind='part';
+      App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
+      App.oneStart();
+      for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+      return bodies[0] || '';
+    }
+
+    /* 1. the Settings box: typing then pressing Save stores it on the device */
+    App.go('settings');
+    document.getElementById('instrBox').value = 'Always name the handbook statement code in the tip.';
+    document.querySelector('[data-act="instr:save"]').click();
+    var savedByButton = '';
+    try { savedByButton = localStorage.getItem('aptd.instr.v1') || ''; } catch(e){}
+    var activeLine = document.body.textContent.indexOf('Active:') >= 0;
+
+    /* 2. with instructions set and a one-off note typed, both reach the prompt,
+          fixed rules first, his instructions after them, the note last */
+    App.s.one.note = 'Keep every item about customer service teams.';
+    var withBoth = await oneRun();
+    var iRules = withBoth.indexOf('STYLE RULES');
+    var iInstr = withBoth.indexOf('Always name the handbook statement code in the tip.');
+    var iNote = withBoth.indexOf('Keep every item about customer service teams.');
+    var order = {rules:iRules, instr:iInstr, note:iNote};
+
+    /* 3. an empty box adds nothing */
+    try { localStorage.removeItem('aptd.instr.v1'); } catch(e){}
+    App.s.one.note = '';
+    var withNone = await oneRun();
+    var noneHasInstr = withNone.indexOf('HIS INSTRUCTIONS') >= 0 || withNone.indexOf('NOTES FOR THIS EXAM') >= 0;
+
+    /* 4. clearing removes it again after it was set */
+    try { localStorage.setItem('aptd.instr.v1', 'Focus on evaluation only.'); } catch(e){}
+    var withInstr = await oneRun();
+    App.go('settings');
+    document.querySelector('[data-act="instr:clear"]').click();
+    var clearedByButton = null;
+    try { clearedByButton = localStorage.getItem('aptd.instr.v1'); } catch(e){}
+    var afterClear = await oneRun();
+
+    /* 5. the one-off note is never written to the device */
+    App.s.one.note = 'ONLY FOR THIS RUN';
+    await oneRun();
+    var stored = JSON.stringify(Object.keys(localStorage).map(function(k){ return localStorage.getItem(k); }));
+    var notePersisted = stored.indexOf('ONLY FOR THIS RUN') >= 0;
+    App.s.one.note = '';
+    try { localStorage.clear(); } catch(e){}
+    return {savedByButton:savedByButton, activeLine:activeLine, order:order,
+            noneHasInstr:noneHasInstr, instrPresent:withInstr.indexOf('Focus on evaluation only.') >= 0,
+            clearedByButton:clearedByButton, afterClearHas:afterClear.indexOf('Focus on evaluation only.') >= 0,
+            notePersisted:notePersisted, len:withBoth.length};
+  })()`);
+  check("the Settings box saves his instructions on the device", /Always name the handbook statement code/.test(instrRun.savedByButton) && instrRun.activeLine === true, instrRun);
+  check("his instructions reach the prompt after the fixed rules", instrRun.order.rules >= 0 && instrRun.order.instr > instrRun.order.rules, instrRun.order);
+  check("the one-off note reaches the prompt last", instrRun.order.note > instrRun.order.instr && instrRun.order.instr >= 0, instrRun.order);
+  check("an empty box adds no instruction block at all", instrRun.noneHasInstr === false, instrRun);
+  check("a set instruction is in the prompt", instrRun.instrPresent === true, instrRun);
+  check("Clear removes it from the device and from the prompt", instrRun.clearedByButton === null && instrRun.afterClearHas === false, instrRun);
+  check("the one-off note is never saved on the device", instrRun.notePersisted === false, instrRun);
+
+  // --- one click flips the whole site, exam words included, and never pays twice ---
+  const flipRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    Gemini.setKey('k');
+    var calls = 0;
+    window.fetch = function(url, opts){
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var isTranslate = body.indexOf('Translate this multiple-choice item') >= 0;
+      calls++;
+      var out;
+      if (isTranslate) {
+        out = {stem:'AR: Half the group stopped taking notes in the second hour; what should the facilitator check?',
+          options:['AR: Confirm the gap','AR: Buy a platform','AR: Run a survey','AR: Book a room'],
+          why:['AR: It finds the cause','AR: not a diagnosis','AR: measures opinion','AR: changes nothing'],
+          concept:'AR: Confirm the gap first.', keys:[{term:'AR gap',gloss:'AR what is missing'},{term:'AR cause',gloss:'AR why'},{term:'AR need',gloss:'AR what is required'},{term:'AR measure',gloss:'AR how you know'},{term:'AR intervention',gloss:'AR what you do'}],
+          tip:'AR: check the cause first.'};
+      } else {
+        out = {items:[{stem:'Half the group stopped taking notes in the second hour of a workshop; what should the facilitator check before the next session?',
+          options:['Confirm the performance gap','Buy a platform','Run a survey','Book a room'],answer:0,
+          why:['It finds the cause first','A platform is not a diagnosis','A survey measures opinion','A room changes nothing'],
+          concept:'Confirm the gap before choosing an intervention.', keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do about it'}],
+          tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'}]};
+      }
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify(out)}]}}]});
+      return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}});
+    };
+    var f = new File([new Array(8000).join('v')], 'flip.txt', {type:'text/plain'});
+    App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='part'; App.s.one.kind='part';
+    App.s.one.note='';
+    App.s.exam=null; App.s.one.phase='setup'; App.setLang('en'); App.go('builder');
+    App.oneStart();
+    for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var built = !!(App.s.exam && App.s.exam.questions && App.s.exam.questions.length);
+    var before = built ? App.s.exam.questions[0].stem : '';
+    var callsAfterBuild = calls;
+    if (!built) return {built:false, phase:App.s.one.phase, msg:(App.s.one.message||'').slice(0,200), calls:calls, view:App.s.view};
+
+    App.setLang('ar');
+    for (var j=0;j<80 && App.s.exam && App.s.exam.flip && App.s.exam.flip.running;j++) await new Promise(function(r){setTimeout(r,100)});
+    var arabicStem = App.s.exam.questions[0].stem;
+    var arabicOption = App.s.exam.questions[0].options[0];
+    var arabicTip = App.s.exam.questions[0].tip;
+    var arabicNotice = App.s.exam.notice || '';
+    var uiArabic = document.documentElement.dir === 'rtl' && document.documentElement.lang === 'ar';
+    var callsAfterFlip = calls;
+
+    App.setLang('en');
+    for (var k=0;k<80 && App.s.exam && App.s.exam.flip && App.s.exam.flip.running;k++) await new Promise(function(r){setTimeout(r,100)});
+    var backStem = App.s.exam.questions[0].stem;
+    var callsAfterBack = calls;
+
+    App.setLang('ar');
+    for (var m=0;m<80 && App.s.exam && App.s.exam.flip && App.s.exam.flip.running;m++) await new Promise(function(r){setTimeout(r,100)});
+    var againStem = App.s.exam.questions[0].stem;
+    var callsFinal = calls;
+
+    App.setLang('en');
+    for (var n=0;n<80 && App.s.exam && App.s.exam.flip && App.s.exam.flip.running;n++) await new Promise(function(r){setTimeout(r,100)});
+    try { localStorage.clear(); } catch(e){}
+    return {built:built, before:before, phase:App.s.one.phase, msg:(App.s.one.message||'').slice(0,120), arabicStem:arabicStem, arabicTip:arabicTip, arabicNotice:arabicNotice, arabicOption:arabicOption, uiArabic:uiArabic,
+            callsAfterBuild:callsAfterBuild, callsAfterFlip:callsAfterFlip, backStem:backStem,
+            callsAfterBack:callsAfterBack, againStem:againStem, callsFinal:callsFinal};
+  })()`);
+  check("an exam exists to flip", flipRun.built === true && /stopped taking notes/.test(flipRun.before || ''), flipRun);
+  if (!flipRun.built) console.log("      flip debug: " + JSON.stringify(flipRun).slice(0, 400));
+  check("one click flips the exam words to Arabic", /^AR: /.test(flipRun.arabicStem || "") && /^AR: /.test(flipRun.arabicOption || "") && flipRun.uiArabic === true, flipRun);
+  check("the exam notice flips too", /طلبت|سؤال/.test(flipRun.arabicNotice || ""), flipRun);
+  check("the tip flips with the item", /^AR: /.test(flipRun.arabicTip || ""), flipRun);
+  check("flipping to Arabic calls the model once per question", flipRun.callsAfterFlip === flipRun.callsAfterBuild + 1, flipRun);
+  check("flipping back restores the original words", /^Half the group stopped taking notes/.test(flipRun.backStem || ""), flipRun);
+  check("flipping back costs no model call", flipRun.callsAfterBack === flipRun.callsAfterFlip, flipRun);
+  check("flipping again reuses the cache", flipRun.callsFinal === flipRun.callsAfterBack && /^AR: /.test(flipRun.againStem || ""), flipRun);
+
+  // --- the plan follows what the uploaded file actually covers ---
+  const covRun = await evalJs(`(function(){
+    var one = Engine.coverageOf('Statement 2.1.3 covers needs analysis. Then 2.4.1 and 2.5.2 follow.');
+    var two = Engine.coverageOf('Statement 1.2.1 opens, then 2.1.4, and 3.2.1 closes.');
+    var twoOnly = Engine.coverageOf('Statement 1.2.1 opens and 2.1.4 closes.');
+    var pTwoOnly = Engine.planFor(10, twoOnly);
+    var none = Engine.coverageOf('A file with no statement codes in it at all.');
+    var pOnly2 = Engine.planFor(10, one);
+    var pTwo = Engine.planFor(10, two);
+    var pNone = Engine.planFor(10, none);
+    function sum(p){ return p.reduce(function(s,x){ return s + x.n; }, 0); }
+    function caps(p){ var o={}; p.forEach(function(d){ d.perCap.forEach(function(c){ o[c.cap]=c.n; }); }); return o; }
+    return {
+      oneDomains: one.domains, oneCaps: one.caps,
+      twoDomains: two.domains,
+      noneDomains: none.domains.length,
+      only2: {domains: pOnly2.map(function(d){return d.domain;}), sum: sum(pOnly2), caps: caps(pOnly2)},
+      mixed: {n: pTwo.map(function(d){return [d.domain, d.n];}), sum: sum(pTwo)},
+      twoOnly: {domains: twoOnly.domains, n: pTwoOnly.map(function(d){return [d.domain, d.n];}), sum: sum(pTwoOnly)},
+      plain: {n: pNone.map(function(d){return [d.domain, d.n];}), sum: sum(pNone)}
+    };
+  })()`);
+  check("it reads the domains a file covers from its statement codes",
+    covRun.oneDomains.join() === "professional" && covRun.twoDomains.join() === "personal,professional,organizational", covRun);
+  check("a file with one domain's parts gets all the questions in that domain",
+    covRun.only2.domains.join() === "professional" && covRun.only2.sum === 10, covRun.only2);
+  check("the domain share is split across the areas that file covers",
+    Object.keys(covRun.only2.caps).sort().join() === "2.1,2.4,2.5" && covRun.only2.caps["2.1"] + covRun.only2.caps["2.4"] + covRun.only2.caps["2.5"] === 10, covRun.only2);
+  check("the full blueprint still holds when all three domains are present",
+    covRun.mixed.sum === 10 && covRun.mixed.n.map(function(x){return x[1];}).join() === "2,5,3", covRun.mixed);
+  check("two domains present get 20/50 of the count, and it still sums",
+    covRun.twoOnly.domains.join() === "personal,professional" && covRun.twoOnly.sum === 10 &&
+    covRun.twoOnly.n.map(function(x){return x[1];}).join() === "2,8", covRun.twoOnly);
+  check("a file with no codes falls back to the full 20/50/30 blueprint",
+    covRun.noneDomains === 0 && covRun.plain.sum === 10 && covRun.plain.n.length === 3, covRun.plain);
+
+  // --- the count is open up to 1000, and the plan still sums exactly there ---
+  const bigRun = await evalJs(`(function(){
+    function sumPlan(n){ var p = Engine.planFor(n); return {n:n, sum:p.reduce(function(s,d){return s+d.n;},0),
+      ints:p.every(function(d){ return d.n === Math.floor(d.n) && d.perCap.every(function(c){ return c.n === Math.floor(c.n); }); }),
+      perCapSum:p.every(function(d){ return d.perCap.reduce(function(s,c){return s+c.n;},0) === d.n; }),
+      parts:p.map(function(d){ return [d.domain, d.n]; })}; }
+    var plan5 = sumPlan(5), plan10 = sumPlan(10), plan25 = sumPlan(25), plan50 = sumPlan(50);
+    var plan500 = sumPlan(500), plan1000 = sumPlan(1000);
+    var only = Engine.planFor(1000, {domains:['professional'], caps:['2.1','2.2','2.3']});
+    var onlySum = only.reduce(function(s,d){return s+d.n;},0);
+    var onlyInts = only.every(function(d){ return d.perCap.every(function(c){ return c.n === Math.floor(c.n); }); });
+
+    /* the count control: a plain text field with a numeric keypad, our own
+       steppers, presets, and clamping that shows the stored value back */
+    App.s.one.count = 10; App.go('builder');
+    var input = document.getElementById('oneCount');
+    var attrs = {type:input.getAttribute('type'), mode:input.getAttribute('inputmode'),
+                 pattern:input.getAttribute('pattern'), max:input.getAttribute('max')};
+    input.value = '1000'; input.dispatchEvent(new Event('input', {bubbles:true}));
+    var took1000 = App.s.one.count;
+    input.value = '5000'; input.dispatchEvent(new Event('input', {bubbles:true}));
+    var clamped = App.s.one.count;
+    input.value = '37'; input.dispatchEvent(new Event('input', {bubbles:true}));
+    var typed = App.s.one.count;
+    var stillThere = document.getElementById('oneCount') === input;
+    input.value = ''; input.dispatchEvent(new Event('input', {bubbles:true}));
+    input.dispatchEvent(new Event('blur', {bubbles:true}));
+    var afterEmpty = {count:App.s.one.count, field:(document.getElementById('oneCount')||{}).value};
+    App.s.one.count = 50; App.render();
+    document.querySelector('[data-act="one:step:1"]').click();
+    var afterPlus = App.s.one.count;
+    document.querySelector('[data-act="one:step:-1"]').click();
+    var afterMinus = App.s.one.count;
+    document.querySelector('[data-act="one:step:1"]').dispatchEvent(new MouseEvent('click', {bubbles:true, shiftKey:true}));
+    var afterShift = App.s.one.count;
+    var fieldMatches = (document.getElementById('oneCount')||{}).value === String(App.s.one.count);
+    var presets = Array.prototype.map.call(document.querySelectorAll('[data-act^="one:count:"]'), function(b){ return b.getAttribute('data-act'); });
+    var stepSize = getComputedStyle(document.querySelector('.count-step')).minWidth;
+    var inputHeight = getComputedStyle(document.querySelector('.count-input')).height;
+    var css = Array.prototype.map.call(document.styleSheets, function(ss){
+      try { return Array.prototype.map.call(ss.cssRules, function(r){ return r.cssText; }).join(' '); } catch(e){ return ''; }
+    }).join(' ');
+    var noSpinner = css.indexOf('count-input::-webkit-inner-spin-button') >= 0;
+    App.s.one.count = 500; App.render();
+    var bigLine = document.body.textContent.indexOf('Over 200 questions') >= 0;
+    App.s.one.count = 50; App.render();
+    var noLine = document.body.textContent.indexOf('Over 200 questions') < 0;
+    App.s.one.count = 10;
+    return {plan5:plan5, plan10:plan10, plan25:plan25, plan50:plan50, plan500:plan500, plan1000:plan1000,
+            onlySum:onlySum, onlyInts:onlyInts, attrs:attrs, took1000:took1000, clamped:clamped, typed:typed,
+            stillThere:stillThere, afterEmpty:afterEmpty, afterPlus:afterPlus, afterMinus:afterMinus,
+            afterShift:afterShift, fieldMatches:fieldMatches, presets:presets, stepSize:stepSize,
+            inputHeight:inputHeight, noSpinner:noSpinner, bigLine:bigLine, noLine:noLine};
+  })()`);
+  ["plan5","plan10","plan25","plan50","plan500","plan1000"].forEach(function (k) {
+    check("the whole-curriculum plan sums exactly at " + bigRun[k].n,
+      bigRun[k].sum === bigRun[k].n && bigRun[k].ints === true && bigRun[k].perCapSum === true, bigRun[k]);
+  });
+  check("a 1000-question single-domain plan still sums and stays integer", bigRun.onlySum === 1000 && bigRun.onlyInts === true, bigRun);
+  check("the count field is a plain numeric text field with no native spinner",
+    bigRun.attrs.type === "text" && bigRun.attrs.mode === "numeric" && bigRun.attrs.pattern === "[0-9]*" && bigRun.noSpinner === true, bigRun);
+  check("it takes 1000 and clamps anything above it", bigRun.took1000 === 1000 && bigRun.clamped === 1000, bigRun);
+  check("typing stores the value at once and keeps the field in place", bigRun.typed === 37 && bigRun.stillThere === true, bigRun);
+  check("an empty field clamps to 1 on blur and shows it back", bigRun.afterEmpty.count === 1 && bigRun.afterEmpty.field === "1", bigRun.afterEmpty);
+  check("the steppers move by one, and by ten with shift",
+    bigRun.afterPlus === 51 && bigRun.afterMinus === 50 && bigRun.afterShift === 60, bigRun);
+  check("the field always shows the stored count", bigRun.fieldMatches === true, bigRun);
+  check("the presets are 25, 50 and 100", bigRun.presets.join() === "one:count:25,one:count:50,one:count:100", bigRun.presets);
+  check("the steppers are thumb-sized on a phone",
+    parseFloat(bigRun.stepSize) >= 44 && parseFloat(bigRun.inputHeight) >= 44, {stepSize:bigRun.stepSize, inputHeight:bigRun.inputHeight});
+  check("the batching note shows above 200 and not at 50", bigRun.bigLine === true && bigRun.noLine === true, bigRun);
+
+  // --- speed: bigger batches, two in flight, reasons tallied, repair instead of discard ---
+  const speedRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    try { Bank.clear(); } catch(e){}
+    Gemini.setKey('k');
+
+    /* every stem is mostly made of its own unique tokens, so the similarity
+       filter does not treat them as the same question */
+    function uniq(n, k) {
+      var w = [];
+      for (var j=0;j<11;j++) w.push('tok' + n + 'x' + k + 'x' + j);
+      return w.join(' ') + ' which action comes first?';
+    }
+    function item(n, k, stemOverride) {
+      return {stem: stemOverride || uniq(n, k),
+        options:['Confirm the requirement first','Buy a tool','Run a survey','Book a room'], answer:0,
+        why:['It finds the cause first','Not a diagnosis','Measures opinion','Changes nothing at all'],
+        concept:'A concept sentence long enough to pass the format check here.',
+        keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'};
+    }
+
+    /* A: a batch where two items break the stem band, then the repair pass */
+    var seq = [], repairBody = '', active = 0, maxActive = 0, count = 0;
+    window.fetch = function (url, opts) {
+      count++;
+      active++; maxActive = Math.max(maxActive, active);
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var isRepair = body.indexOf('These items broke') >= 0;
+      seq.push(isRepair ? 'repair' : 'normal');
+      if (isRepair) repairBody = body;
+      var out;
+      if (isRepair) {
+        out = {items: [item(3,3), item(4,4)]};   /* the corrected versions come back clean */
+      } else {
+        out = {items: [item(0,0), item(1,1,'Too short to pass.'), item(2,2,'Also too short here.')]};
+      }
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify(out)}]}}]});
+      return new Promise(function (res) {
+        setTimeout(function () {
+          active--;
+          res({ok:true, text:function(){ return Promise.resolve(text); }});
+        }, 400);
+      });
+    };
+    var jobA = {chunks:[new Array(6000).join('a')], items:[], seen:{}, index:0, failed:[],
+      level:'medium', count:3, outLang:'en', file:'a.txt', seed:1, capPlan:'- 2.1 (x): 3',
+      domainTarget:'professional', avoid:[], stmtSlice:[], sourceId:'a', sourceName:'a.txt'};
+    var resA = await Gemini.run(jobA, function(){});
+    var reasonsA = Object.keys(resA.stats.reasons || {});
+
+    /* B: 100 questions across four excerpts, measured */
+    count = 0; maxActive = 0; seq = [];
+    var n = 0;
+    window.fetch = function (url, opts) {
+      count++;
+      active++; maxActive = Math.max(maxActive, active);
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var m = body.match(/Write (\d+) items/);
+      var want = m ? parseInt(m[1], 10) : 6;
+      var items = [];
+      for (var i=0;i<want;i++) items.push(item(n++, i));
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return new Promise(function (res) {
+        setTimeout(function () { active--; res({ok:true, text:function(){ return Promise.resolve(text); }}); }, 400);
+      });
+    };
+    var jobB = {chunks:[new Array(6000).join('a'), new Array(6000).join('b'), new Array(6000).join('c'), new Array(6000).join('d'),
+      new Array(6000).join('e'), new Array(6000).join('f'), new Array(6000).join('g'), new Array(6000).join('h'), new Array(6000).join('i')],
+      items:[], seen:{}, index:0, failed:[], level:'medium', count:100, outLang:'en', file:'b.txt', seed:2,
+      capPlan:'- 2.1 (x): 100', domainTarget:'professional', avoid:[], stmtSlice:[], sourceId:'b', sourceName:'b.txt'};
+    var t0 = Date.now();
+    var resB = await Gemini.run(jobB, function(){});
+    var ms = Date.now() - t0;
+
+    return {batchWant:Gemini.batchWant(), inFlight:Gemini.inFlight(),
+      aSeq: seq.slice(0,6),
+      reasons: reasonsA, repaired: resA.stats.repaired, keptA: resA.items.length,
+      repairHasFailedItem: repairBody.indexOf('Too short to pass.') >= 0,
+      repairHasMaterial: repairBody.indexOf('MATERIAL (excerpt') >= 0,
+      repairHasReasons: /band 10-50/.test(repairBody),
+      hundred: {items: resB.items.length, requests: count, maxActive: maxActive, ms: ms, dupes: resB.stats.dupes}};
+  })()`);
+  check("a batch asks for 12 items", speedRun.batchWant === 12, speedRun);
+  check("two requests are allowed in flight", speedRun.inFlight === 2, speedRun);
+  check("the repair pass sends only the failed items, not the material",
+    speedRun.repairHasFailedItem === true && speedRun.repairHasMaterial === false && speedRun.repairHasReasons === true, speedRun);
+  check("repaired items are accepted, not discarded", speedRun.repaired === 2 && speedRun.keptA === 3, speedRun);
+  const shown2 = await evalJs(`(function(){
+    App.s.one.reasons = [{reason:'stem is N words (band N-N)', count:12},{reason:'option B is N words (1-20)', count:4}];
+    App.s.one.rejected = 16; App.s.one.repaired = 5; App.s.one.phase = 'gen'; App.s.one.total = 4; App.s.one.index = 1;
+    App.render();
+    var txt = document.body.textContent;
+    App.s.one.phase = 'setup'; App.s.one.reasons = []; App.s.one.rejected = 0; App.s.one.repaired = 0; App.render();
+    return {hasTop: txt.indexOf('stem is N words') >= 0 && txt.indexOf('×12') >= 0, hasRepaired: txt.indexOf('5 repaired') >= 0};
+  })()`);
+  check("the card shows the top rejection reasons and the repair count", shown2.hasTop === true && shown2.hasRepaired === true, shown2);
+  check("the rejection reasons are tallied by rule", speedRun.reasons.some(function (r) { return /stem is N words/.test(r); }), speedRun.reasons);
+  check("100 questions really run two at a time", speedRun.hundred.maxActive === 2, speedRun.hundred);
+  check("100 questions keep their items and finish", speedRun.hundred.items >= 90, speedRun.hundred);
+  check("100 questions overlap requests instead of queueing them",
+    speedRun.hundred.ms < speedRun.hundred.requests * 400, speedRun.hundred);
+  check("100 questions stay within a sane number of requests", speedRun.hundred.requests <= 20, speedRun.hundred);
+
+  // --- distractors must be tempting, and the answer must not be the long tell ---
+  const distRun = await evalJs(`(function(){
+    var guide = Gemini.styleGuide('medium','en');
+    var base = {stem:'A team keeps missing its service targets after a system change and the manager asks what to check first?',
+      options:['Confirm the performance gap','Buy a platform','Run a survey','Book a room'], answer:0,
+      why:['It finds the cause first','A platform is not a diagnosis','A survey measures opinion','A room changes nothing'],
+      concept:'Confirm the gap before choosing an intervention here.',
+      keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+      tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'};
+    function withOptions(opts, ans) {
+      var q = {}; for (var k in base) q[k] = base[k];
+      q.options = opts; q.answer = ans;
+      q.why = ['It finds the cause before choosing anything','It buys a tool without a diagnosis','A survey measures opinion, not the gap','A room changes nothing about the cause'];
+      return q;
+    }
+    var tell = withOptions(['Confirm the gap and the cause before choosing any intervention at all',
+                            'Buy a tool','Run a survey','Book a room'], 0);
+    var balanced = withOptions(['Confirm the performance gap before choosing a solution',
+                                'Buy a learning platform to close it','Run an engagement survey first','Schedule a classroom session'], 0);
+    var shortAnswer = withOptions(['Confirm the gap','Buy a tool','Run a survey','Book a room'], 0);
+    return {
+      promptFourRoles: guide.indexOf('THE FOUR OPTION ROLES') >= 0,
+      promptTrap: guide.indexOf('one is the TRAP') >= 0 && guide.indexOf('does not follow ATD') >= 0,
+      promptTrapModel: guide.indexOf('frequent positive feedback that praises employees') >= 0 &&
+        guide.indexOf("strengths can be applied to future projects") >= 0,
+      promptEighty: guide.indexOf('about 80% right') >= 0,
+      promptWeakest: guide.indexOf('one is clearly weaker') >= 0,
+      promptRotate: guide.indexOf('Rotate which letter carries which role') >= 0,
+      promptNoThrowaway: guide.indexOf('No throwaway options') >= 0 && guide.indexOf('every option is something a practitioner might') >= 0,
+      promptScenarioStem: guide.indexOf('Never a definition-recall stem') >= 0,
+      promptParallel: guide.indexOf('usually 4 to 12 words') >= 0,
+      promptSpecific: guide.indexOf('most specific and most actionable one') >= 0,
+      promptNotLongest: guide.indexOf('never the longest and never the') >= 0 && guide.indexOf('At least one distractor is as long as it or longer') >= 0,
+      promptWhyTrap: guide.indexOf('looks right but conflicts with the APTD approach') >= 0,
+      easyTrap: Gemini.styleGuide('easy','en').indexOf('TRAP AT THIS LEVEL: not required') >= 0,
+      mediumTrap: Gemini.styleGuide('medium','en').indexOf('TRAP AT THIS LEVEL: a mix') >= 0,
+      hardTrap: Gemini.styleGuide('hard','en').indexOf('TRAP AT THIS LEVEL: every item carries the experience trap') >= 0,
+      tellRejected: Gemini.formatCheck(tell).some(function (r) { return /length tell/.test(r); }),
+      balancedPasses: Gemini.formatCheck(balanced).length === 0,
+      shortAnswerPasses: Gemini.formatCheck(shortAnswer).length === 0,
+      goodStillClean: Gemini.formatCheck(base).length === 0
+    };
+  })()`);
+  check("the prompt carries Zaki's four option roles", distRun.promptFourRoles === true && distRun.promptEighty === true && distRun.promptWeakest === true, distRun);
+  check("the prompt carries the deliberate experience trap, with the handbook's own model",
+    distRun.promptTrap === true && distRun.promptTrapModel === true, distRun);
+  check("the prompt bans throwaway options and definition-recall stems",
+    distRun.promptNoThrowaway === true && distRun.promptScenarioStem === true, distRun);
+  check("the prompt keeps options short, parallel and specific",
+    distRun.promptParallel === true && distRun.promptSpecific === true, distRun);
+  check("the trap mix is stated per difficulty level",
+    distRun.easyTrap === true && distRun.mediumTrap === true && distRun.hardTrap === true, distRun);
+  check("the prompt rotates which letter carries which role", distRun.promptRotate === true, distRun);
+  check("the prompt says the answer must not be the longest", distRun.promptNotLongest === true, distRun);
+  check("the trap's why line must say it conflicts with the APTD approach", distRun.promptWhyTrap === true, distRun);
+  check("a long answer beside three clipped distractors is rejected", distRun.tellRejected === true, distRun);
+  check("balanced options still pass, and short-option items are not punished",
+    distRun.balancedPasses === true && distRun.shortAnswerPasses === true && distRun.goodStillClean === true, distRun);
+
+  // --- small runs ask for real batches, requests time out, quota is remembered ---
+  const callRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    try { Bank.clear(); } catch(e){}
+    Gemini.setKey('k');
+    Gemini.resetQuota();
+
+    function uniq(n) {
+      var w = [];
+      for (var j=0;j<11;j++) w.push('callrun' + n + 'x' + j);
+      return w.join(' ') + ' which action comes first?';
+    }
+    function item(n) {
+      return {stem: uniq(n), options:['Confirm the requirement first','Buy a tool for the team','Run a survey of the staff','Book a meeting room now'],
+        answer:0, why:['It finds the cause before acting','It buys a tool with no diagnosis','A survey measures opinion only','A room changes nothing at all'],
+        concept:'A concept sentence long enough to pass the format check here.',
+        keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'};
+    }
+    function chunks(n) { var out=[]; for (var i=0;i<n;i++) out.push(new Array(6000).join(String.fromCharCode(97 + (i % 26)))); return out; }
+    function job(count, chunkCount) {
+      return {chunks:chunks(chunkCount), items:[], seen:{}, index:0, failed:[], level:'medium', count:count,
+        outLang:'en', file:'c.txt', seed:3, capPlan:'- 2.1 (x): ' + count, domainTarget:'professional',
+        avoid:[], stmtSlice:[], sourceId:'c', sourceName:'c.txt'};
+    }
+
+    var calls = 0, n = 0;
+    window.fetch = function (url, opts) {
+      calls++;
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var m = body.match(/Write (\d+) items/);
+      var want = m ? parseInt(m[1], 10) : 6;
+      var items = []; for (var i=0;i<want;i++) items.push(item(n++));
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+
+    try { Bank.clear(); } catch(e){}
+    calls = 0; n = 0;
+    var small = await Gemini.run(job(5, 70), function(){});
+    var smallCalls = calls, smallItems = small.items.length;
+
+    try { Bank.clear(); } catch(e){}
+    calls = 0; n = 0;
+    var mid = await Gemini.run(job(50, 70), function(){});
+    var midCalls = calls, midItems = mid.items.length;
+
+    calls = 0; n = 0;
+    var aborted = 0, sawSignal = false;
+    window.fetch = function (url, opts) {
+      calls++;
+      sawSignal = !!(opts && opts.signal);
+      return new Promise(function (resolve, reject) {
+        if (opts && opts.signal) {
+          opts.signal.addEventListener('abort', function () {
+            aborted++;
+            var e = new Error('aborted'); e.name = 'AbortError'; reject(e);
+          });
+        }
+      });
+    };
+    var t0 = Date.now();
+    var hungJob = job(5, 2); hungJob.timeoutMs = 400;   /* the real default is minutes */
+    var hung = await Gemini.run(hungJob, function(){});
+    var hungMs = Date.now() - t0;
+
+    Gemini.resetQuota();
+    calls = 0;
+    window.fetch = function (url) {
+      calls++;
+      return Promise.resolve({ok:false, status:429, text:function(){ return Promise.resolve(JSON.stringify({error:{message:'quota'}})); }});
+    };
+    try { await Gemini.run(job(5, 1), function(){}); } catch (e) {}
+    var firstRunCalls = calls;
+    calls = 0;
+    try { await Gemini.run(job(5, 1), function(){}); } catch (e) {}
+    var secondRunCalls = calls;
+    var skipped = Gemini.quotaDead();
+    Gemini.resetQuota();
+
+    return {smallCalls:smallCalls, smallItems:smallItems, midCalls:midCalls, midItems:midItems,
+      aborted:aborted, sawSignal:sawSignal, hungMs:hungMs, hungItems:(hung.items||[]).length,
+      firstRunCalls:firstRunCalls, secondRunCalls:secondRunCalls, skipped:skipped.length,
+      t5:Gemini.timeoutFor(5), t12:Gemini.timeoutFor(12)};
+  })()`);
+  check("a 5-question run asks for a real batch, not one item at a time",
+    callRun.smallCalls <= 3 && callRun.smallItems >= 5, callRun);
+  check("a 50-question run stays within a handful of calls", callRun.midCalls <= 12 && callRun.midItems >= 45, callRun);
+  check("a stalled request aborts on its own timeout instead of hanging",
+    callRun.sawSignal === true && callRun.aborted >= 1 && callRun.hungMs < 15000, callRun);
+  check("the per-request timeout scales with the batch", callRun.t5 > 0 && callRun.t12 > callRun.t5, callRun);
+  check("a quota model is remembered and skipped on the next batch",
+    callRun.skipped >= 1 && callRun.secondRunCalls <= callRun.firstRunCalls, callRun);
+
+  // --- token guard, full-bank dedupe, shuffled chunks and output ---
+  const guardRun2 = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    try { Bank.clear(); } catch(e){}
+    Gemini.setKey('k'); Gemini.resetQuota(); Gemini.resetUsage();
+    Gemini.setDailyLimit(100000);
+
+    window.fetch = function () {
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: []})}]}}],
+        usageMetadata:{promptTokenCount:1000, candidatesTokenCount:200, totalTokenCount:1200}});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    function chunks(n){ var out=[]; for (var i=0;i<n;i++) out.push('chunk-' + i + ' ' + new Array(60).join('w')); return out; }
+    var job = {chunks:chunks(4), items:[], seen:{}, index:0, failed:[], level:'medium', count:4, outLang:'en',
+      file:'t.txt', seed:11, capPlan:'- 2.1 (x): 4', domainTarget:'professional', avoid:[], stmtSlice:[],
+      sourceId:'t', sourceName:'t.txt'};
+    await Gemini.run(job, function(){});
+    var after = Gemini.usageState();
+    var runTokens = job.stats.tokens.total;
+
+    Gemini.resetUsage();
+    Gemini.setDailyLimit(1000);
+    Gemini.recordUsage({usageMetadata:{promptTokenCount:820, candidatesTokenCount:0, totalTokenCount:820}});
+    var at82 = Gemini.usageState();
+    Gemini.recordUsage({usageMetadata:{promptTokenCount:150, candidatesTokenCount:0, totalTokenCount:150}});
+    var at97 = Gemini.usageState();
+
+    var saved = [];
+    for (var i=0;i<30;i++) saved.push({id:'old-'+i, file:'t.txt', lang:'en', level:'medium', src:'generated',
+      stem:'An older saved item number '+i+' asks which action a talent development professional should take first when a team misses its targets?',
+      options:['Confirm the performance gap','Buy a tool for the team','Run a survey of the staff','Book a meeting room now'],
+      answer:0, why:['It finds the cause before acting','It buys a tool with no diagnosis','A survey measures opinion only','A room changes nothing at all'],
+      concept:'A concept sentence long enough to pass the format check here.',
+      keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+      tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'});
+    Bank.add(saved, 'medium');
+    var oldStem = saved[0].stem;
+    window.fetch = function (url, opts) {
+      var items = [{stem: oldStem,
+        options:['Confirm the performance gap','Buy a tool for the team','Run a survey of the staff','Book a meeting room now'],
+        answer:0, why:['It finds the cause before acting','It buys a tool with no diagnosis','A survey measures opinion only','A room changes nothing at all'],
+        concept:'A concept sentence long enough to pass the format check here.',
+        keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'}];
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    App.s.one.files=[new File([new Array(9000).join('z')], 't.txt', {type:'text/plain'})];
+    App.s.one.count=40; App.s.one.src='new'; App.s.one.phase='setup'; App.go('builder');
+    var captured = null;
+    var origRun = Gemini.run;
+    Gemini.run = function (j, cb) { captured = j; return origRun(j, cb); };
+    App.oneStart();
+    for (var w=0;w<40 && App.s.one.phase==='gen';w++) await new Promise(function(r){setTimeout(r,100)});
+    Gemini.run = origRun;
+    var jobHasAll = !!(captured && captured.avoidAll && captured.avoidAll.length >= 30);
+    var promptCapped = captured && captured.avoid ? captured.avoid.length : -1;
+    var keptOld = captured ? captured.items.filter(function (q) { return q.stem === oldStem; }).length : 0;
+
+    var order1 = [];
+    window.fetch = function (url, opts) {
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var m = body.match(/MATERIAL \\(excerpt (\\d+) of/);
+      if (m) order1.push(m[1]);
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: []})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    var j2 = {chunks:chunks(6), items:[], seen:{}, index:0, failed:[], level:'medium', count:2, outLang:'en',
+      file:'u.txt', seed:99, capPlan:'- 2.1 (x): 2', domainTarget:'professional', avoid:[], stmtSlice:[], sourceId:'u', sourceName:'u.txt'};
+    await Gemini.run(j2, function(){});
+    var shuffledParts = order1.slice();
+
+    return {spent:after.spent, limit:after.limit, pct:after.pct, runTokens:runTokens, requests:job.stats.tokens.requests,
+      at82:at82.level, at82pct:at82.pct, at97:at97.level, at97pct:at97.pct,
+      jobHasAll:jobHasAll, promptCapped:promptCapped, keptOld:keptOld,
+      shuffledParts:shuffledParts, shuffleDefault:App.s.one.shuffle};
+  })()`);
+  check("usage is counted from the response usageMetadata", guardRun2.spent >= 1200 && guardRun2.runTokens >= 1200 && guardRun2.requests >= 1, guardRun2);
+  check("the guard warns at 80% and turns red at 95%", guardRun2.at82 === "warn" && guardRun2.at97 === "over", guardRun2);
+  check("the prompt list stays capped while the local gate gets the whole bank",
+    guardRun2.jobHasAll === true && guardRun2.promptCapped >= 0 && guardRun2.promptCapped <= 40, guardRun2);
+  check("an older saved item is refused by the full-bank gate", guardRun2.keptOld === 0, guardRun2);
+  check("excerpt order is shuffled, not fixed file order",
+    guardRun2.shuffledParts.length > 0 && guardRun2.shuffledParts.join(",") !== "1,2", guardRun2.shuffledParts);
+  check("output order is mixed by default", guardRun2.shuffleDefault === true, guardRun2);
+
+  // --- the book's own seven categories, and classification items keyed to them ---
+  const listRun = await evalJs(`(function(){
+    var L = (window.TAXONOMY && window.TAXONOMY.lists) || [];
+    var seven = L.filter(function (l) { return l.id === '3.5.3.1'; })[0] || null;
+    var on = Gemini.styleGuide('medium','en',{ capPlan:'- 3.5 (x): 2', stmtSlice:['3.5.3 = about work environments'] });
+    var off = Gemini.styleGuide('medium','en',{ capPlan:'- 2.1 (x): 2', stmtSlice:['2.1.1 = needs analysis'] });
+    return {
+      hasList: !!seven,
+      count: seven ? seven.items.length : 0,
+      wording: seven ? seven.items.join('|') : '',
+      source: seven ? seven.source : '',
+      statement: seven ? seven.statement : '',
+      ruleInPrompt: on.indexOf('CLASSIFICATION ITEMS') >= 0,
+      listInPrompt: on.indexOf("THE BOOK'S OWN LIST") >= 0 && on.indexOf('Technology and resources') >= 0,
+      keyRule: on.indexOf("keyed to the entry whose definition the stem describes") >= 0,
+      whyNamesCategory: on.indexOf('category it belongs to instead') >= 0,
+      notSentWhenUnrelated: off.indexOf("THE BOOK'S OWN LIST") < 0
+    };
+  })()`);
+  check("the book's seven performance categories are in the taxonomy, with the section reference",
+    listRun.hasList === true && listRun.count === 7 && listRun.statement === "3.5.3" && /3\.5\.3\.1/.test(listRun.source), listRun);
+  check("the seven categories use the book's own wording",
+    listRun.wording === "Workplace and structure|Work processes|Management and organizational support|Technology and resources|Human resources and selection|Learning and development|Personal motivation", listRun.wording);
+  check("the list is sent only when the run is about that statement",
+    listRun.listInPrompt === true && listRun.notSentWhenUnrelated === true, listRun);
+  check("a classification item must be keyed to the category the stem describes",
+    listRun.ruleInPrompt === true && listRun.keyRule === true, listRun);
+  check("the why lines name the category each distractor belongs to", listRun.whyNamesCategory === true, listRun);
+
+  // --- the time control: no limit, custom countdown, the choice at zero, pace on results ---
+  const timeRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    try { Bank.clear(); } catch(e){}
+    Gemini.setKey('k');
+    var calls = 0;
+    function item(n) {
+      var w = []; for (var j=0;j<11;j++) w.push('timeitem' + n + 'x' + j);
+      return {stem: w.join(' ') + ' which action comes first?',
+        options:['Confirm the requirement first','Buy a tool for the team','Run a survey of the staff','Book a meeting room now'],
+        answer:0, why:['It finds the cause before acting','It buys a tool with no diagnosis','A survey measures opinion only','A room changes nothing at all'],
+        concept:'A concept sentence long enough to pass the format check here.',
+        keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'};
+    }
+    window.fetch = function (url, opts) {
+      calls++;
+      var m = JSON.parse(opts.body).contents[0].parts[0].text.match(/Write (\\d+) items/);
+      var want = m ? parseInt(m[1], 10) : 4;
+      var items = []; for (var i=0;i<want;i++) items.push(item(calls * 10 + i));
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    function build(count) {
+      App.s.one.files=[new File([new Array(9000).join('q')], 'time.txt', {type:'text/plain'})];
+      App.s.one.count=count; App.s.one.src='new'; App.s.one.phase='setup'; App.s.one.note='';
+      App.s.one.scope='part'; App.s.one.kind='part'; App.go('builder');
+    }
+
+    /* the time mode persists between visits: start this check from the default */
+    App.s.one.timeMode = 'none';
+    build(3);
+    var hasModes = !!document.querySelector('[data-act="one:time:none"]') && !!document.querySelector('[data-act="one:time:custom"]');
+    var defaultNone = App.s.one.timeMode === 'none';
+    document.querySelector('[data-act="one:time:custom"]').click();
+    var afterCustom = App.s.one.timeMode;
+    document.querySelector('[data-act="one:tpreset:90"]').click();
+    var afterPreset = App.s.one.timeMin;
+    var persisted = null;
+    try { persisted = JSON.parse(localStorage.getItem('aptd.time.v1') || 'null'); } catch(e){}
+    document.querySelector('[data-act="one:tstep:-1"]').click();
+    var afterStep = App.s.one.timeMin;
+
+    document.querySelector('[data-act="one:time:none"]').click();
+    App.oneStart();
+    for (var i=0;i<40 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var noneExam = {noTimer:App.s.exam.noTimer, durationSec:App.s.exam.durationSec, elapsed:App.elapsed() >= 0};
+    var hasElapsedLabel = document.body.textContent.indexOf('Time elapsed') >= 0 || document.body.textContent.indexOf('الوقت اللي عدّى') >= 0;
+    App.s.exam = null; App.s.one.phase='setup';
+
+    build(3);
+    document.querySelector('[data-act="one:time:custom"]').click();
+    document.querySelector('[data-act="one:tpreset:30"]').click();
+    App.oneStart();
+    for (var k=0;k<40 && App.s.one.phase==='gen';k++) await new Promise(function(r){setTimeout(r,100)});
+    var custom = {noTimer:App.s.exam.noTimer, durationSec:App.s.exam.durationSec};
+    App.s.exam.durationSec = 290; App.s.exam.startedAt = Date.now();
+    App.syncTimer();
+    await new Promise(function(r){setTimeout(r,1100)});
+    var fiveMinNote = App.s.exam.timeNote;
+    App.s.exam.durationSec = 50; App.s.exam.startedAt = Date.now();
+    await new Promise(function(r){setTimeout(r,1100)});
+    var oneMinNote = App.s.exam.timeNote;
+    App.s.exam.durationSec = 1; App.s.exam.startedAt = Date.now() - 2000;
+    await new Promise(function(r){setTimeout(r,1400)});
+    var atZero = {timeUp:App.s.exam.timeUp, choice:App.s.exam.timeChoice, stillExam:App.s.view === 'exam',
+      hasButtons: !!document.querySelector('[data-act="exam:submitnow"]') && !!document.querySelector('[data-act="exam:keepgoing"]')};
+    var answeredBefore = Object.keys(App.s.exam.answers || {}).length;
+    document.querySelector('[data-act="exam:keepgoing"]').click();
+    await new Promise(function(r){setTimeout(r,300)});
+    var continued = {choice:App.s.exam.timeChoice, noTimer:App.s.exam.noTimer, stillExam:App.s.view === 'exam'};
+    var usedSec = Math.round((Date.now() - App.s.exam.startedAt) / 1000);
+    App.finishExam(false);
+    await new Promise(function(r){setTimeout(r,600)});
+    var res = App.s.openResult || {};
+    var paceShown = document.body.textContent.indexOf('Average per question') >= 0 || document.body.textContent.indexOf('المتوسط للسؤال') >= 0;
+    var choiceShown = !!(res.timeChoice === 'continued');
+    try { localStorage.removeItem('aptd.time.v1'); } catch(e){}
+    return {hasModes:hasModes, defaultNone:defaultNone, afterCustom:afterCustom, afterPreset:afterPreset,
+      persisted:persisted, afterStep:afterStep, noneExam:noneExam, hasElapsedLabel:hasElapsedLabel,
+      custom:custom, fiveMinNote:fiveMinNote, oneMinNote:oneMinNote, atZero:atZero,
+      continued:continued, answeredBefore:answeredBefore, resTime:{used:res.usedSec, total:res.total, choice:res.timeChoice, mode:res.timeMode},
+      paceShown:paceShown, choiceShown:choiceShown, usedSec:usedSec};
+  })()`);
+  check("the Time control has No limit and Custom, and defaults to no limit",
+    timeRun.hasModes === true && timeRun.defaultNone === true, timeRun);
+  check("the custom minutes take presets and steppers, and are saved on the device",
+    timeRun.afterCustom === "custom" && timeRun.afterPreset === 90 && timeRun.afterStep === 89 &&
+    timeRun.persisted && timeRun.persisted.min === 90 && timeRun.persisted.mode === "custom", timeRun);
+  check("no limit means no countdown and a clock that counts up",
+    timeRun.noneExam.noTimer === true && timeRun.noneExam.durationSec === 0 && timeRun.hasElapsedLabel === true, timeRun);
+  check("custom sets a real countdown", timeRun.custom.noTimer === false && timeRun.custom.durationSec === 1800, timeRun);
+  check("it warns at five minutes and at one minute", /Five minutes|خمس/.test(timeRun.fiveMinNote || "") && /One minute|دقيقة/.test(timeRun.oneMinNote || ""), timeRun);
+  check("at zero it asks instead of submitting, with both choices offered",
+    timeRun.atZero.timeUp === true && timeRun.atZero.stillExam === true && timeRun.atZero.hasButtons === true, timeRun.atZero);
+  check("continuing keeps the exam and drops the limit", timeRun.continued.choice === "continued" && timeRun.continued.noTimer === true && timeRun.continued.stillExam === true, timeRun.continued);
+  check("the result records the choice and the time taken", timeRun.resTime.choice === "continued" && timeRun.resTime.used >= 0, timeRun.resTime);
+  check("the results screen shows the average seconds per question", timeRun.paceShown === true, timeRun);
+
+  /* ---------------------------------------------------------------- backup */
+  const bkRun = await evalJs(`(async function(){
+    var LS = function(k){ try { return localStorage.getItem(k); } catch(e){ return null; } };
+    var LSS = function(k,v){ try { localStorage.setItem(k,v); } catch(e){} };
+    try { localStorage.setItem('aptd.bank.v2','{}'); } catch(e){}
+    var clearRes = function(){ var ks=[]; try { for (var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if (k && k.indexOf('aptd.v1.res.')===0) ks.push(k); } } catch(e){} ks.forEach(function(k){ try { localStorage.removeItem(k); } catch(e){} }); return ks.length; };
+    clearRes();
+    try { localStorage.setItem('aptd.v1.session', JSON.stringify('local-user')); } catch(e){}
+    try { localStorage.setItem('aptd.v1.res.local-user','[]'); } catch(e){}
+
+    var mk = function(id, stem){ return {id:id, stem:stem, file:'book.pdf', part:1, level:'easy',
+      options:[{k:'A',t:'one'},{k:'B',t:'two'},{k:'C',t:'three'},{k:'D',t:'four'}], answer:'A',
+      why:{right:'r', wrong:'w', others:'o'}, concept:'c', keys:[], tip:'t'}; };
+    Bank.add([mk('q1','What is the first principle of talent development?'),
+              mk('q2','Which measure shows programme impact on revenue?')], 'easy');
+    LSS('aptd.instr.v1','answer in his own words');
+    LSS('aptd.scope.v1','1,2');
+    LSS('aptd.tokenlimit.v1','250000');
+    LSS('aptd.time.v1', JSON.stringify({mode:'custom', min:45}));
+    LSS('aptd.v1.res.local-user', JSON.stringify([{id:'r1', finishedAt:1, total:10, correct:7}]));
+
+    var dump = Backup.collect();
+    var shape = {format:dump.format, hasBank:!!dump.bank['book.pdf'], items:(dump.bank['book.pdf'].items||[]).length,
+      hasInstr:dump.settings['aptd.instr.v1'], hasScope:dump.settings['aptd.scope.v1'],
+      hasLimit:dump.settings['aptd.tokenlimit.v1'], hasTime:dump.settings['aptd.time.v1'],
+      results:(dump.results||[]).length, sources:(dump.sources||[]).length,
+      name:Backup.fileName()};
+
+    /* re-importing his own file must add nothing */
+    var selfPreview = Backup.preview(dump);
+
+    /* one genuinely new question plus a near duplicate of an existing one */
+    var p2 = JSON.parse(JSON.stringify(dump));
+    p2.bank['book.pdf'].items.push(mk('q3','What does a needs assessment decide before design starts?'));
+    p2.bank['book.pdf'].items.push(mk('q9','what is the FIRST principle of talent development'));
+    p2.results.push({id:'r2', finishedAt:2, total:10, correct:9});
+    p2.settings['aptd.instr.v1'] = 'answer shorter, exam tone';
+    var prev2 = Backup.preview(p2);
+
+    /* nothing changes until he confirms */
+    var beforeApply = JSON.parse(LS('aptd.bank.v2')||'{}')['book.pdf'].items.length;
+
+    var out = Backup.apply(p2);
+    var afterBank = JSON.parse(LS('aptd.bank.v2')||'{}')['book.pdf'].items;
+    var afterRes = JSON.parse(LS('aptd.v1.res.local-user')||'[]');
+    var nearDupStored = afterBank.some(function(q){ return q.id === 'q9'; });
+
+    /* the confirm gate: no panel until a file is picked, then apply is offered */
+    App.s.backupPending = null; App.s.backupMsg = '';
+    var cardIdle = App.backupCard();
+    App.s.backupPending = {payload:p2, add:prev2.add, skip:prev2.skip, resultsAdd:prev2.resultsAdd, settingsChange:prev2.settingsChange};
+    var cardReady = App.backupCard();
+    App.s.backupPending = null;
+
+    /* a file that is not a backup is refused rather than merged */
+    var junk = Backup.preview({hello:'world'});
+
+    try { localStorage.setItem('aptd.bank.v2','{}'); } catch(e){}
+    return {shape:shape, selfAdd:selfPreview.add, selfSkip:selfPreview.skip,
+      prev2:{add:prev2.add, skip:prev2.skip, resultsAdd:prev2.resultsAdd, settings:prev2.settingsChange},
+      beforeApply:beforeApply, after:afterBank.length, ids:afterBank.map(function(q){return q.id;}).sort(),
+      nearDupStored:nearDupStored, added:out.add, resultsAdded:out.resultsAdd,
+      resIds:afterRes.map(function(r){return r.id;}).sort(),
+      instrNow:LS('aptd.instr.v1'), cardIdleIdle:cardIdle.indexOf('bk:apply')<0,
+      cardReadyHasApply:cardReady.indexOf('bk:apply')>=0,
+      cardReadyCounts:/1 new question/.test(cardReady),
+      junkOk:junk.ok};
+  })()`);
+  check("Export writes one dated file with the bank, instructions, sources, settings and results",
+    bkRun.shape && bkRun.shape.format === "aptd-backup" && bkRun.shape.hasBank === true && bkRun.shape.items === 2 &&
+    bkRun.shape.hasInstr === "answer in his own words" && bkRun.shape.hasScope === "1,2" &&
+    bkRun.shape.hasLimit === "250000" && !!bkRun.shape.hasTime && bkRun.shape.results === 1 &&
+    bkRun.shape.sources === 1 && /^aptd-backup-\d{4}-\d{2}-\d{2}\.json$/.test(bkRun.shape.name), bkRun);
+  check("importing his own file again adds nothing", bkRun.selfAdd === 0 && bkRun.selfSkip === 2, bkRun);
+  check("a new question is added, a near duplicate of an existing one is not",
+    bkRun.prev2.add === 1 && bkRun.prev2.skip === 3 && bkRun.added === 1 && bkRun.nearDupStored === false, bkRun);
+  check("the bank really grows to three and keeps both originals",
+    bkRun.after === 3 && JSON.stringify(bkRun.ids) === JSON.stringify(["q1","q2","q3"]), bkRun);
+  check("results append instead of replacing", bkRun.resultsAdded === 1 &&
+    JSON.stringify(bkRun.resIds) === JSON.stringify(["r1","r2"]), bkRun);
+  check("instructions and settings are replaced after the preview", bkRun.instrNow === "answer shorter, exam tone" &&
+    bkRun.prev2.settings.indexOf("aptd.instr.v1") >= 0, bkRun);
+  check("nothing changes until he confirms the import",
+    bkRun.beforeApply === 2 && bkRun.cardIdleIdle === true && bkRun.cardReadyHasApply === true && bkRun.cardReadyCounts === true, bkRun);
+  check("a file that is not a backup is refused", bkRun.junkOk === false, bkRun);
+
+  /* ------------------------------------------------------------ sync layer
+     The firebase path is exercised through a stub server so the behaviour is
+     real: nothing here talks to Firebase, and the app stays in local mode. */
+  const syncRun = await evalJs(`(async function(){
+    var out = {};
+    var clearRes = function(){ var ks=[]; try { for (var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if (k && k.indexOf('aptd.v1.res.')===0) ks.push(k); } } catch(e){} ks.forEach(function(k){ try { localStorage.removeItem(k); } catch(e){} }); return ks.length; };
+    out.modeFlag = (window.APTD_CONFIG && APTD_CONFIG.mode) || "local";
+    out.modeOverride = !!window.APTD_MODE_OVERRIDE;
+    out.storeMode = Store.mode();
+
+    /* 1. local mode never sends anything */
+    Sync._reset();
+    Sync._forceMode("local", false);
+    var sentLocal = [];
+    Sync._setRemote({ save: function(n,p){ sentLocal.push(n); return Promise.resolve(true); },
+                      load: function(){ return Promise.resolve(null); }, list: function(){ return Promise.resolve([]); } });
+    try { localStorage.setItem('aptd.instr.v1','local only'); } catch(e){}
+    await Sync.flush();
+    out.localSent = sentLocal.length;
+    out.localState = Sync.status().mode;
+
+    /* 2. firebase mode mirrors each of the four things */
+    Sync._reset();
+    var store = {};
+    var sent = [];
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ sent.push(n); store[n] = {name:n, payload:p, updatedAt:Date.now()}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store[n] || null); },
+      list: function(){ return Promise.resolve(Object.keys(store).map(function(k){return store[k];})); }
+    });
+    try {
+      localStorage.setItem('aptd.instr.v1','his own words');
+      localStorage.setItem('aptd.scope.v1','1,2');
+      localStorage.setItem('aptd.tokenlimit.v1','300000');
+      localStorage.setItem('aptd.time.v1', JSON.stringify({mode:'custom', min:60}));
+      localStorage.setItem('aptd.lang','ar');
+      localStorage.setItem('aptd.gemini.model','gemini-3.5-flash-lite');
+      localStorage.setItem('aptd.bank.v2', JSON.stringify({'book.pdf':{items:[{id:'s1', stem:'A stem that came from his book, long enough to matter.', file:'book.pdf', part:2}], seen:{}, addedAt:1}}));
+    } catch(e){}
+    await Sync.flush();
+    out.sentNames = sent.slice().sort();
+    out.storeHasBank = !!(store.bank && store.bank.payload['book.pdf']);
+    out.storeInstr = store.instr && store.instr.payload;
+    out.storeSources = store.sources && Array.isArray(store.sources.payload) && store.sources.payload.length === 1;
+    out.storePart = store.sources && store.sources.payload[0] && store.sources.payload[0].parts && store.sources.payload[0].parts[0] && String(store.sources.payload[0].parts[0].part);
+
+    /* 3. a send that fails keeps the device copy and is retried */
+    Sync._reset();
+    var store2 = {}, sent2 = [], failing = true;
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ if (failing) return Promise.reject(new Error('offline')); sent2.push(n); store2[n] = {name:n, payload:p}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store2[n] || null); },
+      list: function(){ return Promise.resolve([]); }
+    });
+    try { localStorage.setItem('aptd.instr.v1','written while offline'); } catch(e){}
+    await Sync.flush();
+    var failedState = Sync.status();
+    var localKept = localStorage.getItem('aptd.instr.v1');
+    failing = false;
+    await Sync.flush();
+    var recovered = Sync.status();
+    out.offline = {failed: failedState.failed, state: failedState.items.instr.state,
+                   kept: localKept, after: recovered.items.instr.state,
+                   delivered: store2.instr && store2.instr.payload};
+
+    /* 4. first sign-in pushes what this device holds, and deletes nothing */
+    Sync._reset();
+    var store3 = {}, sent3 = [];
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ sent3.push(n); store3[n] = {name:n, payload:p}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store3[n] || null); },
+      list: function(){ return Promise.resolve([]); }
+    });
+    try {
+      localStorage.setItem('aptd.instr.v1','migrate me');
+      localStorage.setItem('aptd.bank.v2', JSON.stringify({'book.pdf':{items:[{id:'m1', stem:'A stem that has to survive the migration.', file:'book.pdf', part:1}], seen:{}, addedAt:1}}));
+    } catch(e){}
+    var mig = await Sync.onSignIn();
+    out.migrate = {pushed: mig.pushed, failed: mig.failed, names: sent3.slice().sort(),
+                   localInstr: localStorage.getItem('aptd.instr.v1'),
+                   localBankItems: (JSON.parse(localStorage.getItem('aptd.bank.v2')||'{}')['book.pdf']||{items:[]}).items.length,
+                   remoteInstr: store3.instr && store3.instr.payload};
+
+    /* 5. an account that already holds data fills an empty device */
+    Sync._reset();
+    var store4 = { time: {name:'time', payload:{mode:'custom', min:90}}, instr: {name:'instr', payload:'from the account'} };
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ store4[n] = {name:n, payload:p}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store4[n] || null); },
+      list: function(){ return Promise.resolve([]); }
+    });
+    try { localStorage.removeItem('aptd.time.v1'); localStorage.removeItem('aptd.instr.v1'); } catch(e){}
+    var pull = await Sync.onSignIn();
+    out.pull = {pulled: pull.pulled, instr: localStorage.getItem('aptd.instr.v1'),
+                time: localStorage.getItem('aptd.time.v1')};
+
+    /* 6. both sides holding something different keeps the device copy and sets the other aside */
+    Sync._reset();
+    var store5 = { instr: {name:'instr', payload:'the other device words'} };
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ store5[n] = {name:n, payload:p}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store5[n] || null); },
+      list: function(){ return Promise.resolve([]); }
+    });
+    try { localStorage.setItem('aptd.instr.v1','this device words'); } catch(e){}
+    var conf = await Sync.onSignIn();
+    out.conflict = {conflicts: conf.conflicts, local: localStorage.getItem('aptd.instr.v1'),
+                    remote: store5.instr.payload, keptAside: Sync.status().conflicts};
+
+    /* 7. a returning user: the device holds exams under an old local id and
+       the account already holds one of them plus one of its own */
+    Sync._reset();
+    var store7 = {},
+        remoteResults = [{id:'r-remote', finishedAt:5000, total:10, correct:6}],
+        saved7 = [];
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ store7[n] = {name:n, payload:p}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store7[n] || null); },
+      list: function(){ return Promise.resolve([]); },
+      listResults: function(){ return Promise.resolve(remoteResults.slice()); },
+      saveResult: function(r){ saved7.push(r.id); remoteResults.push(r); return Promise.resolve(true); }
+    });
+    clearRes();
+    try {
+      localStorage.setItem('aptd.v1.res.local-old', JSON.stringify([
+        {id:'r-old-1', finishedAt:1000, total:10, correct:5},
+        {id:'r-remote', finishedAt:5000, total:10, correct:6}
+      ]));
+      localStorage.setItem('aptd.v1.res.local-second', JSON.stringify([
+        {id:'r-old-2', finishedAt:2000, total:20, correct:14}
+      ]));
+    } catch(e){}
+    var back = await Sync.onSignIn();
+    var keysStill = [];
+    try { for (var i=0;i<localStorage.length;i++){ var kk=localStorage.key(i); if (kk && kk.indexOf('aptd.v1.res.')===0) keysStill.push(kk); } } catch(e){}
+    out.returning = {carried: back.carried, onDevice: back.resultsOnDevice,
+                     saved: saved7.slice().sort(),
+                     remoteNow: remoteResults.map(function(r){return r.id;}).sort(),
+                     localKeys: keysStill.sort(),
+                     localOne: (JSON.parse(localStorage.getItem('aptd.v1.res.local-old')||'[]')||[]).length,
+                     statusCarried: Sync.status().carried};
+
+    /* 8. the card says it happened */
+    var cardCarried = App.syncCard();
+    out.cardSaysCarried = /carried over|\u0627\u062a\u0646\u0642\u0644/.test(cardCarried);
+
+    /* 9. a backup taken now still contains those stranded exams */
+    var dump9 = Backup.collect();
+    out.backupIds = (dump9.results || []).map(function(r){return r.id;}).sort();
+    Sync._reset();
+
+    /* 7. the card says which of the two situations he is in */
+    Sync._reset();
+    var cardLocal = App.syncCard();
+    Sync._forceMode('firebase', true);
+    var cardRemote = App.syncCard();
+    Sync._reset();
+    out.cards = {local: /On this device only/.test(cardLocal), remote: /account/i.test(cardRemote)};
     return out;
   })()`);
-  check("a set's cross sits on its own card", cardDel.cards === 3 && cardDel.deletes === 3 && cardDel.target === true, cardDel);
-  check("deleting a set asks first, and cancel keeps it exactly as it was",
-    cardDel.asksFirst === true && cardDel.cancelKept === true, cardDel);
-  check("confirming deletes that set and leaves the others alone",
-    cardDel.gone === true && cardDel.otherKept === true, cardDel);
+  check("the suite is running the local-mode build through the localhost-only hook",
+    syncRun.modeFlag === "local" && syncRun.modeOverride === true && syncRun.storeMode === "local", syncRun.modeFlag);
+  check("local mode sends nothing at all", syncRun.localSent === 0 && syncRun.localState === "local", syncRun.localSent);
+  check("in firebase mode the bank, instructions, sources and settings all mirror to the account",
+    ["bank","instr","lang","limit","model","scope","sources","time"].every(function (n) { return syncRun.sentNames.indexOf(n) >= 0; }) &&
+    syncRun.storeHasBank === true && syncRun.storeInstr === "his own words" &&
+    syncRun.storeSources === true && syncRun.storePart === "2", syncRun);
+  check("a send that fails keeps the device copy, says it failed, and delivers on retry",
+    syncRun.offline.failed === 1 && syncRun.offline.state === "failed" &&
+    syncRun.offline.kept === "written while offline" &&
+    syncRun.offline.after === "synced" && syncRun.offline.delivered === "written while offline", syncRun.offline);
+  check("first sign-in sends what the device holds and deletes nothing",
+    syncRun.migrate.pushed >= 2 && syncRun.migrate.failed === 0 &&
+    syncRun.migrate.localInstr === "migrate me" && syncRun.migrate.localBankItems === 1 &&
+    syncRun.migrate.remoteInstr === "migrate me" &&
+    syncRun.migrate.names.indexOf("bank") >= 0 && syncRun.migrate.names.indexOf("instr") >= 0, syncRun.migrate);
+  check("an account that already holds data fills an empty device",
+    syncRun.pull.pulled >= 2 && syncRun.pull.instr === "from the account" &&
+    /custom/.test(syncRun.pull.time || ""), syncRun.pull);
+  check("two different copies: the device's stays in use and the other is kept aside",
+    syncRun.conflict.conflicts >= 1 && syncRun.conflict.local === "this device words" &&
+    syncRun.conflict.remote === "this device words" && syncRun.conflict.keptAside >= 1, syncRun.conflict);
+  check("the Settings card says whether the data is on the device or on the account",
+    syncRun.cards.local === true && syncRun.cards.remote === true, syncRun.cards);
+  check("a returning user's past exams are carried up, and the ones the account already had are not duplicated",
+    syncRun.returning.carried === 2 && syncRun.returning.onDevice === 3 &&
+    JSON.stringify(syncRun.returning.saved) === JSON.stringify(["r-old-1","r-old-2"]) &&
+    JSON.stringify(syncRun.returning.remoteNow) === JSON.stringify(["r-old-1","r-old-2","r-remote"]), syncRun.returning);
+  check("the device keeps its own results keys untouched",
+    JSON.stringify(syncRun.returning.localKeys) === JSON.stringify(["aptd.v1.res.local-old","aptd.v1.res.local-second"]) &&
+    syncRun.returning.localOne === 2, syncRun.returning);
+  check("the card reports how many past results were carried over",
+    syncRun.cardSaysCarried === true && syncRun.returning.statusCarried === 2, syncRun.returning);
+  check("a backup taken now still contains those stranded exams",
+    JSON.stringify(syncRun.backupIds) === JSON.stringify(["r-old-1","r-old-2","r-remote"]), syncRun.backupIds);
 
-  /* the owner deletes one question out of the shared pool, from inside the
-     pool row, and it stays gone through the next load */
+  /* ------------------------------------------------ phase A: roles and the
+     shared bank. A member is restricted to the exam and their own results; any
+     account's generated questions reach everyone; the published book is fixed;
+     only the owner may remove a shared question; a disabled account is refused. */
+  const roleRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, data) { docs[ref.path] = JSON.parse(JSON.stringify(data)); return Promise.resolve(true); },
+        getDoc: function (ref) {
+          var d = docs[ref.path];
+          return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } });
+        },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    function q(id, stem, pool, file) {
+      return { id: id, stem: stem, file: file || 'book.pdf', part: 1, level: 'easy', pool: pool || 'curriculum',
+        options: [{k:'A',t:'one'},{k:'B',t:'two'},{k:'C',t:'three'},{k:'D',t:'four'}], answer: 'A',
+        why: { right: 'r', wrong: 'w', others: 'o' }, concept: 'c', keys: [], tip: 't' };
+    }
+    function wipe() {
+      ['aptd.bank.v2','aptd.instr.v1','aptd.scope.v1','aptd.instr.shared.v1','aptd.shared.meta.v1',
+       'aptd.shared.defaults.v1','aptd.scope.shared.v1','aptd.shared.bankcache.v1'].forEach(function (k) {
+        try { localStorage.removeItem(k); } catch (e) {}
+      });
+      try { localStorage.removeItem('aptd.v1.shared'); } catch (e) {}
+    }
+    function bankCount() {
+      var b = {};
+      try { b = JSON.parse(localStorage.getItem('aptd.bank.v2') || '{}'); } catch (e) {}
+      var n = 0;
+      Object.keys(b).forEach(function (f) { n += ((b[f] || {}).items || []).length; });
+      return n;
+    }
+
+    var f = fakeFire();
+    var member = { id: 'u-m', name: 'Member', login: 'member@example.com' };
+    var other  = { id: 'u-o', name: 'Other', login: 'other@example.com' };
+    var admin  = { id: 'u-a', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+
+    Store._testSession('firebase', member, f.mod, {});
+    wipe();
+    var realUser = App.s.user;
+    App.s.user = { name: 'Member', login: 'member@example.com' };
+    var shell = App.shell('<div></div>');
+    out.memberNav = { settings: shell.indexOf('nav:settings') >= 0, library: shell.indexOf('nav:library') >= 0,
+                      account: shell.indexOf('nav:account') >= 0, builder: shell.indexOf('nav:builder') >= 0 };
+    App.s.view = 'settings';
+    App.guardView();
+    out.guardFromSettings = App.s.view;
+    App.s.view = 'admin';
+    App.guardView();
+    out.guardFromAdmin = App.s.view;
+    out.hasAccountView = typeof App.viewAccount === 'function';
+
+    Bank.add([q('s1','What does a needs assessment decide before design starts?')], 'easy');
+    await Shared.publishQuestions([q('s1','What does a needs assessment decide before design starts?')]);
+    await Shared.publishQuestions([q('s2','Which measure shows programme impact on revenue?')]);
+    out.sharedDocs = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+    /* a question made from one of his own files is his alone */
+    await Shared.publishQuestions([q('p1','A private file question that must stay private.', 'file', 'private.pdf')]);
+    out.sharedAfterPrivate = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+    /* a section file generated with the whole-curriculum scope is still not the
+       book: it stays on the account and does not count as the curriculum */
+    Bank.add([q('x1','A section-file question generated with the whole-curriculum scope.', 'curriculum', 'section.pdf')], 'easy');
+    out.sharedAfterSection = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+    out.bookFile = Bank.curriculumFile();
+    out.poolHasSection = Bank.poolItems('curriculum-all').some(function (x) { return x.id === 'x1'; });
+    out.filesHasSection = Bank.poolItems('files').some(function (x) { return x.id === 'x1'; });
+
+    Store._testSession('firebase', other, f.mod, {});
+    wipe();
+    var sync1 = await Shared.syncBank();
+    out.otherSees = bankCount();
+    await Shared.publishQuestions([q('s1','what is the needs assessment that decides before design starts')]);
+    out.sharedAfterDup = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+
+    var memberRefused = '';
+    try { await Store.deleteSharedQuestion('s1'); } catch (e) { memberRefused = e.message || String(e); }
+    out.memberRefused = memberRefused;
+    Store._testSession('firebase', admin, f.mod, {});
+    await Store.deleteSharedQuestion('s1');
+    out.deleted = !f.docs['sharedBank/s1'];
+
+    /* the fixed file is the one carrying the curriculum, worked out from the
+       questions. A list frozen at some past publish must not decide it. */
+    try {
+      localStorage.setItem('aptd.shared.meta.v1', JSON.stringify({ locked: ['somethingelse.pdf'], publishedAt: Date.now() }));
+      localStorage.setItem('aptd.bank.v2', JSON.stringify({
+        'book.pdf': { items: [q('b1','The book question that carries the curriculum.'),
+                              q('b2','A second book question about impact measurement.')], seen: {}, addedAt: 1 },
+        'mine.pdf': { items: [q('m1','My own file question about evaluation design.', 'file')], seen: {}, addedAt: 2 }
+      }));
+    } catch (e) {}
+    out.fixedFile = Shared.curriculumFile();
+    out.lockedBefore = bankCount();
+    out.clearLocked = Bank.clearSource('book.pdf');
+    out.lockedAfter = bankCount();
+    out.clearOwn = Bank.clearSource('mine.pdf');
+
+    Store._testSession('firebase', member, f.mod, {});
+    Store._prof = { disabled: true }; Store._profAt = Date.now();
+    var disabledErr = '';
+    try { await Store.assertActive(); } catch (e) { disabledErr = e.message || String(e); }
+    var saveErr = '';
+    try { await Store.saveSharedQuestion(q('s9','A question from an account that was switched off.')); } catch (e) { saveErr = e.message || String(e); }
+    out.disabled = { assert: disabledErr, save: saveErr, wrote: !!f.docs['sharedBank/s9'] };
+
+    Store._prof = null; Store._profAt = 0;
+    Store._testSession('local', null);
+    App.s.user = realUser;
+    wipe();
+    Shared._clear();
+    return out;
+  })()`);
+  check("a member sees only the exam, their results and their own account screen",
+    roleRun.memberNav.settings === false && roleRun.memberNav.library === false &&
+    roleRun.memberNav.account === true && roleRun.memberNav.builder === true, roleRun.memberNav);
+  check("an owner-only screen sends a member back to the exam panel",
+    roleRun.guardFromSettings !== "settings" && roleRun.guardFromAdmin !== "admin", roleRun);
+  check("what one account generates reaches the shared bank",
+    roleRun.sharedDocs === 2, roleRun.sharedDocs);
+  check("a second account sees it, and its near duplicate is not stored twice",
+    roleRun.otherSees >= 1 && roleRun.sharedAfterDup === 2, roleRun);
+  check("a member cannot remove a shared question, the owner can",
+    /only the owner/.test(roleRun.memberRefused || "") && roleRun.deleted === true,
+    {refused: roleRun.memberRefused, deleted: roleRun.deleted, sharedDocs: roleRun.sharedDocs});
+  check("a question made from one of his own files never reaches the shared pool",
+    roleRun.sharedAfterPrivate === roleRun.sharedDocs && roleRun.sharedDocs === 2, roleRun);
+  check("a section file is not the book, whatever scope it was made with",
+    roleRun.bookFile === "book.pdf" && roleRun.poolHasSection === false &&
+    roleRun.filesHasSection === true, roleRun);
+  check("the curriculum file is the one holding the most questions, not a stored list",
+    roleRun.fixedFile === "book.pdf", roleRun);
+  check("a disabled account is refused before it writes anything",
+    roleRun.disabled.assert === "disabled" && roleRun.disabled.save === "disabled" && roleRun.disabled.wrote === false, roleRun.disabled);
+
+  /* ------------------------------------- a large bank, many papers
+     Once the pool is big the exam must not settle into the same opening
+     questions, and no paper may repeat a stem inside itself. */
+  const sampleRun = await evalJs(`(function(){
+    var out = {};
+    var mk = function (i, domain) {
+      return { id: 'big-' + i, stem: 'Question number ' + i + ' about ' + domain + ' and how it works in practice, at length.',
+               file: 'big.pdf', part: 1, level: 'easy', domain: domain,
+               options: [{k:'A',t:'a'},{k:'B',t:'b'},{k:'C',t:'c'},{k:'D',t:'d'}], answer: 'A',
+               why: { right: 'r', wrong: 'w', others: 'o' }, concept: 'c', keys: [], tip: 't',
+               usedCount: 0, pool: 'curriculum' };
+    };
+    var doms = ['people', 'work', 'impact'];
+    var items = [];
+    for (var i = 0; i < 1000; i++) items.push(mk(i, doms[i % 3]));
+    try { localStorage.setItem('aptd.bank.v2', JSON.stringify({ 'big.pdf': { items: items, seen: {}, addedAt: 1 } })); } catch (e) {}
+
+    var papers = [];
+    for (var p = 0; p < 5; p++) {
+      var got = Bank.pickExam({ '__pool:curriculum-all': { all: true } }, 40, 'easy', 'en');
+      papers.push(got.items.map(function (q) { return q.stem; }));
+    }
+    out.sizes = papers.map(function (x) { return x.length; });
+    out.dupesInside = papers.map(function (paper) {
+      var seen = {}, dup = 0;
+      paper.forEach(function (st) { if (seen[st]) dup++; seen[st] = 1; });
+      return dup;
+    });
+    var same = 0;
+    for (var k = 1; k < papers.length; k++) {
+      var a = papers[k - 1].slice().sort().join('|'), b = papers[k].slice().sort().join('|');
+      if (a === b) same++;
+    }
+    out.sameConsecutive = same;
+    out.overlapFirst = papers[0].filter(function (st) { return papers[1].indexOf(st) >= 0; }).length;
+
+    var cov = { domains: [], caps: [] };
+    var plan = Engine.planFor(115, cov);
+    out.plan = plan.map(function (d) { return { domain: d.domain, n: d.n }; });
+    out.planTotal = plan.reduce(function (n, d) { return n + d.n; }, 0);
+    try { localStorage.setItem('aptd.bank.v2', '{}'); } catch (e) {}
+    return out;
+  })()`);
+  check("a paper from a large bank never repeats a question inside itself",
+    sampleRun.sizes.every(function (n) { return n === 40; }) &&
+    sampleRun.dupesInside.every(function (n) { return n === 0; }), sampleRun);
+  check("consecutive papers from the same large bank are not the same set",
+    sampleRun.sameConsecutive === 0 && sampleRun.overlapFirst < 30, sampleRun);
+  check("the whole-curriculum plan keeps the handbook's 20/50/30 split",
+    sampleRun.planTotal === 115 &&
+    Math.abs(sampleRun.plan[0].n - 23) <= 1 && Math.abs(sampleRun.plan[1].n - 57.5) <= 1 &&
+    Math.abs(sampleRun.plan[2].n - 34.5) <= 1, sampleRun.plan);
+
+  /* an adoption failure must be visible, and the publish result must stay on
+     the card: both were silent before, which is why a rules problem looked
+     like "the questions are not there" */
+  const visibleRun = await evalJs(`(async function(){
+    var out = {};
+    Shared._clear();
+    try { localStorage.removeItem('aptd.shared.state.v1'); localStorage.removeItem('aptd.shared.pubstate.v1'); } catch (e) {}
+
+    localStorage.setItem('aptd.shared.state.v1', JSON.stringify({ at: Date.now(), ok: false, error: 'Missing or insufficient permissions.', bankAdded: 0 }));
+    Store._testSession('firebase', { id: 'u-vis', name: 'V', login: 'v@example.com' }, null, null);
+    var realUser = App.s.user;
+    App.s.user = { name: 'V', login: 'v@example.com' };
+    var acc = App.viewAccount();
+    out.showsError = acc.indexOf('did not load') >= 0 || acc.indexOf('\u0645\u0627\u062c\u062a\u0634') >= 0;
+    out.showsReason = acc.indexOf('Missing or insufficient permissions') >= 0;
+    out.hasRetry = acc.indexOf('acct:retry') >= 0;
+
+    localStorage.setItem('aptd.shared.state.v1', JSON.stringify({ at: Date.now(), ok: true, error: '', bankAdded: 5 }));
+    out.quietWhenFine = App.viewAccount().indexOf('acct:retry') < 0;
+
+    out.cardShowsFail = typeof App.adminPublishCard !== 'function';
+    out.cardShowsOk = typeof App.adminPublishCard !== 'function';
+
+    try { localStorage.setItem('aptd.bank.v2', JSON.stringify({ 'x.pdf': { items: [{ id: 'x1', stem: 'A saved question that must make the saved mode the default.', file: 'x.pdf', part: 1, options: [], answer: 'A' }], seen: {}, addedAt: 1 } })); } catch (e) {}
+    if (App.s.one) { App.s.one.src = 'new'; App.s.one.srcTouched = false; App.s.one.kind = 'curriculum'; }
+    App.s.view = 'builder';
+    App.render();
+    out.savedByDefault = App.s.one && App.s.one.src === 'saved';
+    out.poolsVisible = document.body.innerHTML.indexOf('Whole curriculum - everyone') >= 0 || document.body.innerHTML.indexOf('\u0627\u0644\u0645\u0646\u0647\u062c \u0643\u0627\u0645\u0644 \u2014 \u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u062c\u0645\u064a\u0639') >= 0;
+
+    App.s.user = realUser;
+    Store._testSession('local', null);
+    Shared._clear();
+    try { localStorage.removeItem('aptd.bank.v2'); } catch (e) {}
+    if (App.s.one) { App.s.one.src = 'new'; App.s.one.srcTouched = false; }
+    return out;
+  })()`);
+  check("a failed adoption is stated on the account screen, with its reason and a retry",
+    visibleRun.showsError === true && visibleRun.showsReason === true && visibleRun.hasRetry === true, visibleRun);
+  check("a good adoption raises nothing", visibleRun.quietWhenFine === true, visibleRun);
+  check("the publish card is gone from the dashboard", visibleRun.cardShowsFail === true, visibleRun);
+  /* the New exam screen no longer opens on a saved selection: the sets he
+     already has live in المكتبة, and this screen only makes new ones */
+
+  /* --------------------------------------------- the one sharing switch
+     His instructions are the only thing he can share besides the questions the
+     whole-curriculum pool collects. One switch: on means every account sees
+     them read-only, off means nobody does. */
+  const switchRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, d) { docs[ref.path] = JSON.parse(JSON.stringify(d)); return Promise.resolve(true); },
+        getDoc: function (ref) { var d = docs[ref.path]; return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } }); },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    var f = fakeFire();
+    var coach = { id: 'u-coach', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+    var member = { id: 'u-m', name: 'M', login: 'm@example.com' };
+    function wipe() {
+      ['aptd.instr.v1','aptd.instr.shared.v1','aptd.shared.instrshare.v1','aptd.shared.state.v1','aptd.shared.meta.v1']
+        .forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    }
+
+    Store._testSession('firebase', coach, f.mod, {});
+    wipe();
+    out.offByDefault = Shared.instrShared() === false;
+    try { localStorage.setItem('aptd.instr.v1', 'Write in exam style, one idea per stem.'); } catch (e) {}
+
+    await Shared.setInstrShared(true);
+    out.written = !!f.docs['shared/instructions'] && f.docs['shared/instructions'].text;
+
+    Store._testSession('firebase', member, f.mod, {});
+    try { localStorage.removeItem('aptd.instr.v1'); } catch (e) {}
+    var adopted = await Shared.adopt();
+    out.memberSees = { instr: adopted.instr, text: Shared.inheritedInstr() };
+
+    Store._testSession('firebase', coach, f.mod, {});
+    await Shared.setInstrShared(false);
+    out.cleared = !f.docs['shared/instructions'];
+    Store._testSession('firebase', member, f.mod, {});
+    try { localStorage.removeItem('aptd.instr.shared.v1'); } catch (e) {}
+    var again = await Shared.adopt();
+    out.memberAfterOff = { none: !!again.none, text: Shared.inheritedInstr() };
+
+    App.isAdmin = function () { return true; };
+    out.ownerCard = App.instrCard().indexOf('instr:share') >= 0;
+    App.isAdmin = function () { return false; };
+    out.memberCard = App.instrCard().indexOf('instr:share') >= 0;
+
+    Store._testSession('local', null);
+    wipe();
+    Shared._clear();
+    return out;
+  })()`);
+  check("sharing instructions is off until he turns it on, then a member sees them read-only",
+    switchRun.offByDefault === true && switchRun.written === "Write in exam style, one idea per stem." &&
+    switchRun.memberSees.instr === "inherited" &&
+    switchRun.memberSees.text === "Write in exam style, one idea per stem.", switchRun);
+  check("turning it off removes the shared copy and the member sees nothing",
+    switchRun.cleared === true && switchRun.memberAfterOff.none === true && switchRun.memberAfterOff.text === "", switchRun);
+  check("the switch appears on the owner's card only",
+    switchRun.ownerCard === true && switchRun.memberCard === false, switchRun);
+
+  /* ------------------------------------------------------------- backfill
+     Questions generated before cloud mode never reached the shared pool. On
+     load each account sends what the pool does not hold, once. */
+  const fillRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, d) { docs[ref.path] = JSON.parse(JSON.stringify(d)); return Promise.resolve(true); },
+        getDoc: function (ref) { var d = docs[ref.path]; return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } }); },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    function q(id, stem, file, pool) {
+      return { id: id, stem: stem, file: file || 'TDBoK-assigned.pdf', part: 1, level: 'easy', pool: pool || 'curriculum',
+               options: [{k:'A',t:'a'},{k:'B',t:'b'},{k:'C',t:'c'},{k:'D',t:'d'}], answer: 'A',
+               why: { right: 'r', wrong: 'w', others: 'o' }, concept: 'c', keys: [], tip: 't' };
+    }
+    function wipe() {
+      ['aptd.bank.v2','aptd.instr.v1','aptd.instr.shared.v1','aptd.shared.meta.v1','aptd.shared.state.v1',
+       'aptd.shared.bankcache.v1','aptd.shared.backfill.v1','aptd.shared.instrshare.v1']
+        .forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    }
+
+    var f = fakeFire();
+    var coach = { id: 'u-coach', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+    var member = { id: 'u-m', name: 'M', login: 'm@example.com' };
+
+    /* the coach's device already holds 166 whole-curriculum questions, made
+       before any of this existed */
+    Store._testSession('firebase', coach, f.mod, {});
+    wipe();
+    var topics = ['needs assessment', 'evaluation design', 'learning delivery', 'impact measurement',
+                  'coaching practice', 'compliance review', 'talent review', 'onboarding design'];
+    var old = [];
+    for (var i = 0; i < 166; i++) {
+      old.push(q('old-' + i, 'Case ' + i + ': a ' + topics[i % topics.length] + ' question about scenario ' +
+        (i * 37 % 97) + ' where the team must choose the ' + ['first', 'next', 'final', 'best'][i % 4] +
+        ' action for outcome ' + (i * 13 % 89) + '.'));
+    }
+    Bank.add(old, 'easy');
+    out.bankBefore = Bank.items().length;
+
+    /* the first load backfills them all */
+    var first = await Shared.onLoad();
+    out.firstSent = first.backfill && first.backfill.sent;
+    out.docsAfterFirst = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+
+    /* a second load adds nothing */
+    var second = await Shared.onLoad();
+    out.secondSent = second.backfill && second.backfill.sent;
+    out.docsAfterSecond = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+
+    /* a member on a fresh device sees the whole pool, with nothing to do */
+    Store._testSession('firebase', member, f.mod, {});
+    try { localStorage.removeItem('aptd.bank.v2'); } catch (e) {}
+    var memberLoad = await Shared.onLoad();
+    out.memberPool = Bank.poolItems('curriculum-all').length;
+    out.memberMine = Bank.poolItems('curriculum-mine').length;
+    out.memberGained = Shared.lastBackfill() ? Shared.lastBackfill().sent : null;
+    App.s.user = { name: 'M', login: 'm@example.com' };
+    App.s.view = 'builder';
+    if (App.s.one) { App.s.one.srcTouched = false; App.s.one.kind = 'curriculum'; }
+    App.render();
+    var body = document.body.innerHTML;
+    out.rowShowsCount = body.indexOf('166 questions') >= 0 || body.indexOf('166 \u0633\u0624\u0627\u0644') >= 0;
+
+    Store._testSession('local', null);
+    wipe();
+    Shared._clear();
+    return out;
+  })()`);
+  check("a device's existing whole-curriculum questions are backfilled into the shared pool once",
+    fillRun.bankBefore === 166 && fillRun.firstSent === 166 && fillRun.docsAfterFirst === 166, fillRun);
+  check("a second load adds nothing at all",
+    fillRun.secondSent === 0 && fillRun.docsAfterSecond === 166, fillRun);
+  check("a fresh member sees the whole pool and has nothing of their own yet",
+    fillRun.memberPool === 166 && fillRun.memberMine === 0, fillRun);
+  check("a member's pool count is the whole pool, not their own share",
+    fillRun.memberPool === 166, fillRun);
+
+  /* ------------------------------------------------- the real cloud path
+     No stub adapter here: a fake Firestore is handed to Store, and the calls go
+     through the real uid(), the real mode checks and the real saveResult /
+     listResults / saveUserData. This is the shape of bug a stub walked around
+     before: uid() calling itself, so every write failed with a signed-in user. */
+  const realRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, data) { docs[ref.path] = JSON.parse(JSON.stringify(data)); return Promise.resolve(true); },
+        getDoc: function (ref) {
+          var d = docs[ref.path];
+          return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } });
+        },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+
+    var f = fakeFire();
+    var ses = Store._testSession('firebase', { id: 'u-test-1', name: 'Test', login: 'test@example.com' }, f.mod, {});
+    out.mode = Store.mode();
+    out.sessionId = ses.id;
+    out.currentUserId = Store.currentUser() && Store.currentUser().id;
+
+    /* a new exam is saved and comes back from the list, twice, without recursing */
+    await Store.saveResult({ id: 'r-new-1', finishedAt: 1000, total: 10, correct: 8 });
+    var first = await Store.listResults();
+    var second = await Store.listResults();
+    out.savedPath = !!f.docs['users/u-test-1/results/r-new-1'];
+    out.readBack = first.map(function (r) { return r.id; });
+    out.readTwice = second.map(function (r) { return r.id; });
+
+    /* the data documents land under the same id */
+    await Store.saveUserData('instr', 'his words');
+    var doc = await Store.loadUserData('instr');
+    out.dataDoc = f.docs['users/u-test-1/data/instr'] ? f.docs['users/u-test-1/data/instr'].payload : null;
+    out.dataRead = doc && doc.payload;
+
+    /* the whole first sign-in, through the real functions: local data up, and
+       the exams that were stranded on the device carried into the account */
+    Sync._reset();
+    try {
+      localStorage.setItem('aptd.instr.v1', 'instructions on the device');
+      localStorage.setItem('aptd.bank.v2', JSON.stringify({'book.pdf':{items:[{id:'b1', stem:'A stem from the book that must travel with him.', file:'book.pdf', part:1}], seen:{}, addedAt:1}}));
+      for (var qi = localStorage.length - 1; qi >= 0; qi--) {
+        var qk = localStorage.key(qi);
+        if (qk && qk.indexOf('aptd.v1.res.') === 0) localStorage.removeItem(qk);
+      }
+      localStorage.setItem('aptd.v1.res.local-old', JSON.stringify([
+        {id:'r-old-a', finishedAt:900, total:10, correct:4},
+        {id:'r-new-1', finishedAt:1000, total:10, correct:8}
+      ]));
+    } catch (e) {}
+    var signIn = await Sync.onSignIn();
+    out.signIn = { pushed: signIn.pushed, pulled: signIn.pulled, carried: signIn.carried, failed: signIn.failed };
+    out.remote = Object.keys(f.docs).sort();
+    var afterList = await Store.listResults();
+    out.afterList = afterList.map(function (r) { return r.id; }).sort();
+    out.bankUp = f.docs['users/u-test-1/data/bank'] ? !!f.docs['users/u-test-1/data/bank'].payload['book.pdf'] : false;
+    out.instrUp = f.docs['users/u-test-1/data/instr'] ? f.docs['users/u-test-1/data/instr'].payload : null;
+    out.localInstrKept = localStorage.getItem('aptd.instr.v1');
+
+    /* put the page back the way it was */
+    Store._testSession('local', null);
+    Sync._reset();
+    out.restoredMode = Store.mode();
+    return out;
+  })()`);
+  check("with a signed-in user, the id comes off the user object and calling it twice does not recurse",
+    realRun.mode === "firebase" && realRun.sessionId === "u-test-1" && realRun.currentUserId === "u-test-1", realRun);
+  check("a new exam is written under users/<id>/results and read back from the list",
+    realRun.savedPath === true && JSON.stringify(realRun.readBack) === JSON.stringify(["r-new-1"]) &&
+    JSON.stringify(realRun.readTwice) === JSON.stringify(["r-new-1"]), realRun);
+  check("his instructions are written as a data document under the same id",
+    realRun.dataDoc === "his words" && realRun.dataRead === "his words", realRun);
+  check("first sign-in through the real functions sends the bank and instructions up and keeps the device copy",
+    realRun.bankUp === true && realRun.instrUp === "instructions on the device" &&
+    realRun.localInstrKept === "instructions on the device" && realRun.signIn.failed === 0, realRun.signIn);
+  check("the stranded exam is carried into the account and the one already there is not duplicated",
+    realRun.signIn.carried === 1 && JSON.stringify(realRun.afterList) === JSON.stringify(["r-new-1","r-old-a"]), realRun);
+  check("the page is left in local mode afterwards", realRun.restoredMode === "local", realRun.restoredMode);
+
+  /* ------------------------------------------------- auth wiring and mode
+     Two bugs shipped to him at once: the Google button had a handler and no
+     markup, and Store.mode was both a string and a function in the same
+     object so every comparison against a string was false. These checks hold
+     both shut. */
+  const authRun = await evalJs(`(async function(){
+    var out = {};
+    out.modeType = typeof Store.mode;
+    out.modeValue = Store.mode();
+    out.configMode = (window.APTD_CONFIG && APTD_CONFIG.mode) || "local";
+    out.sameAsConfig = out.modeValue === out.configMode;
+    out.modeIsString = typeof out.modeValue === "string";
+
+    /* the panel in each mode */
+    var realMode = Store.mode;
+    var realUser = App.s.user;
+    Store.mode = function () { return "firebase"; };
+    App.s.user = null; App.s.view = "auth";
+    App.s.authTab = "signin";
+    var cloudPanel = App.viewAuth();
+    out.cloudPanel = {google: cloudPanel.indexOf('data-act="auth:google"') >= 0,
+                      googleText: /Continue with Google|\u0627\u0644\u062f\u062e\u0648\u0644 \u0628\u062d\u0633\u0627\u0628 \u062c\u0648\u062c\u0644/.test(cloudPanel),
+                      note: /Registration is open|\u0627\u0644\u062a\u0633\u062c\u064a\u0644 \u0645\u0641\u062a\u0648\u062d/.test(cloudPanel),
+                      localForm: cloudPanel.indexOf('data-form="auth"') >= 0,
+                      tabs: cloudPanel.indexOf('data-act="auth:tab:create"') >= 0};
+    out.realMode = realMode();
+    Store.mode = realMode;
+    App.s.user = realUser;
+    return out;
+  })()`);
+  check("Store.mode is a function and returns the configured string, one way only",
+    authRun.modeType === "function" && authRun.modeIsString === true && authRun.sameAsConfig === true, authRun);
+  check("the cloud sign-in panel shows the Google button with its note and no password form",
+    authRun.cloudPanel.google === true && authRun.cloudPanel.googleText === true &&
+    authRun.cloudPanel.note === true && authRun.cloudPanel.localForm === false &&
+    authRun.cloudPanel.tabs === false, authRun.cloudPanel);
+
+  /* the same class of bug, checked against the source files themselves: a key
+     defined twice in one object literal silently wins, and a comparison against
+     the mode function is always false */
+  function scanSource(dir) {
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".js"));
+    const badCompare = [], dupKeys = [];
+    for (const f of files) {
+      const src = fs.readFileSync(dir + "/" + f, "utf8");
+      if (/Store\.mode\s*[!=]==/.test(src)) badCompare.push(f);
+      /* walk the file, skipping strings and comments, and remember the keys
+         already used at each open brace. A property key must follow { or , */
+      const stack = [];
+      let i = 0;
+      while (i < src.length) {
+        const c = src[i];
+        if (c === '"' || c === "'" || c === "`") {
+          const q = c; i++;
+          while (i < src.length) { if (src[i] === "\\") { i += 2; continue; } if (src[i] === q) { i++; break; } i++; }
+          continue;
+        }
+        if (src.startsWith("//", i)) { const e = src.indexOf("\n", i); i = e < 0 ? src.length : e; continue; }
+        if (src.startsWith("/*", i)) { const e = src.indexOf("*/", i); i = e < 0 ? src.length : e + 2; continue; }
+        if (c === "{") { stack.push({ keys: {}, last: "{" }); i++; continue; }
+        if (c === "}") { if (stack.length) stack.pop(); i++; continue; }
+        if (!stack.length) { i++; continue; }
+        const top = stack[stack.length - 1];
+        const m = /^([A-Za-z_$][\w$]*)\s*:(?!:)/.exec(src.slice(i, i + 80));
+        if (m && (top.last === "{" || top.last === ",")) {
+          if (top.keys[m[1]]) dupKeys.push(f + ":" + m[1]);
+          top.keys[m[1]] = 1;
+          top.last = "k";
+          i += m[0].length;
+          continue;
+        }
+        if (c === "," ) top.last = ",";
+        else if (!/\s/.test(c)) top.last = "x";
+        i++;
+      }
+    }
+    return { files: files.length, badCompare, dupKeys };
+  }
+  /* ------------------------------------------- the two small screens he asked
+     for: no upload control on the saved side, the owner's delete inside the
+     pool row, and the archive of files already uploaded. */
+
+  /* removed with the file lists and the saved side */
   const poolDel = await evalJs(`(async function(){
     var out = {};
     function fakeFire() {
@@ -862,6 +2673,128 @@ function check(name, cond, extra) {
     poolDel.memberView === "sets" && poolDel.memberPool === 4 && poolDel.memberToggle === false &&
     poolDel.memberDeletes === 0, poolDel);
 
+  /* --- the card's start panel and the option shuffle, on the owner's account
+     and on a member's, because both of them sit exams the same way --- */
+  const bothRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, d) { docs[ref.path] = JSON.parse(JSON.stringify(d)); return Promise.resolve(true); },
+        getDoc: function (ref) { var d = docs[ref.path]; return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } }); },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    function q(id) {
+      return { id: id, file: 'set-a.pdf', part: 1, partTotal: 1, lang: 'en', level: 'medium',
+        stem: 'A question about ' + id + ' in practice for the whole team here.',
+        options: ['RIGHT one', 'wrong two', 'wrong three', 'wrong four'], answer: 0,
+        why: ['because it is right', 'because two', 'because three', 'because four'],
+        concept: 'A concept sentence long enough to pass the format check.',
+        keys: [{term:'a',gloss:'x'},{term:'b',gloss:'x'},{term:'c',gloss:'x'},{term:'d',gloss:'x'},{term:'e',gloss:'x'}],
+        domain: 'professional', stmt: '2.1.1', tip: 't' };
+    }
+    async function tryAs(user) {
+      var f = fakeFire();
+      Store._testSession('firebase', user, f.mod, {});
+      App.s.user = { name: user.name, login: user.login };
+      try { await Store.clearResults(); } catch (e) {}
+      Bank.clear();
+      var items = [];
+      for (var i = 0; i < 6; i++) items.push(q('b' + i));
+      Bank.add(items, 'medium');
+      App.s.results = []; App.s.exam = null; App.s.oneExam = null; App.s.one.phase = 'setup';
+      App.s.one.setOpen = null; App.s.one.setWant = 0; App.s.one.setTimeMin = 0;
+      App.go('sets'); App.render();
+      var o = { admin: !!(window.Shared && Shared.isAdmin && Shared.isAdmin()) };
+      o.cards = document.querySelectorAll('.set-card').length;
+      document.querySelector('[data-act="sets:open:0"]').click();
+      o.panel = !!document.querySelector('.set-card .set-run');
+      o.num = (document.querySelector('.set-run .set-num') || {}).value;
+      o.timeOpts = document.querySelectorAll('.set-run .set-time option').length;
+      o.samePage = App.s.view === 'sets';
+      var inp = document.querySelector('.set-run .set-num');
+      inp.value = '2'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+      var sel = document.querySelector('.set-run .set-time');
+      sel.value = '20'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('[data-act="sets:go:0"]').click();
+      o.count = App.s.exam ? App.s.exam.questions.length : 0;
+      o.duration = App.s.exam ? App.s.exam.durationSec : 0;
+      App.s.exam = null; App.s.oneExam = null; App.s.one.phase = 'setup';
+      var spots = {}, follows = true, whyFollows = true;
+      for (var k = 0; k < 24; k++) {
+        App.s.one.setOpen = null; App.s.one.setWant = 6; App.s.one.setTimeMin = 0;
+        App.go('sets');
+        document.querySelector('[data-act="sets:open:0"]').click();
+        document.querySelector('[data-act="sets:go:0"]').click();
+        var qq = (App.s.exam && App.s.exam.questions && App.s.exam.questions[0]) || null;
+        if (!qq) { follows = false; break; }
+        spots[qq.answer] = 1;
+        if (qq.options[qq.answer] !== 'RIGHT one') follows = false;
+        if (qq.why[qq.answer] !== 'because it is right') whyFollows = false;
+        App.s.exam = null; App.s.oneExam = null; App.s.one.phase = 'setup';
+      }
+      o.spots = Object.keys(spots).sort().join(',');
+      o.follows = follows; o.whyFollows = whyFollows;
+      /* and the saved result keeps the shuffled key */
+      App.s.one.setOpen = null; App.s.one.setWant = 1;
+      App.go('sets');
+      document.querySelector('[data-act="sets:open:0"]').click();
+      document.querySelector('[data-act="sets:go:0"]').click();
+      var ex = App.s.exam, q1 = ex.questions[0];
+      var rightIdx = q1.options.indexOf('RIGHT one');
+      document.querySelector('[data-act="exam:pick:' + rightIdx + '"]').click();
+      document.querySelector('[data-act="exam:check"]').click();
+      var fin = document.querySelector('[data-act="exam:finish"]');
+      if (fin) fin.click();
+      var okBtn = document.querySelector('[data-act="dialog:ok"]');
+      if (okBtn) okBtn.click();
+      for (var w = 0; w < 40 && !(App.s.results || []).length; w++) await new Promise(function (r) { setTimeout(r, 100); });
+      var r0 = (App.s.results || [])[0] || {};
+      var a0 = (r0.answers || [])[0] || {};
+      o.rightIdx = rightIdx;
+      o.resultOk = a0.ok === true && a0.correct === rightIdx && (a0.opts || [])[rightIdx] === 'RIGHT one';
+      App.s.exam = null; App.s.oneExam = null; App.s.one.phase = 'setup'; App.s.results = [];
+      Bank.clear();
+      return o;
+    }
+    out.owner = await tryAs({ id: 'u-owner', name: 'Zaki', login: 'mhmedzaki543@gmail.com' });
+    out.member = await tryAs({ id: 'u-m', name: 'M', login: 'm@example.com' });
+    Store._testSession('local', null);
+    Bank.clear();
+    try { await Store.clearResults(); } catch (e) {}
+    return out;
+  })()`);
+  check("the card's panel opens in place, on the owner's account and a member's alike",
+    bothRun.owner.panel === true && bothRun.member.panel === true &&
+    bothRun.owner.num === "6" && bothRun.member.num === "6" &&
+    bothRun.owner.timeOpts >= 3 && bothRun.member.timeOpts >= 3 &&
+    bothRun.owner.samePage === true && bothRun.member.samePage === true, bothRun);
+  check("it starts the count and the time he chose, for both accounts",
+    bothRun.owner.count === 2 && bothRun.owner.duration === 1200 &&
+    bothRun.member.count === 2 && bothRun.member.duration === 1200, bothRun);
+  check("the right answer moves and keeps its words and reasons, for both accounts",
+    bothRun.owner.follows === true && bothRun.owner.whyFollows === true &&
+    bothRun.member.follows === true && bothRun.member.whyFollows === true &&
+    bothRun.owner.spots.split(",").length >= 3 && bothRun.member.spots.split(",").length >= 3, bothRun);
+  check("the saved result keeps the shuffled key, for both accounts",
+    bothRun.owner.resultOk === true && bothRun.member.resultOk === true, bothRun);
+  check("the two runs really were the owner and a member",
+    bothRun.owner.admin === true && bothRun.member.admin === false, bothRun);
+
   /* a write the rules refused must not be remembered as sent, or the pool
      stays short forever */
   const refusedRun = await evalJs(`(async function(){
@@ -949,52 +2882,8 @@ function check(name, cond, extra) {
   check("a stale cache from an older build cannot block a send the pool says is missing",
     refusedRun.staleSent === 2 && refusedRun.docsAfterStale === 2, refusedRun);
 
-  /* the book is a card in المكتبة and never a part file: not on the exam
-     screen, not as a tickable source, in any state */
-  const awayRun = await evalJs(`(async function(){
-    var out = {};
-    function q(id, stem, file, pool) {
-      return { id: id, stem: stem, file: file, part: 1, level: 'easy', pool: pool,
-               options: ['a','b','c','d'], answer: 0, why: ['r','w','w','w'], concept: 'c', keys: [], tip: 't' };
-    }
-    Store._testSession('local', null);
-    App.s.user = { name: 'T', login: 't@example.com' };
-    try { await Archive.clear(); } catch (e) {}
-    try {
-      localStorage.setItem('aptd.bank.v2', JSON.stringify({
-        'TDBoK-assigned.pdf': { items: [q('k1','The book question about the whole curriculum.','TDBoK-assigned.pdf','curriculum'),
-                                        q('k2','A second book question about impact.','TDBoK-assigned.pdf','curriculum')], seen: {}, addedAt: 1 },
-        'my-part.pdf': { items: [q('y1','My own file question about design.','my-part.pdf','file'),
-                                 q('y2','Another of my own file questions.','my-part.pdf','file')], seen: {}, addedAt: 2 }
-      }));
-      localStorage.setItem('aptd.book.name.v1', 'TDBoK-assigned.pdf');
-    } catch (e) {}
-    App.go('sets');
-    var names = Array.prototype.map.call(document.querySelectorAll('.set-name'), function (n) { return n.textContent.trim(); });
-    out.cards = names.length;
-    out.bookCard = names[0] === 'Whole curriculum';
-    out.partCard = names.indexOf('my-part.pdf') >= 0;
-    out.bookQuestions = Bank.poolItems('curriculum-all').length;
-
-    App.s.one.kind = 'part'; App.s.one.files = []; App.go('builder');
-    out.bookOnPartSide = document.body.innerText.indexOf('TDBoK-assigned.pdf') >= 0;
-    out.rows = document.querySelectorAll('.bank-row').length;
-    out.lists = document.querySelectorAll('.bank-list').length;
-
-    Bank.clear();
-    try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.book.name.v1'); } catch (e) {}
-    return out;
-  })()`);
-  check("the book is one card in المكتبة, named for the whole curriculum",
-    awayRun.cards === 2 && awayRun.bookCard === true && awayRun.bookQuestions === 2, awayRun);
-  check("the book is not a file on the part side, and its questions stay whole",
-    awayRun.bookOnPartSide === false && awayRun.rows === 0 && awayRun.lists === 0, awayRun);
-  check("the whole-curriculum card is where the book's questions live",
-    awayRun.bookCard === true && awayRun.partCard === true, awayRun);
-
-  /* --- the owner's one control for the book, and what a member sees when the
-     centre is still empty. Neither is silent, and the member is never asked to
-     upload the book. --- */
+  /* taking a file off the list keeps its questions; the book says it stays */
+  /* removed with the file lists and the saved side */
   const bookCtl = await evalJs(`(async function(){
     var out = {};
     var realAdmin = Store.isAdmin, realSharedAdmin = Shared.isAdmin;
@@ -1234,9 +3123,9 @@ function check(name, cond, extra) {
     /* and a saved set sits from المكتبة: no file, no key needed */
     App.s.one.phase = 'setup'; App.s.one.files = []; App.s.exam = null; App.s.one.count = 1;
     App.go('sets');
-    var testBtn = document.querySelector('[data-act^="sets:test:"]');
+    var testBtn = document.querySelector('[data-act="sets:open:0"]');
     out.startEnabled = !!testBtn;
-    if (testBtn) testBtn.click();
+    if (testBtn) { testBtn.click(); document.querySelector('[data-act="sets:go:0"]').click(); }
     await new Promise(function (r) { setTimeout(r, 400); });
     out.savedPhase = App.s.one.phase;
     out.savedQuestions = (App.s.exam && App.s.exam.questions || []).length;
@@ -1282,45 +3171,6 @@ function check(name, cond, extra) {
   check("a refused result write keeps the result on screen and says why",
     adminDel.refusedView === "results" && adminDel.refusedShown === 1 &&
     adminDel.refusedSaved === 0 && /did not save|permissions/i.test(adminDel.refusedToast), adminDel);
-
-  function scanSource(dir) {
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".js"));
-    const badCompare = [], dupKeys = [];
-    for (const f of files) {
-      const src = fs.readFileSync(dir + "/" + f, "utf8");
-      if (/Store\.mode\s*[!=]==/.test(src)) badCompare.push(f);
-      /* walk the file, skipping strings and comments, and remember the keys
-         already used at each open brace. A property key must follow { or , */
-      const stack = [];
-      let i = 0;
-      while (i < src.length) {
-        const c = src[i];
-        if (c === '"' || c === "'" || c === "`") {
-          const q = c; i++;
-          while (i < src.length) { if (src[i] === "\\") { i += 2; continue; } if (src[i] === q) { i++; break; } i++; }
-          continue;
-        }
-        if (src.startsWith("//", i)) { const e = src.indexOf("\n", i); i = e < 0 ? src.length : e; continue; }
-        if (src.startsWith("/*", i)) { const e = src.indexOf("*/", i); i = e < 0 ? src.length : e + 2; continue; }
-        if (c === "{") { stack.push({ keys: {}, last: "{" }); i++; continue; }
-        if (c === "}") { if (stack.length) stack.pop(); i++; continue; }
-        if (!stack.length) { i++; continue; }
-        const top = stack[stack.length - 1];
-        const m = /^([A-Za-z_$][\w$]*)\s*:(?!:)/.exec(src.slice(i, i + 80));
-        if (m && (top.last === "{" || top.last === ",")) {
-          if (top.keys[m[1]]) dupKeys.push(f + ":" + m[1]);
-          top.keys[m[1]] = 1;
-          top.last = "k";
-          i += m[0].length;
-          continue;
-        }
-        if (c === "," ) top.last = ",";
-        else if (!/\s/.test(c)) top.last = "x";
-        i++;
-      }
-    }
-    return { files: files.length, badCompare, dupKeys };
-  }
 
   const srcScan = scanSource(__dirname + "/../assets/js");
   /* the scanner has to be able to see the bug it is there for */

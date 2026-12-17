@@ -755,3 +755,11 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .count-presets{display:inline-flex;gap:6px}
 .count-presets .btn{min-height:44px;min-width:44px}
 @media (max-width:700px){ .count-input{width:76px} .count-ctl{gap:4px} }
+
+/* the card's start panel: two fields and a button, inside the card itself */
+.set-run{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-block-start:12px;
+  padding-block-start:12px;border-block-start:1px dashed var(--line, #e3e6ee)}
+.set-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted, #667)}
+.set-field .set-num{width:78px;text-align:center}
+.set-field .set-time{width:auto;min-width:120px}
+.set-field i{font-style:normal}

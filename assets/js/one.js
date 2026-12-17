@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, setOpen: null, setWant: 0, setTimeMin: 0, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
     timeMode: "none", timeMin: 60,
     arc: [], arcAsk: null, arcLoaded: false, poolOpen: false, poolAsk: null,
     book: null, bookLoaded: false };
@@ -456,6 +456,31 @@
     });
   }
 
+  /* The card's own start panel: how many questions, and how long. It opens in
+     place, so choosing costs no page and no second screen, and the count can
+     never ask for more than the set actually holds. */
+  function setPanel(o, r, i) {
+    var held = Math.max(1, r.count || 1);
+    var want = Math.max(1, Math.min(o.setWant || held, held));
+    var t = o.setTimeMin || 0;
+    var times = [{ v: 0, en: "No limit", ar: "بلا حد" }, { v: 10, en: "10 min", ar: "10 دقايق" },
+                 { v: 20, en: "20 min", ar: "20 دقيقة" }, { v: 30, en: "30 min", ar: "30 دقيقة" },
+                 { v: 60, en: "60 min", ar: "60 دقيقة" }];
+    return '<div class="set-run">' +
+      '<label class="set-field"><span>' + tr("Questions", "عدد الأسئلة") + "</span>" +
+        '<input class="input set-num" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" dir="ltr" value="' + want +
+        '" data-bind="setWant" aria-label="' + tr("Number of questions", "عدد الأسئلة") + '">' +
+        '<i class="tiny muted">' + A.esc(tr("of " + held, "من " + held)) + "</i></label>" +
+      '<label class="set-field"><span>' + tr("Time", "الوقت") + "</span>" +
+        '<select class="input set-time" data-bind="setTime" aria-label="' + tr("Time", "الوقت") + '">' +
+          times.map(function (x) {
+            return '<option value="' + x.v + '"' + (x.v === t ? " selected" : "") + ">" + A.esc(tr(x.en, x.ar)) + "</option>";
+          }).join("") +
+        "</select></label>" +
+      '<button class="btn btn-primary btn-sm" data-act="sets:go:' + i + '">' + tr("Start", "ابدأ") + "</button>" +
+    "</div>";
+  }
+
   /* every question in the shared pool, each with the owner's delete on it */
   function poolQuestions(o) {
     var list = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all") : [];
@@ -490,7 +515,7 @@
           '<div class="set-count">' + A.esc(r.count + " " + tr(r.count === 1 ? "question" : "questions", "سؤال")) + "</div>" +
         "</div>" +
         '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
-          '<button class="btn btn-primary btn-sm" data-act="sets:test:' + i + '">' + tr("Test me", "اختبرني") + "</button>" +
+          '<button class="btn btn-primary btn-sm" data-act="sets:open:' + i + '" aria-expanded="' + (o.setOpen === i) + '">' + tr("Test me", "اختبرني") + "</button>" +
           (r.book && owner
             ? '<button class="btn btn-sm btn-ghost" data-act="sets:q" aria-expanded="' + (o.poolOpen ? "true" : "false") + '">' +
               (o.poolOpen ? tr("Hide questions", "اخفي الأسئلة") : tr("Show questions", "اعرض الأسئلة")) + "</button>"
@@ -500,6 +525,7 @@
                       : tr("Generate more for this part", "ولّد أسئلة أكتر للجزء ده")) + "</button>" +
           '<button class="btn btn-sm btn-ghost" data-act="sets:del:' + i + '" aria-label="' + tr("Delete this set", "احذف المجموعة دي") + '">' + A.icon("trash", 15) + "</button>" +
         "</div>" +
+        (o.setOpen === i ? setPanel(o, r, i) : "") +
         (r.book && owner && o.poolOpen ? poolQuestions(o) : "") +
         "</div>";
     }).join("");
@@ -1026,12 +1052,30 @@
       }
     }
     var pool = chosen.slice(0, Math.max(1, Math.min(o.count || 10, chosen.length))).map(function (q, i) {
+      /* the right answer was always in the same place, so the options are
+         shuffled here, once per exam. Each option carries its own reason and
+         its own id along with its text, and the key is wherever that text
+         landed: the index moves, the words never do. */
+      var opts = (q.options || []).slice();
+      var order = opts.map(function (_, k) { return k; });
+      if (order.length > 1) {
+        for (var ok = order.length - 1; ok > 0; ok--) {
+          var oj = Math.floor(Math.random() * (ok + 1));
+          var ot = order[ok]; order[ok] = order[oj]; order[oj] = ot;
+        }
+      }
+      var whys = (q.why || []).slice();
+      var base = q.oids || opts.map(function (_, n) { return (q.id || "one-" + i) + "#" + n; });
+      var ans = (typeof q.answer === "number" && q.answer >= 0 && q.answer < order.length)
+        ? order.indexOf(q.answer) : q.answer;
       return {
         id: q.id || ("one-" + i), pair: q.pair || q.id || ("one-" + i), lang: q.lang || "en",
         domain: q.domain, cap: (q.stmt || "").split(".").slice(0, 2).join(".") || q.cap || "2.2",
         stmt: q.stmt || null, keys: q.keys, tip: q.tip, concept: q.concept, stem: q.stem,
-        options: q.options.slice(), why: q.why.slice(), answer: q.answer,
-        oids: q.oids || [0, 1, 2, 3].map(function (n) { return (q.id || "one-" + i) + "#" + n; }),
+        options: order.map(function (k) { return opts[k]; }),
+        why: order.map(function (k) { return whys[k]; }),
+        answer: ans,
+        oids: order.map(function (k) { return base[k]; }),
         sourceId: q.sourceId, sourceName: q.sourceName || q.file, file: q.file, part: q.part
       };
     });
@@ -1194,9 +1238,9 @@
     if (!file) return;
     var bookFile = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
     var isBook = file === bookFile;
-    if (p[1] === "test") {
-      /* sit what is there, as it is: no model, no regeneration */
-      var want = Math.max(1, o.count || 10);
+    /* sit what is there, as it is: no model, no regeneration */
+    function beginSet(wantN) {
+      var want = Math.max(1, wantN || 1);
       var got = Bank.pickExam((function () { var m = {}; m[file] = { all: true }; return m; })(), want, o.level, outLang(o));
       var items = (got && got.items) || [];
       /* the set is his own bank: if the picker's own filters come back empty,
@@ -1210,6 +1254,28 @@
         ? tr("This set has " + got.items.length + " of the " + want + " you asked for.", "المجموعة دي فيها " + got.items.length + " من " + want + " اللي طلبتهم.")
         : "";
       A.oneBegin(got.items, notice);
+    }
+    if (p[1] === "open") {
+      var oi = parseInt(p[2], 10);
+      var row = setRows()[oi];
+      if (!row) return;
+      if (o.setOpen === oi) { o.setOpen = null; A.render(); return; }
+      o.setOpen = oi;
+      o.setWant = row.count || 1;          /* the whole set, unless he says otherwise */
+      A.render();
+      return;
+    }
+    if (p[1] === "go") {
+      var gi = parseInt(p[2], 10);
+      var gr = setRows()[gi];
+      if (!gr) return;
+      var held = Math.max(1, gr.count || 1);
+      var wantN = Math.max(1, Math.min(o.setWant || held, held));
+      o.count = wantN;
+      o.timeMode = (o.setTimeMin || 0) > 0 ? "custom" : "none";
+      o.timeMin = o.setTimeMin || 60;
+      o.setOpen = null;
+      beginSet(wantN);
       return;
     }
     if (p[1] === "del") {
@@ -1261,6 +1327,13 @@
       if (dig !== e.target.value) e.target.value = dig;
       var mv = parseInt(dig, 10);
       if (!isNaN(mv) && mv >= 1) one().timeMin = Math.min(600, mv);
+      return;
+    }
+    if (bind === "setWant") {
+      var sdig = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 4);
+      if (sdig !== e.target.value) e.target.value = sdig;
+      var sn = parseInt(sdig, 10);
+      if (!isNaN(sn) && sn >= 1) one().setWant = sn;
       return;
     }
     if (bind === "oneCount") {
@@ -1332,6 +1405,7 @@
       archiveEntry(one().files[one().files.length - 1]);      /* keep the text for later runs */
       return;
     }
+    if (t2.getAttribute("data-bind") === "setTime") { one().setTimeMin = parseInt(t2.value, 10) || 0; return; }
     if (t2.getAttribute("data-bind") === "oneCount") { setCount(one().count); return; }
     if (t2.getAttribute("data-bind") === "oneMinutes") { setTimeMin(one().timeMin); return; }
     if (t2.getAttribute("data-bind") === "oneNote") { one().note = t2.value || ""; return; }
