@@ -254,7 +254,9 @@
         "</div>") +
 
       '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' +
-        (((o.src === "saved") ? Object.keys(o.sel || {}).length : (o.files && o.files.length)) ? "" : " disabled") + ">" +
+        (((o.src === "saved")
+          ? Object.keys(o.sel || {}).length
+          : ((o.files && o.files.length) || (o.kind !== "part" && o.book && o.book.name))) ? "" : " disabled") + ">" +
         tr("Start", "ابدأ") + "</button>" +
 
       (saved > 0
@@ -503,8 +505,8 @@
                             "المدرب بيحطه هناك مرة واحدة من حسابه. انت مش محتاج ترفع أي حاجة.")) +
         "</div></div></div>";
     }
-    /* hidden only when this device already holds the book's own text */
-    if ((o.arc || []).some(function (a) { return a.name === b.name; })) return "";
+    /* the whole curriculum is this book, so its row stays on the screen and
+       shows whether it is attached, never silently missing */
     var picked = (o.files || []).some(function (x) { return nameOf(x) === b.name; });
     return '<div class="bank-list"><div class="bank-head">' + tr("The book", "المنهج") + "</div>" +
       '<div class="bank-row' + (picked ? " bank-row-on" : "") + '"><div class="bank-line">' +
@@ -766,6 +768,22 @@
     }
 
     /* option 2: generate new items from the files he uploaded */
+    /* the whole curriculum is the book in the centre: if nothing is attached,
+       the book is the source, so this never dies on an empty file list */
+    if ((!o.files || !o.files.length) && o.kind !== "part" && o.book && o.book.name &&
+        window.Shared && Shared.bookText) {
+      var wantBook = o.book.name;
+      Shared.bookText().then(function (got) {
+        if (!got || !got.text) {
+          o.message = { en: "The book is not in the centre yet.", ar: "المنهج لسه مش في المركز." };
+          paint(); return;
+        }
+        o.files = [{ name: got.name || wantBook, text: got.text }];
+        o.scope = "curriculum";
+        A.oneStart();
+      });
+      return;
+    }
     if (!window.Gemini.hasKey()) { o.message = { en: "Add your Gemini key first.", ar: "ضيف مفتاح Gemini الأول." }; paint(); return; }
     if (!o.files || !o.files.length) { o.message = { en: "Choose a file first.", ar: "اختار ملف الأول." }; paint(); return; }
 
