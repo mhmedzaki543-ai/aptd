@@ -21,7 +21,7 @@ let pass = 0, fail = 0;
 function check(name, cond, extra) {
   if (cond && cond.__err) { fail++; console.log("ERR   " + name + "  -> " + cond.__err); return; }
   if (cond) { pass++; console.log("PASS  " + name); }
-  else { fail++; console.log("FAIL  " + name + (extra ? "  -> " + JSON.stringify(extra).slice(0, 300) : "")); }
+  else { fail++; console.log("FAIL  " + name + (extra ? "  -> " + JSON.stringify(extra).slice(0, 400) : "")); }
 }
 
 (async () => {
@@ -1539,6 +1539,187 @@ function check(name, cond, extra) {
   check("a classification item must be keyed to the category the stem describes",
     listRun.ruleInPrompt === true && listRun.keyRule === true, listRun);
   check("the why lines name the category each distractor belongs to", listRun.whyNamesCategory === true, listRun);
+
+  // --- the time control: no limit, custom countdown, the choice at zero, pace on results ---
+  const timeRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    try { Bank.clear(); } catch(e){}
+    Gemini.setKey('k');
+    var calls = 0;
+    function item(n) {
+      var w = []; for (var j=0;j<11;j++) w.push('timeitem' + n + 'x' + j);
+      return {stem: w.join(' ') + ' which action comes first?',
+        options:['Confirm the requirement first','Buy a tool for the team','Run a survey of the staff','Book a meeting room now'],
+        answer:0, why:['It finds the cause before acting','It buys a tool with no diagnosis','A survey measures opinion only','A room changes nothing at all'],
+        concept:'A concept sentence long enough to pass the format check here.',
+        keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'};
+    }
+    window.fetch = function (url, opts) {
+      calls++;
+      var m = JSON.parse(opts.body).contents[0].parts[0].text.match(/Write (\\d+) items/);
+      var want = m ? parseInt(m[1], 10) : 4;
+      var items = []; for (var i=0;i<want;i++) items.push(item(calls * 10 + i));
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    function build(count) {
+      App.s.one.files=[new File([new Array(9000).join('q')], 'time.txt', {type:'text/plain'})];
+      App.s.one.count=count; App.s.one.src='new'; App.s.one.phase='setup'; App.s.one.note='';
+      App.s.one.scope='part'; App.go('builder');
+    }
+
+    build(3);
+    var hasModes = !!document.querySelector('[data-act="one:time:none"]') && !!document.querySelector('[data-act="one:time:custom"]');
+    var defaultNone = App.s.one.timeMode === 'none';
+    document.querySelector('[data-act="one:time:custom"]').click();
+    var afterCustom = App.s.one.timeMode;
+    document.querySelector('[data-act="one:tpreset:90"]').click();
+    var afterPreset = App.s.one.timeMin;
+    var persisted = null;
+    try { persisted = JSON.parse(localStorage.getItem('aptd.time.v1') || 'null'); } catch(e){}
+    document.querySelector('[data-act="one:tstep:-1"]').click();
+    var afterStep = App.s.one.timeMin;
+
+    document.querySelector('[data-act="one:time:none"]').click();
+    App.oneStart();
+    for (var i=0;i<40 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var noneExam = {noTimer:App.s.exam.noTimer, durationSec:App.s.exam.durationSec, elapsed:App.elapsed() >= 0};
+    var hasElapsedLabel = document.body.textContent.indexOf('Time elapsed') >= 0 || document.body.textContent.indexOf('الوقت اللي عدّى') >= 0;
+    App.s.exam = null; App.s.one.phase='setup';
+
+    build(3);
+    document.querySelector('[data-act="one:time:custom"]').click();
+    document.querySelector('[data-act="one:tpreset:30"]').click();
+    App.oneStart();
+    for (var k=0;k<40 && App.s.one.phase==='gen';k++) await new Promise(function(r){setTimeout(r,100)});
+    var custom = {noTimer:App.s.exam.noTimer, durationSec:App.s.exam.durationSec};
+    App.s.exam.durationSec = 290; App.s.exam.startedAt = Date.now();
+    App.syncTimer();
+    await new Promise(function(r){setTimeout(r,1100)});
+    var fiveMinNote = App.s.exam.timeNote;
+    App.s.exam.durationSec = 50; App.s.exam.startedAt = Date.now();
+    await new Promise(function(r){setTimeout(r,1100)});
+    var oneMinNote = App.s.exam.timeNote;
+    App.s.exam.durationSec = 1; App.s.exam.startedAt = Date.now() - 2000;
+    await new Promise(function(r){setTimeout(r,1400)});
+    var atZero = {timeUp:App.s.exam.timeUp, choice:App.s.exam.timeChoice, stillExam:App.s.view === 'exam',
+      hasButtons: !!document.querySelector('[data-act="exam:submitnow"]') && !!document.querySelector('[data-act="exam:keepgoing"]')};
+    var answeredBefore = Object.keys(App.s.exam.answers || {}).length;
+    document.querySelector('[data-act="exam:keepgoing"]').click();
+    await new Promise(function(r){setTimeout(r,300)});
+    var continued = {choice:App.s.exam.timeChoice, noTimer:App.s.exam.noTimer, stillExam:App.s.view === 'exam'};
+    var usedSec = Math.round((Date.now() - App.s.exam.startedAt) / 1000);
+    App.finishExam(false);
+    await new Promise(function(r){setTimeout(r,600)});
+    var res = App.s.openResult || {};
+    var paceShown = document.body.textContent.indexOf('Average per question') >= 0 || document.body.textContent.indexOf('المتوسط للسؤال') >= 0;
+    var choiceShown = !!(res.timeChoice === 'continued');
+    try { localStorage.removeItem('aptd.time.v1'); } catch(e){}
+    return {hasModes:hasModes, defaultNone:defaultNone, afterCustom:afterCustom, afterPreset:afterPreset,
+      persisted:persisted, afterStep:afterStep, noneExam:noneExam, hasElapsedLabel:hasElapsedLabel,
+      custom:custom, fiveMinNote:fiveMinNote, oneMinNote:oneMinNote, atZero:atZero,
+      continued:continued, answeredBefore:answeredBefore, resTime:{used:res.usedSec, total:res.total, choice:res.timeChoice, mode:res.timeMode},
+      paceShown:paceShown, choiceShown:choiceShown, usedSec:usedSec};
+  })()`);
+  check("the Time control has No limit and Custom, and defaults to no limit",
+    timeRun.hasModes === true && timeRun.defaultNone === true, timeRun);
+  check("the custom minutes take presets and steppers, and are saved on the device",
+    timeRun.afterCustom === "custom" && timeRun.afterPreset === 90 && timeRun.afterStep === 89 &&
+    timeRun.persisted && timeRun.persisted.min === 90 && timeRun.persisted.mode === "custom", timeRun);
+  check("no limit means no countdown and a clock that counts up",
+    timeRun.noneExam.noTimer === true && timeRun.noneExam.durationSec === 0 && timeRun.hasElapsedLabel === true, timeRun);
+  check("custom sets a real countdown", timeRun.custom.noTimer === false && timeRun.custom.durationSec === 1800, timeRun);
+  check("it warns at five minutes and at one minute", /Five minutes|خمس/.test(timeRun.fiveMinNote || "") && /One minute|دقيقة/.test(timeRun.oneMinNote || ""), timeRun);
+  check("at zero it asks instead of submitting, with both choices offered",
+    timeRun.atZero.timeUp === true && timeRun.atZero.stillExam === true && timeRun.atZero.hasButtons === true, timeRun.atZero);
+  check("continuing keeps the exam and drops the limit", timeRun.continued.choice === "continued" && timeRun.continued.noTimer === true && timeRun.continued.stillExam === true, timeRun.continued);
+  check("the result records the choice and the time taken", timeRun.resTime.choice === "continued" && timeRun.resTime.used >= 0, timeRun.resTime);
+  check("the results screen shows the average seconds per question", timeRun.paceShown === true, timeRun);
+
+  /* ---------------------------------------------------------------- backup */
+  const bkRun = await evalJs(`(async function(){
+    var LS = function(k){ try { return localStorage.getItem(k); } catch(e){ return null; } };
+    var LSS = function(k,v){ try { localStorage.setItem(k,v); } catch(e){} };
+    try { localStorage.setItem('aptd.bank.v2','{}'); } catch(e){}
+    try { localStorage.setItem('aptd.v1.session', JSON.stringify('local-user')); } catch(e){}
+    try { localStorage.setItem('aptd.v1.res.local-user','[]'); } catch(e){}
+
+    var mk = function(id, stem){ return {id:id, stem:stem, file:'book.pdf', part:1, level:'easy',
+      options:[{k:'A',t:'one'},{k:'B',t:'two'},{k:'C',t:'three'},{k:'D',t:'four'}], answer:'A',
+      why:{right:'r', wrong:'w', others:'o'}, concept:'c', keys:[], tip:'t'}; };
+    Bank.add([mk('q1','What is the first principle of talent development?'),
+              mk('q2','Which measure shows programme impact on revenue?')], 'easy');
+    LSS('aptd.instr.v1','answer in his own words');
+    LSS('aptd.scope.v1','1,2');
+    LSS('aptd.tokenlimit.v1','250000');
+    LSS('aptd.time.v1', JSON.stringify({mode:'custom', min:45}));
+    LSS('aptd.v1.res.local-user', JSON.stringify([{id:'r1', finishedAt:1, total:10, correct:7}]));
+
+    var dump = Backup.collect();
+    var shape = {format:dump.format, hasBank:!!dump.bank['book.pdf'], items:(dump.bank['book.pdf'].items||[]).length,
+      hasInstr:dump.settings['aptd.instr.v1'], hasScope:dump.settings['aptd.scope.v1'],
+      hasLimit:dump.settings['aptd.tokenlimit.v1'], hasTime:dump.settings['aptd.time.v1'],
+      results:(dump.results||[]).length, sources:(dump.sources||[]).length,
+      name:Backup.fileName()};
+
+    /* re-importing his own file must add nothing */
+    var selfPreview = Backup.preview(dump);
+
+    /* one genuinely new question plus a near duplicate of an existing one */
+    var p2 = JSON.parse(JSON.stringify(dump));
+    p2.bank['book.pdf'].items.push(mk('q3','What does a needs assessment decide before design starts?'));
+    p2.bank['book.pdf'].items.push(mk('q9','what is the FIRST principle of talent development'));
+    p2.results.push({id:'r2', finishedAt:2, total:10, correct:9});
+    p2.settings['aptd.instr.v1'] = 'answer shorter, exam tone';
+    var prev2 = Backup.preview(p2);
+
+    /* nothing changes until he confirms */
+    var beforeApply = JSON.parse(LS('aptd.bank.v2')||'{}')['book.pdf'].items.length;
+
+    var out = Backup.apply(p2);
+    var afterBank = JSON.parse(LS('aptd.bank.v2')||'{}')['book.pdf'].items;
+    var afterRes = JSON.parse(LS('aptd.v1.res.local-user')||'[]');
+    var nearDupStored = afterBank.some(function(q){ return q.id === 'q9'; });
+
+    /* the confirm gate: no panel until a file is picked, then apply is offered */
+    App.s.backupPending = null; App.s.backupMsg = '';
+    var cardIdle = App.backupCard();
+    App.s.backupPending = {payload:p2, add:prev2.add, skip:prev2.skip, resultsAdd:prev2.resultsAdd, settingsChange:prev2.settingsChange};
+    var cardReady = App.backupCard();
+    App.s.backupPending = null;
+
+    /* a file that is not a backup is refused rather than merged */
+    var junk = Backup.preview({hello:'world'});
+
+    try { localStorage.setItem('aptd.bank.v2','{}'); } catch(e){}
+    return {shape:shape, selfAdd:selfPreview.add, selfSkip:selfPreview.skip,
+      prev2:{add:prev2.add, skip:prev2.skip, resultsAdd:prev2.resultsAdd, settings:prev2.settingsChange},
+      beforeApply:beforeApply, after:afterBank.length, ids:afterBank.map(function(q){return q.id;}).sort(),
+      nearDupStored:nearDupStored, added:out.add, resultsAdded:out.resultsAdd,
+      resIds:afterRes.map(function(r){return r.id;}).sort(),
+      instrNow:LS('aptd.instr.v1'), cardIdleIdle:cardIdle.indexOf('bk:apply')<0,
+      cardReadyHasApply:cardReady.indexOf('bk:apply')>=0,
+      cardReadyCounts:/1 new question/.test(cardReady),
+      junkOk:junk.ok};
+  })()`);
+  check("Export writes one dated file with the bank, instructions, sources, settings and results",
+    bkRun.shape && bkRun.shape.format === "aptd-backup" && bkRun.shape.hasBank === true && bkRun.shape.items === 2 &&
+    bkRun.shape.hasInstr === "answer in his own words" && bkRun.shape.hasScope === "1,2" &&
+    bkRun.shape.hasLimit === "250000" && !!bkRun.shape.hasTime && bkRun.shape.results === 1 &&
+    bkRun.shape.sources === 1 && /^aptd-backup-\d{4}-\d{2}-\d{2}\.json$/.test(bkRun.shape.name), bkRun);
+  check("importing his own file again adds nothing", bkRun.selfAdd === 0 && bkRun.selfSkip === 2, bkRun);
+  check("a new question is added, a near duplicate of an existing one is not",
+    bkRun.prev2.add === 1 && bkRun.prev2.skip === 3 && bkRun.added === 1 && bkRun.nearDupStored === false, bkRun);
+  check("the bank really grows to three and keeps both originals",
+    bkRun.after === 3 && JSON.stringify(bkRun.ids) === JSON.stringify(["q1","q2","q3"]), bkRun);
+  check("results append instead of replacing", bkRun.resultsAdded === 1 &&
+    JSON.stringify(bkRun.resIds) === JSON.stringify(["r1","r2"]), bkRun);
+  check("instructions and settings are replaced after the preview", bkRun.instrNow === "answer shorter, exam tone" &&
+    bkRun.prev2.settings.indexOf("aptd.instr.v1") >= 0, bkRun);
+  check("nothing changes until he confirms the import",
+    bkRun.beforeApply === 2 && bkRun.cardIdleIdle === true && bkRun.cardReadyHasApply === true && bkRun.cardReadyCounts === true, bkRun);
+  check("a file that is not a backup is refused", bkRun.junkOk === false, bkRun);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

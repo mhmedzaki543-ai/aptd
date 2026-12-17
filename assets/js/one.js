@@ -7,7 +7,14 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "part", plan: null, bankKey: "", savedUsed: 0, shuffle: true };
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "part", plan: null, bankKey: "", savedUsed: 0, shuffle: true,
+    timeMode: "none", timeMin: 60 };
+  /* the last time setting is remembered on the device, like the other controls */
+  try {
+    var savedTime = JSON.parse(localStorage.getItem("aptd.time.v1") || "null");
+    if (savedTime && savedTime.mode) { s.one.timeMode = savedTime.mode === "custom" ? "custom" : "none"; }
+    if (savedTime && savedTime.min) { s.one.timeMin = Math.max(1, Math.min(600, parseInt(savedTime.min, 10) || 60)); }
+  } catch (e) {}
 
   function tr(en, ar) { return s.lang === "ar" ? ar : en; }
   /* the generation language: his pick, defaulting to the interface language */
@@ -124,6 +131,25 @@
           '<button data-act="one:shuffle:off" aria-pressed="' + (o.shuffle === false) + '">' + tr("As generated", "زي ما اتولد") + "</button>" +
         "</div></div>" +
 
+      '<div class="one-field"><label>' + tr("Time", "الوقت") + "</label>" +
+        '<div class="seg seg-wide">' +
+          '<button data-act="one:time:none" aria-pressed="' + (o.timeMode !== "custom") + '">' + tr("No limit", "بلا حد") + "</button>" +
+          '<button data-act="one:time:custom" aria-pressed="' + (o.timeMode === "custom") + '">' + tr("Custom", "مخصص") + "</button>" +
+        "</div>" +
+        (o.timeMode !== "custom" ? "" :
+          '<div class="row-wrap" style="gap:8px;align-items:center;margin-block-start:8px">' +
+            '<div class="count-ctl">' +
+              '<button class="count-step" type="button" data-act="one:tstep:-1" aria-label="' + tr("One minute fewer", "دقيقة أقل") + '">&minus;</button>' +
+              '<input class="input count-input" id="oneMinutes" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" dir="ltr" value="' + (o.timeMin || 60) + '" data-bind="oneMinutes" aria-label="' + tr("Minutes", "دقايق") + '">' +
+              '<button class="count-step" type="button" data-act="one:tstep:1" aria-label="' + tr("One minute more", "دقيقة أكتر") + '">+</button>' +
+            "</div>" +
+            '<div class="count-presets">' +
+              [30, 60, 90].map(function (n) { return '<button class="btn btn-sm" data-act="one:tpreset:' + n + '">' + n + "</button>"; }).join("") +
+            "</div>" +
+            '<span class="tiny muted">' + tr("minutes", "دقيقة") + "</span>" +
+          "</div>") +
+      "</div>" +
+
       '<div class="one-field"><label>' + tr("Feedback", "تصحيح الإجابات") + "</label>" +
         '<div class="seg seg-wide">' +
           '<button data-act="one:mode:immediate" aria-pressed="' + (o.mode !== "end") + '">' + tr("After each question", "بعد كل سؤال") + "</button>" +
@@ -158,8 +184,6 @@
         tr("Start", "ابدأ") + "</button>" +
 
       '<div class="one-foot">' +
-        '<label class="one-check one-check-quiet"><input type="checkbox" id="oneTimer"' + (o.timer ? " checked" : "") + ' data-bind="oneTimer"> ' +
-          tr("Timer, 75 seconds a question", "مؤقت، ٧٥ ثانية للسؤال") + "</label>" +
         '<span class="one-saved">' + tr(saved + " questions already saved for this source",
                                                 saved + " سؤال محفوظ للمصدر ده") + "</span>" +
       "</div>" +
@@ -411,6 +435,23 @@
   }
 
   A.setOneCount = setCount;
+
+  function saveTime() {
+    try { localStorage.setItem("aptd.time.v1", JSON.stringify({ mode: one().timeMode, min: one().timeMin })); } catch (e) {}
+  }
+  function setTimeMode(mode) {
+    one().timeMode = mode === "custom" ? "custom" : "none";
+    saveTime(); paint();
+  }
+  function setTimeMin(n) {
+    var v = Math.max(1, Math.min(600, parseInt(n, 10) || 60));
+    one().timeMin = v;
+    var box = document.getElementById("oneMinutes");
+    if (box && box.value !== String(v)) box.value = String(v);
+    saveTime(); paint();
+    return v;
+  }
+  A.setOneTime = function (mode, min) { one().timeMode = mode === "custom" ? "custom" : "none"; setTimeMin(min || 60); };
 
   A.oneStart = function () {
     var o = one();
@@ -891,8 +932,11 @@
     s.qLang = null;
     s.exam = {
       questions: pool, answers: [], checked: {}, flags: {}, idx: 0,
-      startedAt: Date.now(), durationSec: o.timer ? Math.max(60, pool.length * 75) : 0,
-      noTimer: !o.timer, mode: o.mode === "end" ? "end" : "immediate", lang: pool[0].lang,
+      startedAt: Date.now(),
+      durationSec: o.timeMode === "custom" ? Math.max(60, Math.round((o.timeMin || 60) * 60)) : 0,
+      noTimer: o.timeMode !== "custom", timeMode: o.timeMode === "custom" ? "custom" : "none",
+      timeUp: false, timeChoice: null, timeNote: "",
+      mode: o.mode === "end" ? "end" : "immediate", lang: pool[0].lang,
       notice: notice || "",
       noticeBoth: o.noticeBoth || null,
       domains: Engine.DOMAINS.map(function (d) { return d.id; }), caps: Engine.ALL_CAPS.slice()
@@ -953,6 +997,9 @@
     if (p[1] === "count") { setCount(parseInt(p[2], 10) || 10); return; }
     if (p[1] === "level") { o.level = p[2]; paint(); return; }
     if (p[1] === "shuffle") { o.shuffle = p[2] !== "off"; paint(); return; }
+    if (p[1] === "time") { setTimeMode(p[2]); return; }
+    if (p[1] === "tstep") { setTimeMin((one().timeMin || 60) + (parseInt(p[2], 10) || 1)); return; }
+    if (p[1] === "tpreset") { setTimeMin(parseInt(p[2], 10) || 60); return; }
     if (p[1] === "mode") { o.mode = p[2]; paint(); return; }
     if (p[1] === "out") { o.outLang = p[2]; o.message = ""; paint(); return; }
     if (p[1] === "src") { o.src = p[2]; o.message = ""; o.offerNew = false; paint(); return; }
@@ -1035,6 +1082,13 @@
   document.addEventListener("input", function (e) {
     var bind = e.target && e.target.getAttribute && e.target.getAttribute("data-bind");
     if (bind === "oneNote") { one().note = e.target.value || ""; return; }
+    if (bind === "oneMinutes") {
+      var dig = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 3);
+      if (dig !== e.target.value) e.target.value = dig;
+      var mv = parseInt(dig, 10);
+      if (!isNaN(mv) && mv >= 1) one().timeMin = Math.min(600, mv);
+      return;
+    }
     if (bind === "oneCount") {
       /* keep only digits, and store what he has typed so far (never a re-render
          here, or the field would lose focus and the caret) */
@@ -1069,7 +1123,7 @@
       return;
     }
     if (t2.getAttribute("data-bind") === "oneCount") { setCount(one().count); return; }
-    if (t2.getAttribute("data-bind") === "oneTimer") { one().timer = !!t2.checked; return; }
+    if (t2.getAttribute("data-bind") === "oneMinutes") { setTimeMin(one().timeMin); return; }
     if (t2.getAttribute("data-bind") === "oneNote") { one().note = t2.value || ""; return; }
   });
 })();

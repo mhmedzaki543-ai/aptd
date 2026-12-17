@@ -15,6 +15,40 @@
      device only, and the card says whether they are active. */
   /* his own daily token limit. Google never reports what is left, so this is a
      guard rail built on our own count of each response, and the card says so. */
+  /* Backup and restore: one JSON file with the bank, his instructions, the
+     sources, the settings and the results. Works with no account and no network. */
+  A.backupCard = function () {
+    var pending = A.s.backupPending || null;
+    var msg = A.s.backupMsg || "";
+    return '<div class="card"><div class="card-title">' + tr("Backup and restore", "نسخة احتياطية واسترجاع") + "</div>" +
+      '<div class="card-sub">' + tr("One file with your questions, your instructions, your sources, your settings and your results. Import it on another device to carry everything over. Nothing leaves this browser.",
+                                    "ملف واحد فيه أسئلتك وتعليماتك ومصادرك وإعداداتك ونتايجك. استورده على جهاز تاني وينقلك كل حاجة. مفيش حاجة بتطلع من المتصفح ده.") + "</div>" +
+      '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
+        '<button class="btn btn-primary" data-act="bk:export">' + tr("Export everything", "صدّر كل حاجة") + "</button>" +
+        '<label class="btn" style="cursor:pointer">' + tr("Import a backup", "استورد نسخة") +
+          '<input type="file" accept="application/json,.json" id="bkFile" style="display:none" data-file="backup"></label>' +
+      "</div>" +
+      (msg ? '<div class="tiny" style="margin-block-start:10px">' + A.esc(msg) + "</div>" : "") +
+      (pending
+        ? '<div class="one-key" style="margin-block-start:12px">' +
+            '<div class="tiny"><b>' + A.esc(tr("Ready to import", "جاهز للاستيراد")) + "</b></div>" +
+            '<div class="tiny muted" style="margin-block-start:6px">' +
+              A.esc(tr(pending.add + " new question(s) will be added, " + pending.skip + " already here will be skipped.",
+                       "هيتضاف " + pending.add + " سؤال جديد، و" + pending.skip + " موجودين بالفعل هيتخطوا.")) +
+              (pending.resultsAdd ? "<br>" + A.esc(tr(pending.resultsAdd + " result(s) will be added to your history.",
+                                                        "هيتضاف " + pending.resultsAdd + " نتيجة لتاريخك.")) : "") +
+              (pending.settingsChange.length ? "<br>" + A.esc(tr("These settings will be replaced: " + pending.settingsChange.join(", "),
+                                                                  "الإعدادات دي هتتبدل: " + pending.settingsChange.join(", "))) : "") +
+            "</div>" +
+            '<div class="row" style="gap:8px;margin-block-start:10px">' +
+              '<button class="btn btn-sm btn-primary" data-act="bk:apply">' + tr("Import and merge", "استورد ودمج") + "</button>" +
+              '<button class="btn btn-sm btn-ghost" data-act="bk:cancel">' + tr("Cancel", "إلغاء") + "</button>" +
+            "</div>" +
+          "</div>"
+        : "") +
+      "</div>";
+  };
+
   A.tokenCard = function () {
     var u = window.Gemini && Gemini.usageState ? Gemini.usageState() : { spent: 0, limit: 500000, pct: 0, level: "ok" };
     var tone = u.level === "over" ? "var(--bad)" : (u.level === "warn" ? "var(--warn)" : "var(--muted)");
@@ -220,6 +254,30 @@
       }
       return;
     }
+    if (p[0] === "bk") {
+      if (p[1] === "export") {
+        var payload = Backup.collect();
+        var blob = new Blob([JSON.stringify(payload, null, 1)], { type: "application/json" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url; a.download = Backup.fileName(); document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1000);
+        A.s.backupMsg = tr("Saved " + Backup.fileName() + " to your downloads.",
+                           "اتحفظ ملف " + Backup.fileName() + " في التنزيلات.");
+        A.render();
+      }
+      if (p[1] === "apply" && A.s.backupPending) {
+        var out = Backup.apply(A.s.backupPending.payload);
+        A.s.backupPending = null;
+        A.s.backupMsg = out.ok
+          ? tr("Added " + out.add + " question(s) and " + out.resultsAdd + " result(s); " + out.skip + " were already here.",
+               "اتضاف " + out.add + " سؤال و" + out.resultsAdd + " نتيجة؛ و" + out.skip + " كانوا موجودين بالفعل.")
+          : tr("That file could not be imported.", "الملف ده مااتسوردش.");
+        A.render();
+      }
+      if (p[1] === "cancel") { A.s.backupPending = null; A.s.backupMsg = ""; A.render(); }
+      return;
+    }
     if (p[0] === "tok") {
       if (p[1] === "save") {
         var tb = document.getElementById("tokLimit");
@@ -269,6 +327,22 @@
   });
 
   document.addEventListener("change", function (e) {
+    if (e.target && e.target.getAttribute && e.target.getAttribute("data-file") === "backup") {
+      var bf = e.target.files && e.target.files[0];
+      if (!bf) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var payload = null;
+        try { payload = JSON.parse(String(reader.result || "{}")); } catch (err) { payload = null; }
+        var p = Backup.preview(payload);
+        if (!p.ok) { A.s.backupMsg = tr("That is not a backup file.", "ده مش ملف نسخة احتياطية."); A.s.backupPending = null; A.render(); return; }
+        A.s.backupPending = { payload: payload, add: p.add, skip: p.skip, resultsAdd: p.resultsAdd, settingsChange: p.settingsChange };
+        A.s.backupMsg = "";
+        A.render();
+      };
+      reader.readAsText(bf);
+      return;
+    }
     if (!e.target.getAttribute || e.target.getAttribute("data-file") !== "gen") return;
     var files = Array.prototype.slice.call(e.target.files || []);
     if (!files.length) return;

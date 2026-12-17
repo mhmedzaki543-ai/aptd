@@ -190,6 +190,12 @@
     return { empty: empty, total: total, caps: o.caps.slice() };
   };
 
+  A.elapsed = function () {
+    var st = A.s.exam;
+    if (!st) return 0;
+    return Math.max(0, Math.round((Date.now() - st.startedAt) / 1000));
+  };
+
   A.remaining = function () {
     var st = A.s.exam;
     if (!st) return 0;
@@ -259,8 +265,8 @@
         '<div><div class="card-title">' + t("exam.question", { i: st.idx + 1, n: st.questions.length }) + "</div>" +
         '<div class="card-sub">' + t("exam.answered", { a: answered, n: st.questions.length }) + "</div></div>" +
         '<div class="spacer"></div>' +
-        (st.noTimer ? "" : '<span class="only-mobile"><span class="timer js-timer">' + A.icon("clock", 15) +
-          '<span class="js-timer-text">' + Engine.fmtClock(A.remaining()) + "</span></span></span>") +
+        ('<span class="only-mobile"><span class="timer js-timer">' + A.icon("clock", 15) +
+          '<span class="js-timer-text">' + Engine.fmtClock(st.noTimer ? A.elapsed() : A.remaining()) + "</span></span></span>") +
         A.qLangSwitch(A.qLangNow(q)) +
         '<button class="btn btn-sm btn-ghost" data-act="exam:translate"' + (st.translating ? " disabled" : "") + ">" +
           (st.translating
@@ -269,6 +275,14 @@
         '<button class="btn btn-sm btn-ghost" data-act="exam:exit">' + t("exam.exit") + "</button>" +
       "</div>" +
       '<div class="bar only-mobile" style="margin-block-end:16px"><span style="width:' + Math.round((st.idx + 1) / st.questions.length * 100) + '%"></span></div>' +
+      (st.timeNote ? '<div class="exam-notice">' + A.esc(st.timeNote) + "</div>" : "") +
+      (st.timeUp
+        ? '<div class="exam-notice" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">' +
+            '<span>' + A.esc(t("exam.timeUpChoice")) + "</span>" +
+            '<button class="btn btn-sm btn-primary" data-act="exam:submitnow">' + A.esc(t("exam.submitNow")) + "</button>" +
+            '<button class="btn btn-sm" data-act="exam:keepgoing">' + A.esc(t("exam.keepGoing")) + "</button>" +
+          "</div>"
+        : "") +
       (st.notice ? '<div class="exam-notice">' + A.esc(st.notice) + "</div>" : "") +
       (st.translateErr ? '<div class="exam-notice">' + A.esc(st.translateErr) + "</div>" : "") +
       '<div class="card pad-lg">' +
@@ -292,10 +306,10 @@
       "</div>" +
       "</div>" +   /* /.exam-main */
       '<aside class="exam-side">' +
-      (st.noTimer ? "" : '<div class="card only-desktop">' +
-        '<div class="section-label">' + t("exam.timeLeft") + "</div>" +
+      ('<div class="card only-desktop">' +
+        '<div class="section-label">' + (st.noTimer ? t("exam.timeElapsed") : t("exam.timeLeft")) + "</div>" +
         '<div class="timer js-timer" style="margin-block-start:8px;font-size:20px;padding:10px 16px">' + A.icon("clock", 17) +
-        '<span class="js-timer-text">' + Engine.fmtClock(A.remaining()) + "</span></div>" +
+        '<span class="js-timer-text">' + Engine.fmtClock(st.noTimer ? A.elapsed() : A.remaining()) + "</span></div>" +
         '<div class="bar" style="margin-block-start:14px"><span style="width:' + Math.round((st.idx + 1) / st.questions.length * 100) + '%"></span></div>' +
         '<div class="tiny muted" style="margin-block-start:8px">' + t("exam.question", { i: st.idx + 1, n: st.questions.length }) + "</div>" +
       "</div>") +
@@ -380,15 +394,28 @@
   A.syncTimer = function () {
     if (A.timerId) clearInterval(A.timerId);
     A.timerId = setInterval(function () {
+      var st = A.s.exam;
       var nodes = document.querySelectorAll(".js-timer-text");
-      if (!nodes.length) { clearInterval(A.timerId); return; }
-      var left = A.remaining();
+      if (!st || !nodes.length) { clearInterval(A.timerId); return; }
+      /* no limit: count up. custom: count down, with a warning at 5 and 1 minutes */
+      var noLimit = !!st.noTimer;
+      var left = noLimit ? A.elapsed() : A.remaining();
       Array.prototype.forEach.call(nodes, function (n) { n.textContent = Engine.fmtClock(left); });
       Array.prototype.forEach.call(document.querySelectorAll(".js-timer"), function (box) {
-        box.classList.toggle("danger", left <= 60);
-        box.classList.toggle("warn", left > 60 && left <= 300);
+        box.classList.toggle("danger", !noLimit && left <= 60);
+        box.classList.toggle("warn", !noLimit && left > 60 && left <= 300);
       });
-      if (left <= 0) { clearInterval(A.timerId); A.finishExam(true); }
+      if (!noLimit && !st.timeUp) {
+        var note = left <= 60 ? (left > 0 ? t("exam.timeLeftOne") : "") : (left <= 300 ? t("exam.timeLeftFive") : "");
+        if (note !== st.timeNote) { st.timeNote = note; A.render(); }
+        if (left <= 0) {
+          clearInterval(A.timerId);
+          st.timeUp = true;            /* never submit for him: he chooses */
+          st.timeNote = "";
+          Store.saveExamState(st);
+          A.render();
+        }
+      }
     }, 1000);
   };
 
@@ -397,6 +424,9 @@
     if (!st) return;
     if (A.timerId) clearInterval(A.timerId);
     var result = Engine.score(st, st.answers);
+    result.timeMode = st.noTimer ? "none" : "custom";
+    result.timeChoice = st.timeChoice || (timeUp ? "submitted" : null);
+    result.timeUp = !!st.timeUp;
     A.s.exam = null;
     Store.clearExamState();
     Store.saveResult(result).then(function () {
@@ -476,7 +506,11 @@
           '<div style="flex:1 1 240px;min-width:0">' +
             '<span class="badge ' + (passed ? "ok" : "bad") + '">' + (passed ? t("results.pass") : t("results.fail")) + "</span>" +
             '<div style="font-size:19px;font-weight:750;margin-block:8px 4px">' + verdict + "</div>" +
-            '<div class="small muted">' + t("results.timeUsed") + ': <span class="num">' + Engine.fmtClock(r.usedSec) + " / " + Engine.fmtClock(r.totalSec) + "</span></div>" +
+            '<div class="small muted">' + t("results.timeUsed") + ': <span class="num">' + Engine.fmtClock(r.usedSec) + (r.totalSec ? " / " + Engine.fmtClock(r.totalSec) : "") + "</span></div>" +
+            '<div class="small muted">' + t("results.perQuestion") + ': <span class="num">' + (r.total ? Math.round(r.usedSec / r.total) : 0) + "s</span></div>" +
+            (r.timeChoice
+              ? '<div class="small muted">' + t(r.timeChoice === "continued" ? "results.timeContinued" : "results.timeSubmitted") + "</div>"
+              : "") +
             (r.unanswered ? '<div class="small" style="color:var(--warn);margin-block-start:4px">' + t("results.unanswered", { n: r.unanswered }) + "</div>" : "") +
             '<div class="tiny muted" style="margin-block-start:10px;max-width:46ch">' + t("results.passNote") + "</div>" +
           "</div></div>" +
@@ -719,7 +753,7 @@
     return '<div class="page-head"><div><h1>' + t("settings.title") + "</h1></div></div>" +
       '<div class="stack">' +
         A.geminiCard() +
-        (A.tokenCard ? A.tokenCard() : "") + (A.instrCard ? A.instrCard() : "") + (A.scopeCard ? A.scopeCard() : "") +
+        (A.backupCard ? A.backupCard() : "") + (A.tokenCard ? A.tokenCard() : "") + (A.instrCard ? A.instrCard() : "") + (A.scopeCard ? A.scopeCard() : "") +
         '<div class="card"><div class="card-title">' + t("settings.profile") + "</div>" +
           '<form class="stack" style="margin-block-start:12px;max-width:420px" data-form="profile">' +
             '<div class="field"><label for="s-name">' + t("settings.name") + "</label>" +
@@ -1000,6 +1034,21 @@
           Store.saveExamState(st); A.render(); return;
         }
         if (p[1] === "translate") { A.translateCurrent(); return; }
+        if (p[1] === "submitnow") {
+          if (A.s.exam) { A.s.exam.timeChoice = "submitted"; A.finishExam(true); }
+          return;
+        }
+        if (p[1] === "keepgoing") {
+          var kst = A.s.exam;
+          if (kst) {
+            kst.timeChoice = "continued";
+            kst.timeUp = false; kst.noTimer = true; kst.timeNote = "";
+            Store.saveExamState(kst);
+            A.syncTimer();
+            A.render();
+          }
+          return;
+        }
         if (p[1] === "flag") {
           st.flags = st.flags || {};
           st.flags[st.idx] = !st.flags[st.idx];
