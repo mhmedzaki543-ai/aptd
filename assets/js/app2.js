@@ -749,7 +749,7 @@
 
   /* ============================== SETTINGS ============================== */
   A.viewSettings = function () {
-    var local = Store.mode === "local";
+    var local = Store.mode() === "local";
     return '<div class="page-head"><div><h1>' + t("settings.title") + "</h1></div></div>" +
       '<div class="stack">' +
         A.geminiCard() +

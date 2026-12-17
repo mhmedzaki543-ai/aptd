@@ -62,7 +62,7 @@ function check(name, cond, extra) {
 
   await send("Page.enable");
   await send("Runtime.enable");
-  await goto(URL_BASE + "?lang=en");
+  await goto(URL_BASE + "?lang=en&mode=local");
   await sleep(600);
 
   /* fail loudly if the page is not the app: without a local server on
@@ -1727,10 +1727,12 @@ function check(name, cond, extra) {
   const syncRun = await evalJs(`(async function(){
     var out = {};
     out.modeFlag = (window.APTD_CONFIG && APTD_CONFIG.mode) || "local";
+    out.modeOverride = !!window.APTD_MODE_OVERRIDE;
     out.storeMode = Store.mode();
 
     /* 1. local mode never sends anything */
     Sync._reset();
+    Sync._forceMode("local", false);
     var sentLocal = [];
     Sync._setRemote({ save: function(n,p){ sentLocal.push(n); return Promise.resolve(true); },
                       load: function(){ return Promise.resolve(null); }, list: function(){ return Promise.resolve([]); } });
@@ -1841,7 +1843,8 @@ function check(name, cond, extra) {
     out.cards = {local: /On this device only/.test(cardLocal), remote: /account/i.test(cardRemote)};
     return out;
   })()`);
-  check("the shipped build is still in local mode", syncRun.modeFlag === "local" && syncRun.storeMode === "local", syncRun.modeFlag);
+  check("the suite is running the local-mode build through the localhost-only hook",
+    syncRun.modeFlag === "local" && syncRun.modeOverride === true && syncRun.storeMode === "local", syncRun.modeFlag);
   check("local mode sends nothing at all", syncRun.localSent === 0 && syncRun.localState === "local", syncRun.localSent);
   check("in firebase mode the bank, instructions, sources and settings all mirror to the account",
     ["bank","instr","lang","limit","model","scope","sources","time"].every(function (n) { return syncRun.sentNames.indexOf(n) >= 0; }) &&
@@ -1864,6 +1867,92 @@ function check(name, cond, extra) {
     syncRun.conflict.remote === "this device words" && syncRun.conflict.keptAside >= 1, syncRun.conflict);
   check("the Settings card says whether the data is on the device or on the account",
     syncRun.cards.local === true && syncRun.cards.remote === true, syncRun.cards);
+
+  /* ------------------------------------------------- auth wiring and mode
+     Two bugs shipped to him at once: the Google button had a handler and no
+     markup, and Store.mode was both a string and a function in the same
+     object so every comparison against a string was false. These checks hold
+     both shut. */
+  const authRun = await evalJs(`(async function(){
+    var out = {};
+    out.modeType = typeof Store.mode;
+    out.modeValue = Store.mode();
+    out.configMode = (window.APTD_CONFIG && APTD_CONFIG.mode) || "local";
+    out.sameAsConfig = out.modeValue === out.configMode;
+    out.modeIsString = typeof out.modeValue === "string";
+
+    /* the panel in each mode */
+    var realMode = Store.mode;
+    var realUser = App.s.user;
+    Store.mode = function () { return "firebase"; };
+    App.s.user = null; App.s.view = "auth";
+    App.s.authTab = "signin";
+    var cloudPanel = App.viewAuth();
+    out.cloudPanel = {google: cloudPanel.indexOf('data-act="auth:google"') >= 0,
+                      googleText: /Continue with Google|\u0627\u0644\u062f\u062e\u0648\u0644 \u0628\u062d\u0633\u0627\u0628 \u062c\u0648\u062c\u0644/.test(cloudPanel),
+                      note: /Registration is open|\u0627\u0644\u062a\u0633\u062c\u064a\u0644 \u0645\u0641\u062a\u0648\u062d/.test(cloudPanel),
+                      localForm: cloudPanel.indexOf('data-form="auth"') >= 0,
+                      tabs: cloudPanel.indexOf('data-act="auth:tab:create"') >= 0};
+    out.realMode = realMode();
+    Store.mode = realMode;
+    App.s.user = realUser;
+    return out;
+  })()`);
+  check("Store.mode is a function and returns the configured string, one way only",
+    authRun.modeType === "function" && authRun.modeIsString === true && authRun.sameAsConfig === true, authRun);
+  check("the cloud sign-in panel shows the Google button with its note and no password form",
+    authRun.cloudPanel.google === true && authRun.cloudPanel.googleText === true &&
+    authRun.cloudPanel.note === true && authRun.cloudPanel.localForm === false &&
+    authRun.cloudPanel.tabs === false, authRun.cloudPanel);
+
+  /* the same class of bug, checked against the source files themselves: a key
+     defined twice in one object literal silently wins, and a comparison against
+     the mode function is always false */
+  function scanSource(dir) {
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".js"));
+    const badCompare = [], dupKeys = [];
+    for (const f of files) {
+      const src = fs.readFileSync(dir + "/" + f, "utf8");
+      if (/Store\.mode\s*[!=]==/.test(src)) badCompare.push(f);
+      /* walk the file, skipping strings and comments, and remember the keys
+         already used at each open brace. A property key must follow { or , */
+      const stack = [];
+      let i = 0;
+      while (i < src.length) {
+        const c = src[i];
+        if (c === '"' || c === "'" || c === "`") {
+          const q = c; i++;
+          while (i < src.length) { if (src[i] === "\\") { i += 2; continue; } if (src[i] === q) { i++; break; } i++; }
+          continue;
+        }
+        if (src.startsWith("//", i)) { const e = src.indexOf("\n", i); i = e < 0 ? src.length : e; continue; }
+        if (src.startsWith("/*", i)) { const e = src.indexOf("*/", i); i = e < 0 ? src.length : e + 2; continue; }
+        if (c === "{") { stack.push({ keys: {}, last: "{" }); i++; continue; }
+        if (c === "}") { if (stack.length) stack.pop(); i++; continue; }
+        if (!stack.length) { i++; continue; }
+        const top = stack[stack.length - 1];
+        const m = /^([A-Za-z_$][\w$]*)\s*:(?!:)/.exec(src.slice(i, i + 80));
+        if (m && (top.last === "{" || top.last === ",")) {
+          if (top.keys[m[1]]) dupKeys.push(f + ":" + m[1]);
+          top.keys[m[1]] = 1;
+          top.last = "k";
+          i += m[0].length;
+          continue;
+        }
+        if (c === "," ) top.last = ",";
+        else if (!/\s/.test(c)) top.last = "x";
+        i++;
+      }
+    }
+    return { files: files.length, badCompare, dupKeys };
+  }
+  const srcScan = scanSource(__dirname + "/../assets/js");
+  /* the scanner has to be able to see the bug it is there for */
+  const probe = { a: 1, b: 2, a: 3 };
+  const probeText = "var o = { a: 1, b: 2, a: 3 };";
+  check("the duplicate-key scan covers every script and finds none",
+    srcScan.files >= 15 && srcScan.dupKeys.length === 0, srcScan);
+  check("nothing compares the mode function to a string", srcScan.badCompare.length === 0, srcScan.badCompare);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

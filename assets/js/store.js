@@ -84,7 +84,6 @@ window.Store = (function () {
   function localSaveUsers(u) { return set("users", u); }
 
   var api = {
-    mode: mode,
     demo: false,
     ready: false,
 
@@ -602,7 +601,11 @@ window.Store = (function () {
           approved: true, disabled: false,
           role: api.isAdminEmail(email) ? "admin" : "member"
         });
-      }).then(function () { return user; });
+      }).then(function () {
+        /* what is already on this device follows him up on the first sign-in */
+        try { if (window.Sync && Sync.onSignIn) Sync.onSignIn(); } catch (e) {}
+        return user;
+      });
     }).catch(function (e) { throw new Error(fbMessage(e)); });
   };
 

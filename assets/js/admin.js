@@ -63,7 +63,7 @@
     return '<div class="page-head"><div><h1>' + t("admin.title") + "</h1><p>" + t("admin.sub") + "</p></div>" +
       '<button class="btn btn-sm btn-ghost" data-act="admin:reload">' + A.icon("refresh", 14) + " " + t("admin.reload") + "</button></div>" +
       (A.adminErr ? '<div class="err" style="margin-block-end:12px">' + A.esc(A.adminErr) + "</div>" : "") +
-      (Store.mode !== "firebase" ? '<div class="hint" style="margin-block-end:12px">' + t("admin.localNote") + "</div>" : "") +
+      (Store.mode() !== "firebase" ? '<div class="hint" style="margin-block-end:12px">' + t("admin.localNote") + "</div>" : "") +
       '<div class="grid cols-3 stats" style="margin-block-end:16px">' +
         A.stat(t("admin.users"), rows.length) +
         A.stat(t("admin.activeCount"), active) +

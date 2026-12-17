@@ -61,7 +61,7 @@ window.Engine = (function () {
       concept: q.concept || null,
       dco: q.dco || (window.TAXONOMY && q.stmt ? TAXONOMY.letter(q.stmt) : null),
       options: [], why: [], oids: [], answer: 0,
-      sourceId: q.sourceId || null, sourceName: q.sourceName || null, src: q.src || null
+      sourceId: q.sourceId || null, sourceName: q.sourceName || null
     };
     var canon = canonicalOids(q);
     idx.forEach(function (src, pos) {

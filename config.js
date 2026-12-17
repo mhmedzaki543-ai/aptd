@@ -17,10 +17,22 @@
    Step-by-step instructions are in DEPLOY.md.
    ========================================================================== */
 
+/* A test hook, and only on a machine serving this folder: ?mode=local or
+   ?mode=firebase overrides the line below when the page is on localhost. On the
+   real site the host is not localhost, so the setting below is the only one. */
+window.APTD_MODE_OVERRIDE = (function () {
+  try {
+    var q = new URLSearchParams(location.search).get("mode");
+    var here = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+    if (here && (q === "local" || q === "firebase")) return q;
+  } catch (e) {}
+  return null;
+})();
+
 window.APTD_CONFIG = {
 
   /* "local" or "firebase" */
-  mode: "firebase",
+  mode: window.APTD_MODE_OVERRIDE || "firebase",
 
   /* Registration is open: 0 means no cap. */
   seats: 0,

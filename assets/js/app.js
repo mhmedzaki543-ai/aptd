@@ -371,6 +371,9 @@ window.App = (function () {
   /* ---------------------------------------------------------------- auth */
   A.viewAuth = function () {
     var s = A.s, tab = s.authTab || "signin";
+    /* in cloud mode there are no passwords on this screen: one Google button,
+       and none of the local forms are rendered at all */
+    var cloud = (window.Store && Store.mode && Store.mode() === "firebase");
 
     return '<div class="auth-wrap">' +
       '<section class="auth-hero">' +
@@ -390,10 +393,14 @@ window.App = (function () {
           '<div class="lang-toggle"><button data-act="lang:ar" aria-pressed="' + (s.lang === "ar") + '">ع</button>' +
           '<button data-act="lang:en" aria-pressed="' + (s.lang === "en") + '">EN</button></div>' +
         "</div>" +
-        "<h2>" + (tab === "create" ? t("auth.create") : tab === "reset" ? t("auth.reset") : t("auth.title")) + "</h2>" +
-        '<p class="sub">' + (tab === "reset" ? t("auth.resetSub") : t("auth.sub")) + "</p>" +
+        "<h2>" + (cloud ? t("auth.title") : (tab === "create" ? t("auth.create") : tab === "reset" ? t("auth.reset") : t("auth.title"))) + "</h2>" +
+        '<p class="sub">' + (cloud ? t("auth.googleNote") : (tab === "reset" ? t("auth.resetSub") : t("auth.sub"))) + "</p>" +
 
-        (s.newRecovery
+        (cloud
+          ? '<button class="btn btn-primary btn-lg btn-block" data-act="auth:google">' +
+              '<span class="gdot" aria-hidden="true">G</span> ' + t("auth.google") + "</button>" +
+            (s.authErr ? '<div class="err" style="margin-block-start:12px">' + A.esc(s.authErr) + "</div>" : "")
+          : (s.newRecovery
           ? '<div class="card pad-lg" style="border-color:var(--brand-ring);background:var(--brand-soft);margin-block-end:14px">' +
               '<div class="card-title">' + t("auth.recoveryTitle") + "</div>" +
               '<div class="card-sub">' + t("auth.recoveryBody") + "</div>" +
@@ -432,7 +439,7 @@ window.App = (function () {
               '<button class="btn btn-primary btn-lg btn-block" type="submit">' + (tab === "create" ? t("auth.createBtn") : t("auth.signinBtn")) + "</button>" +
               (tab === "create" ? '<div class="hint">' + t("auth.openNote") + "</div>"
                                 : '<a class="small" data-act="auth:tab:reset" style="cursor:pointer">' + t("auth.forgot") + "</a>") +
-            "</form>") +
+            "</form>")) +
         '<p class="tiny muted" style="margin-block-start:16px">' + t("auth.footNote") + "</p>" +
         '<div class="divider"></div>' +
         '<span class="small muted">' + t("auth.noQuestionsYet") + "</span>" +
