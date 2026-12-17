@@ -115,6 +115,8 @@ window.Store = (function () {
                   user = { id: u.uid, name: (p && p.name) || u.displayName || (u.email || "").split("@")[0], login: u.email || "" };
                   api.ready = true; resolve();
                   try { if (window.Sync && Sync.onSignIn) Sync.onSignIn(); } catch (e) {}
+            try { if (window.Shared && Shared.onLoad) Shared.onLoad(); } catch (e) {}
+                  try { if (window.Shared && Shared.onLoad) Shared.onLoad(); } catch (e) {}
                 }).catch(function () {
                   user = { id: u.uid, name: u.displayName || (u.email || "").split("@")[0], login: u.email || "" };
                   api.ready = true; resolve();
@@ -378,6 +380,118 @@ window.Store = (function () {
       return Promise.resolve(out);
     },
 
+    /* ---------------- disabled accounts ----------------
+       The rules refuse a disabled account's writes; this makes the app say so
+       instead of failing silently, and drops the session. Cached for a minute so
+       a page of activity is one read. */
+    _prof: null, _profAt: 0,
+    assertActive: function () {
+      if (mode !== "firebase" || !user) return Promise.resolve(true);
+      var now = Date.now();
+      if (api._prof && now - api._profAt < 60000) {
+        if (api._prof.disabled === true) return Promise.reject(new Error("disabled"));
+        return Promise.resolve(true);
+      }
+      return api.getProfile(user.id).then(function (p) {
+        api._prof = p || null; api._profAt = Date.now();
+        if (p && p.disabled === true) return Promise.reject(new Error("disabled"));
+        return true;
+      }).catch(function (e) {
+        if (e && e.message === "disabled") throw e;
+        return true;
+      });
+    },
+
+    /* ---------------- the shared bank ----------------
+       Every question any account generates lands here, one document per
+       question, and everyone reads it. A member may create; only the owner may
+       remove. The rules carry the same shape, so the client cannot widen it. */
+    listSharedQuestions: function () {
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        var col = fb.dbMod.collection(fb.db, "sharedBank");
+        return fb.dbMod.getDocs(col).then(function (snap) {
+          var out = [];
+          snap.forEach(function (d) {
+            var v = d.data() || {};
+            out.push(v.item ? v.item : v);
+          });
+          return out;
+        });
+      }
+      return Promise.resolve((get("sharedBank", []) || []).map(function (x) { return x && x.item ? x.item : x; }));
+    },
+
+    saveSharedQuestion: function (item) {
+      if (!item || !item.id) return Promise.reject(new Error("a shared question needs an id"));
+      if (mode === "firebase") {
+        return api.assertActive().then(function () { return api._saveSharedQuestion(item); });
+      }
+      return api._saveSharedQuestion(item);
+    },
+
+    _saveSharedQuestion: function (item) {
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        return fb.dbMod.setDoc(fb.dbMod.doc(fb.db, "sharedBank", String(item.id)),
+                               { item: item, by: user.id, at: Date.now() });
+      }
+      var all = get("sharedBank", []) || [];
+      if (!all.some(function (x) { return x && (x.id === item.id || (x.item && x.item.id === item.id)); })) {
+        all.push({ id: item.id, item: item });
+        set("sharedBank", all);
+      }
+      return Promise.resolve(true);
+    },
+
+    deleteSharedQuestion: function (id) {
+      if (mode === "firebase") {
+        if (!api.isAdmin()) return Promise.reject(new Error("only the owner can remove a shared question"));
+        return fb.dbMod.deleteDoc(fb.dbMod.doc(fb.db, "sharedBank", String(id)));
+      }
+      if (!api.isAdmin()) return Promise.reject(new Error("only the owner can remove a shared question"));
+      set("sharedBank", (get("sharedBank", []) || []).filter(function (x) { return x && (x.id !== id && (!x.item || x.item.id !== id)); }));
+      return Promise.resolve(true);
+    },
+
+    /* the profile of whoever is signed in, for the role and the disabled check */
+    myProfile: function () {
+      if (mode === "firebase") {
+        if (!user) return Promise.resolve(null);
+        return api.getProfile(user.id).catch(function () { return null; });
+      }
+      var u = api.currentUser();
+      if (!u) return Promise.resolve(null);
+      return Promise.resolve({ name: u.name, email: u.login, role: api.isAdmin() ? "admin" : "member", disabled: false });
+    },
+
+    /* ---------------- the coach's published setup ----------------
+       One document, shared/setup: the bank and its sources, the instructions,
+       the assigned-parts scope and the default settings. Readable by any active
+       signed-in account, written only by the owner. No key, no results. */
+    loadShared: function () {
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        var ref = fb.dbMod.doc(fb.db, "shared", "setup");
+        return fb.dbMod.getDoc(ref).then(function (d) { return d && d.exists && d.exists() ? d.data() : null; });
+      }
+      return Promise.resolve(get("shared", null));
+    },
+
+    publishShared: function (payload) {
+      var doc = JSON.parse(JSON.stringify(payload || {}));
+      doc.publishedAt = Date.now();
+      doc.publishedBy = (user && user.id) || get("session", null) || "";
+      doc.publishedName = (user && (user.name || user.login)) || "";
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        if (!api.isAdmin()) return Promise.reject(new Error("only the owner can publish the setup"));
+        return fb.dbMod.setDoc(fb.dbMod.doc(fb.db, "shared", "setup"), doc).then(function () { return doc; });
+      }
+      set("shared", doc);
+      return Promise.resolve(doc);
+    },
+
     /* ---------------- in-progress exam ---------------- */
     saveExamState: function (state) {
       if (mode === "firebase") return Promise.resolve(true); /* kept in memory only */
@@ -637,8 +751,17 @@ window.Store = (function () {
     if (mode !== "firebase") {
       var out = localUsers().map(function (u) {
         var res = get("res." + u.id, []);
+        var bnk = get("data.bank", null);
+        var qn = 0, ups = [];
+        if (bnk && bnk.payload) {
+          Object.keys(bnk.payload).forEach(function (f) {
+            var items = (bnk.payload[f] || {}).items || [];
+            qn += items.length;
+            if (items.length) ups.push(f);
+          });
+        }
         return { id: u.id, name: u.name, email: u.login, createdAt: u.createdAt || 0,
-                 disabled: !!u.disabled, exams: res.length,
+                 disabled: !!u.disabled, exams: res.length, questions: qn, uploads: ups,
                  lastAt: res.length ? Math.max.apply(null, res.map(function (r) { return r.finishedAt || 0; })) : 0 };
       });
       return Promise.resolve(out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); }));
@@ -650,9 +773,22 @@ window.Store = (function () {
       snap.forEach(function (d) {
         var p = d.data() || {};
         rows.push({ id: d.id, name: p.name || "", email: p.email || p.login || "", createdAt: p.createdAt || 0,
-                    disabled: !!p.disabled, role: p.role || "member", exams: -1, lastAt: 0 });
+                    disabled: !!p.disabled, role: p.role || "member", exams: -1, questions: null,
+                    uploads: [], lastAt: 0 });
       });
       return Promise.all(rows.map(function (r) {
+        var bc = fb.dbMod.doc(fb.db, "users", r.id, "data", "bank");
+        fb.dbMod.getDoc(bc).then(function (d) {
+          var p = d && d.exists && d.exists() ? (d.data() || {}) : {};
+          var bank = p.payload || {};
+          var qn = 0, ups = [];
+          Object.keys(bank).forEach(function (f) {
+            var items = (bank[f] || {}).items || [];
+            qn += items.length;
+            if (items.length) ups.push(f);
+          });
+          r.questions = qn; r.uploads = ups;
+        }).catch(function () {});
         var rc = fb.dbMod.collection(fb.db, "users", r.id, "results");
         return fb.dbMod.getDocs(rc).then(function (rs) {
           var n = 0, last = 0;

@@ -51,6 +51,8 @@
           '<div class="tiny muted" style="unicode-bidi:plaintext">' + A.esc(r.email || "—") + "</div></td>" +
         '<td class="num">' + fmt(r.createdAt) + "</td>" +
         '<td class="num">' + (r.exams < 0 ? "—" : r.exams) + "</td>" +
+        '<td class="num">' + (r.questions == null ? "—" : r.questions) + "</td>" +
+        '<td>' + A.esc(r.uploads && r.uploads.length ? r.uploads.join(", ") : "—") + "</td>" +
         '<td class="num">' + (r.lastAt ? fmt(r.lastAt) : "—") + "</td>" +
         '<td><span class="badge ' + (r.disabled ? "bad" : "ok") + '">' + (r.disabled ? t("admin.disabled") : t("admin.active")) + "</span></td>" +
         '<td><div class="row" style="gap:6px;justify-content:flex-end">' +
@@ -71,14 +73,34 @@
       "</div>" +
       '<div class="card"><div class="card-title">' + t("admin.users") + "</div>" +
         '<div class="tbl-wrap" style="margin-block-start:10px"><table class="tbl"><thead><tr>' +
-        "<th>" + t("admin.person") + "</th><th>" + t("admin.joined") + "</th><th>" + t("admin.exams") + "</th><th>" + t("admin.last") + "</th><th>" + t("admin.status") + "</th><th></th>" +
-        "</tr></thead><tbody>" + (body || '<tr><td colspan="6" class="tiny muted">' + t("admin.empty") + "</td></tr>") + "</tbody></table></div></div>" +
+        "<th>" + t("admin.person") + "</th><th>" + t("admin.joined") + "</th><th>" + t("admin.exams") + "</th><th>" + t("admin.questions") + "</th><th>" + t("admin.uploads") + "</th><th>" + t("admin.last") + "</th><th>" + t("admin.status") + "</th><th></th>" +
+        "</tr></thead><tbody>" + (body || '<tr><td colspan="8" class="tiny muted">' + t("admin.empty") + "</td></tr>") + "</tbody></table></div></div>" +
       '<div class="grid cols-2" style="margin-block-start:16px">' +
         '<div class="card"><div class="card-title">' + t("admin.bankTitle") + '</div><div class="card-sub">' + t("admin.bankSub") + "</div>" +
           '<div class="row" style="margin-block-start:12px"><button class="btn btn-sm" data-act="admin:bank">' + A.icon("book", 14) + " " + t("admin.openBank") + "</button></div></div>" +
         '<div class="card"><div class="card-title">' + t("admin.settingsTitle") + '</div><div class="card-sub">' + t("admin.settingsSub") + "</div>" +
           '<div class="row" style="margin-block-start:12px"><button class="btn btn-sm btn-ghost" data-act="nav:settings">' + t("nav.settings") + "</button></div></div>" +
-      "</div>";
+      "</div>" +
+      A.adminPublishCard();
+  };
+
+
+  /* Publish my setup to everyone: one shared document that every other account
+     adopts on its next load. The confirm states what goes out, because it
+     replaces the copy that is already published. */
+  A.adminPublishCard = function () {
+    if (!window.Shared) return "";
+    var sum = Shared.summary();
+    var m = Shared.meta();
+    var when = m && m.publishedAt ? new Date(m.publishedAt).toLocaleString(s.lang === "ar" ? "ar" : "en") : "";
+    var line = sum.questions + " " + t("admin.pubQuestions") + " · " + sum.sources + " " + t("admin.pubSources") +
+      " · " + sum.instrLines + " " + t("admin.pubInstr") + " · " + sum.scopeLines + " " + t("admin.pubScope");
+    return '<div class="card" style="margin-block-start:16px"><div class="card-title">' + t("admin.pubTitle") + '</div>' +
+      '<div class="card-sub">' + t("admin.pubSub") + "</div>" +
+      '<div class="tiny" style="margin-block-start:10px">' + A.esc(t("admin.pubWillSend")) + "</div>" +
+      '<div class="tiny muted" style="margin-block-start:4px">' + A.esc(line) + "</div>" +
+      (when ? '<div class="tiny muted" style="margin-block-start:4px">' + A.esc(t("admin.pubLast") + " " + when) + "</div>" : "") +
+      '<div class="row" style="margin-block-start:12px"><button class="btn btn-primary btn-sm" data-act="admin:publish">' + t("admin.pubBtn") + "</button></div></div>";
   };
 
   document.addEventListener("click", function (e) {
@@ -86,6 +108,24 @@
     if (!node) return;
     var p = node.getAttribute("data-act").split(":");
     if (p[0] !== "admin") return;
+    if (p[1] === "publish") {
+      var sum = Shared.summary();
+      A.s.dialog = {
+        title: t("admin.pubConfirmTitle"),
+        body: sum.questions + " " + t("admin.pubQuestions") + ", " + sum.sources + " " + t("admin.pubSources") +
+              ", " + sum.instrLines + " " + t("admin.pubInstr") + ", " + sum.scopeLines + " " + t("admin.pubScope") +
+              ". " + t("admin.pubConfirmBody"),
+        ok: t("admin.pubBtn"),
+        onOk: function () {
+          Shared.publish().then(function (doc) {
+            A.toast(t("admin.pubDone"));
+            A.render();
+          }).catch(function (err) { A.toast(err.message || String(err)); });
+        }
+      };
+      A.render();
+      return;
+    }
     if (p[1] === "reload") { A.adminRows = null; A.loadAdmin(); return; }
     if (p[1] === "bank") { A.s.libTab = "bank"; A.go("library"); return; }
     if (p[1] === "toggle") {

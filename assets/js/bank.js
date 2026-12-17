@@ -83,6 +83,7 @@ window.Bank = (function () {
   function add(items, level) {
     var b = all();
     var added = 0;
+    var accepted = [];
     (items || []).forEach(function (q) {
       if (!q || !q.stem) return;
       var file = String(q.file || "unnamed").slice(0, 160);
@@ -95,6 +96,10 @@ window.Bank = (function () {
       var item = JSON.parse(JSON.stringify(q));
       item.id = item.id || ("bank-" + Date.now().toString(36) + "-" + bucket.items.length);
       item.file = file;
+      item.pool = item.pool === "curriculum" ? "curriculum" : "file";
+      if (!item.by) {
+        try { item.by = (window.Store && Store.currentUser && Store.currentUser()) ? Store.currentUser().id : ""; } catch (e) { item.by = ""; }
+      }
       item.part = item.part || 1;
       item.partTotal = item.partTotal || 1;
       item.addedAt = item.addedAt || Date.now();
@@ -102,10 +107,40 @@ window.Bank = (function () {
       item.lastUsedAt = item.lastUsedAt || 0;
       item.usedCount = item.usedCount || 0;
       bucket.items.push(item);
+      accepted.push(item);
       added++;
     });
     save(b);
+    /* everything accepted here also goes to the shared bank, so one person's
+       generation shows up for everyone (deduplicated on the way in) */
+    if (accepted.length && window.Shared && Shared.publishQuestions) {
+      try { Shared.publishQuestions(accepted); } catch (e) {}
+    }
     return added;
+  }
+
+  /* the three pools the chooser names: this account's whole-curriculum
+     questions, everyone's whole-curriculum questions, and this account's own
+     uploaded files */
+  function items() {
+    var b = all(), out = [];
+    Object.keys(b).forEach(function (f) {
+      ((b[f] || {}).items || []).forEach(function (q) { if (q) out.push(q); });
+    });
+    return out;
+  }
+  function me() {
+    try { return (window.Store && Store.currentUser && Store.currentUser()) ? Store.currentUser().id : ""; } catch (e) { return ""; }
+  }
+  function poolItems(kind) {
+    var uid = me(), list = items();
+    if (kind === "curriculum-mine") {
+      return list.filter(function (q) { return q.pool === "curriculum" && (!uid || !q.by || q.by === uid); });
+    }
+    if (kind === "curriculum-all") {
+      return list.filter(function (q) { return q.pool === "curriculum"; });
+    }
+    return list.filter(function (q) { return q.pool !== "curriculum"; });
   }
 
   function bucket(key) { return all()[key] || { items: [] }; }
@@ -142,26 +177,40 @@ window.Bank = (function () {
      allowed in; the difficulty and the language only decide the order and are
      reported as a mismatch, never used to empty the exam. */
   function pickExam(sel, n, level, lang) {
-    var b = all(), pool = [];
+    var b = all(), pool = [], seenStem = {};
     Object.keys(sel || {}).forEach(function (f) {
-      var bk = b[f];
-      if (!bk || !bk.items) return;
       var want = sel[f];
-      bk.items.forEach(function (q) {
+      var list = (f.indexOf("__pool:") === 0) ? poolItems(f.slice(7))
+        : ((b[f] && b[f].items) || []);
+      list.forEach(function (q) {
+        if (!q) return;
         if (!want.all && !(want.parts && want.parts[q.part || 1])) return;
+        var h = norm(q.stem);
+        if (!h || seenStem[h]) return;      /* never the same question twice in one paper */
+        seenStem[h] = 1;
         pool.push(q);
       });
     });
+    /* a large bank must not mean the same opening questions every time: the
+       pool is shuffled before the level/language preference is applied, so
+       equal-preference items come out in a different order on every paper */
+    function shuffle(a) {
+      for (var i = a.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var t = a[i]; a[i] = a[j]; a[j] = t;
+      }
+      return a;
+    }
     function rank(q) {
       var r = 0;
       if (level && q.level === level) r += 2;
       if (lang && q.lang === lang) r += 1;
       return r;
     }
-    var unseen = pool.filter(function (q) { return !(q.usedCount > 0); })
-      .sort(function (x, y) { return rank(y) - rank(x) || (x.addedAt || 0) - (y.addedAt || 0); });
-    var used = pool.filter(function (q) { return q.usedCount > 0; })
-      .sort(function (x, y) { return rank(y) - rank(x) || (x.lastUsedAt || 0) - (y.lastUsedAt || 0); });
+    var unseen = shuffle(pool.filter(function (q) { return !(q.usedCount > 0); }))
+      .sort(function (x, y) { return rank(y) - rank(x); });
+    var used = shuffle(pool.filter(function (q) { return q.usedCount > 0; }))
+      .sort(function (x, y) { return rank(y) - rank(x); });
     var items = unseen.slice(0, n), repeated = 0;
     if (items.length < n) {
       var extra = used.slice(0, n - items.length);
@@ -224,6 +273,8 @@ window.Bank = (function () {
   function clearSource(file) {
     var b = all();
     if (!file || !b[file]) return false;
+    /* the published full book is fixed: nobody removes it, member or owner */
+    if (window.Shared && Shared.isLocked && Shared.isLocked(file)) return false;
     delete b[file];
     save(b);
     return true;
@@ -236,5 +287,47 @@ window.Bank = (function () {
   }
 
   migrate();
-  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, clear: clear, norm: norm, migrate: migrate };
+  /* Questions published by the coach. Merged by id and by near-duplicate stem
+     against everything already here, never replacing an item and never adding
+     the same one twice, so a re-publish only brings what is new. */
+  function merge(items, opts) {
+    var b = all(), added = 0, skipped = 0;
+    var seen = {}, ids = {}, stems = [];
+    for (var f in b) {
+      ((b[f] || {}).items || []).forEach(function (q) {
+        if (!q) return;
+        if (q.id) ids[q.id] = 1;
+        var h = norm(q.stem);
+        if (h) seen[h] = 1;
+        if (q.stem) stems.push(q.stem);
+      });
+    }
+    var near = (window.Gemini && Gemini.similarity) ? Gemini.similarity : function () { return 0; };
+    (items || []).forEach(function (q) {
+      if (!q || !q.stem) { skipped++; return; }
+      if (window.Gemini && Gemini.isExemplar && Gemini.isExemplar(q.stem)) { skipped++; return; }
+      if (q.id && ids[q.id]) { skipped++; return; }
+      var h = norm(q.stem);
+      if (!h) { skipped++; return; }
+      var dup = !!seen[h] || stems.some(function (s) { return near(s, q.stem) >= 0.85; });
+      if (dup) { skipped++; return; }
+      var file = String(q.file || (opts && opts.file) || "coach").slice(0, 160);
+      var bucket = b[file] || (b[file] = { items: [], seen: {}, addedAt: Date.now() });
+      bucket.items = bucket.items || [];
+      bucket.seen = bucket.seen || {};
+      var item = JSON.parse(JSON.stringify(q));
+      item.src = item.src || "shared";
+      item.sharedAt = Date.now();
+      bucket.items.push(item);
+      bucket.seen[h] = 1;
+      if (item.id) ids[item.id] = 1;
+      seen[h] = 1;
+      stems.push(item.stem);
+      added++;
+    });
+    if (added) save(b);
+    return { added: added, skipped: skipped };
+  }
+
+  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems };
 })();

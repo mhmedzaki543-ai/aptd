@@ -374,6 +374,10 @@ window.Gemini = (function () {
 
   /* his own standing instructions, saved on this device in Settings */
   function savedInstr() {
+    /* the coach's published instructions come first, then anything he added */
+    if (window.Shared && Shared.effectiveInstr) {
+      try { return String(Shared.effectiveInstr() || "").trim(); } catch (e) {}
+    }
     var raw = "";
     try { raw = localStorage.getItem("aptd.instr.v1") || ""; } catch (e) { raw = ""; }
     return String(raw || "").trim();
@@ -753,6 +757,7 @@ window.Gemini = (function () {
       seen[h] = 1;
       q.src = "generated";
       q.file = job.file || "unnamed";
+      q.pool = job.pool === "curriculum" ? "curriculum" : "file";
       q.part = (partOf[idx] || 0) + 1;
       q.partTotal = total;
       q.lang = job.outLang === "ar" ? "ar" : "en";

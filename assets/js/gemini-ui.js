@@ -81,6 +81,34 @@
       "</div></div>";
   };
 
+  /* The only screen a member gets besides the exam and their results: their own
+     Gemini key, and their own sources. The coach's published book is listed as
+     fixed and cannot be removed by anyone. */
+  A.viewAccount = function () {
+    var src = (window.Bank && Bank.sources) ? Bank.sources() : [];
+    var rows = src.map(function (x) {
+      var locked = (window.Shared && Shared.isLocked && Shared.isLocked(x.file));
+      return '<div class="lrow"><div class="grow"><div class="ttl">' + A.esc(x.file) +
+        (locked ? ' <span class="badge neutral tiny">' + tr("Fixed", "ثابت") + "</span>" : "") + "</div>" +
+        '<div class="meta">' + A.esc(tr(x.count + " question(s)", x.count + " سؤال")) + "</div></div>" +
+        (locked
+          ? '<span class="tiny muted">' + tr("Published by your coach", "منشور من المدرب") + "</span>"
+          : '<button class="btn btn-sm btn-ghost" data-act="acct:delsrc:' + A.esc(x.file) + '">' + tr("Remove", "امسح") + "</button>") +
+        "</div>";
+    }).join("");
+    return '<div class="page-head"><div><h1>' + tr("My account", "حسابي") + "</h1>" +
+        '<p>' + tr("Your own key, and the sources you brought. Questions from everyone land in one shared bank.",
+                    "مفتاحك، والمصادر اللي جبتها. أسئلة الكل بتتجمع في بنك واحد مشترك.") + "</p></div></div>" +
+      '<div class="stack">' +
+        A.geminiCard() +
+        '<div class="card"><div class="card-title">' + tr("Your sources", "مصادرك") + "</div>" +
+          '<div class="card-sub">' + tr("The coach's published book is fixed: it cannot be removed or replaced. Anything you upload is yours to remove.",
+                                        "كتاب المدرب ثابت: ماينفعش يتمسح أو يتبدل. أي حاجة ترفعها انت تقدر تمسحها.") + "</div>" +
+          '<div class="stack" style="margin-block-start:12px">' + (rows || '<div class="tiny muted">' + tr("Nothing yet.", "مفيش حاجة لسه.") + "</div>") + "</div></div>" +
+        A.syncCard() +
+      "</div>";
+  };
+
   A.tokenCard = function () {
     var u = window.Gemini && Gemini.usageState ? Gemini.usageState() : { spent: 0, limit: 500000, pct: 0, level: "ok" };
     var tone = u.level === "over" ? "var(--bad)" : (u.level === "warn" ? "var(--warn)" : "var(--muted)");
@@ -99,6 +127,38 @@
       "</div></div>";
   };
 
+  /* The coach's published setup, as this account sees it: his instructions are
+     read-only and labelled, and this person's own notes sit underneath. */
+  A.coachCard = function () {
+    if (!window.Shared) return "";
+    var instr = Shared.inheritedInstr();
+    var scope = Shared.inheritedScope();
+    var m = Shared.meta();
+    if (!instr && !scope && !m) return "";
+    var when = m && m.publishedAt ? new Date(m.publishedAt).toLocaleString(s.lang === "ar" ? "ar" : "en") : "";
+    var who = (m && (m.publishedName || "")) || "";
+    var own = "";
+    try { own = localStorage.getItem("aptd.instr.v1") || ""; } catch (e) {}
+    var status = String(own || "").trim()
+      ? tr("You also have your own notes. Both are sent, the coach's first.", "عندك ملاحظاتك كمان. الاتنين بيتبعتوا، بتاعت المدرب الأول.")
+      : tr("These are sent with every generation, before your own notes.", "دي بتتبعت مع كل توليد، قبل ملاحظاتك.");
+    var scopeLines = scope ? scope.split("\n").filter(function (x) { return x.trim(); }).length : 0;
+    return '<div class="card"><div class="card-title">' + tr("From your coach", "من المدرب") + "</div>" +
+      '<div class="card-sub">' + A.esc(tr("Read-only. Published for everyone by the account owner; you cannot change or delete it.",
+                                          "للقراءة بس. منشورة للكل من صاحب الحساب؛ ماينفعش تعدلها أو تمسحها.")) +
+        (when ? " " + A.esc(tr("Published " + when + (who ? " by " + who : "") + ".", "اتنشرت " + when + (who ? " بواسطة " + who : "") + ".")) : "") + "</div>" +
+      (instr
+        ? '<div class="field" style="margin-block-start:12px"><div class="tiny muted">' + tr("The coach's instructions", "تعليمات المدرب") + "</div>" +
+            '<div class="input" dir="auto" style="width:100%;white-space:pre-wrap;background:var(--surface-2);color:var(--ink-2);min-height:64px">' + A.esc(instr) + "</div>" +
+            '<div class="tiny muted" style="margin-block-start:6px">' + A.esc(status) + "</div></div>"
+        : "") +
+      (scope
+        ? '<div class="tiny muted" style="margin-block-start:10px">' + A.esc(tr("Assigned parts come from the coach: " + scopeLines + " line(s).",
+                                                                                "الأجزاء المطلوبة جاية من المدرب: " + scopeLines + " سطر.")) + "</div>"
+        : "") +
+      "</div>";
+  };
+
   A.instrCard = function () {
     var raw = "";
     try { raw = localStorage.getItem("aptd.instr.v1") || ""; } catch (e) { raw = ""; }
@@ -106,9 +166,13 @@
     var state = lines
       ? tr("Active: " + lines + " line(s) are sent with every generation, after the fixed rules.", lines + " سطر بيتنقلوا مع كل توليد، بعد القواعد الثابتة.")
       : tr("Nothing set. Generation uses the fixed rules only.", "مفيش حاجة محددة. التوليد بيستخدم القواعد الثابتة بس.");
-    return '<div class="card"><div class="card-title">' + tr("Your instructions", "تعليماتك") + "</div>" +
-      '<div class="card-sub">' + tr("How you want your questions written: wording, focus, level of detail. They are sent after the fixed rules, and the fixed rules win wherever the two disagree. Kept in this browser only.",
-                                    "عايز أسئلتك تتكتب إزاي: الألفاظ، التركيز، مستوى التفصيل. بتتبعت بعد القواعد الثابتة، والقواعد الثابتة هي اللي تكسب لو حصل تعارض. بتتحفظ في المتصفح ده بس.") + "</div>" +
+    var inherited = (window.Shared && Shared.hasInherited && Shared.hasInherited());
+    return '<div class="card"><div class="card-title">' + (inherited ? tr("Your own notes", "ملاحظاتك") : tr("Your instructions", "تعليماتك")) + "</div>" +
+      '<div class="card-sub">' + (inherited
+        ? tr("Your own notes, sent after the coach's instructions above. Leave it empty to use only his. Kept with your account.",
+             "ملاحظاتك، بتتبعت بعد تعليمات المدرب فوق. سيبه فاضي لو عايز تستخدم بتاعته بس. بتتحفظ مع حسابك.")
+        : tr("How you want your questions written: wording, focus, level of detail. They are sent after the fixed rules, and the fixed rules win wherever the two disagree. Kept with your account.",
+             "عايز أسئلتك تتكتب إزاي: الألفاظ، التركيز، مستوى التفصيل. بتتبعت بعد القواعد الثابتة، والقواعد الثابتة هي اللي تكسب لو حصل تعارض. بتتحفظ مع حسابك.")) + "</div>" +
       '<div class="field" style="margin-block-start:12px"><textarea class="input" id="instrBox" rows="4" dir="auto" style="width:100%;font-family:inherit">' + A.esc(raw) + "</textarea></div>" +
       '<div class="row" style="gap:8px"><button class="btn btn-sm" data-act="instr:save">' + tr("Save", "حفظ") + "</button>" +
       '<button class="btn btn-sm btn-ghost" data-act="instr:clear">' + tr("Clear", "مسح") + "</button>" +
@@ -145,11 +209,15 @@
         '<div class="field"><label for="gk">' + tr("API key", "مفتاح الـ API") + "</label>" +
           '<input class="input" id="gk" type="password" autocomplete="off" spellcheck="false" dir="ltr" placeholder="AIza...">' +
           '<div class="tiny muted" style="margin-block-start:4px">' + tr("Paste a key from Google AI Studio.", "الصق مفتاح من Google AI Studio.") + "</div></div>" +
-        '<div class="field"><label for="gm">' + tr("Model", "الموديل") + "</label>" +
-          '<select class="input" id="gm">' + Gemini.MODELS.map(function (m) {
-            return '<option value="' + m.id + '"' + (Gemini.model() === m.id ? " selected" : "") + ">" + A.esc(m.label) + "</option>";
-          }).join("") + "</select>" +
-          '<div class="tiny muted" style="margin-block-start:4px" dir="ltr">' + A.esc(Gemini.endpoint()) + "</div></div>" +
+        (A.isMember && A.isMember()
+          ? '<div class="field"><label>' + tr("Model", "الموديل") + '</label><div class="input" style="display:flex;align-items:center;background:var(--surface-2);color:var(--muted)">' +
+              A.esc(Gemini.model()) + "</div>" +
+              '<div class="tiny muted" style="margin-block-start:4px">' + tr("Set by your coach.", "محدد من المدرب.") + "</div></div>"
+          : '<div class="field"><label for="gm">' + tr("Model", "الموديل") + "</label>" +
+              '<select class="input" id="gm">' + Gemini.MODELS.map(function (m) {
+                return '<option value="' + m.id + '"' + (Gemini.model() === m.id ? " selected" : "") + ">" + A.esc(m.label) + "</option>";
+              }).join("") + "</select>" +
+              '<div class="tiny muted" style="margin-block-start:4px" dir="ltr">' + A.esc(Gemini.endpoint()) + "</div></div>") +
       "</div>" +
       '<div class="row-wrap" style="gap:8px;margin-block-start:10px">' +
         '<button class="btn btn-primary" data-act="gem:save">' + tr("Save", "حفظ") + "</button>" +
@@ -284,6 +352,15 @@
         try { localStorage.removeItem("aptd.scope.v1"); } catch (e) {}
         A.toast(tr("Scope cleared.", "الأجزاء اتمسحت.")); A.render();
       }
+      return;
+    }
+    if (p[0] === "acct" && p[1] === "delsrc") {
+      var f = act.slice("acct:delsrc:".length);
+      if (window.Shared && Shared.isLocked && Shared.isLocked(f)) {
+        A.toast(tr("That source is fixed and cannot be removed.", "المصدر ده ثابت وماينفعش يتمسح."));
+        return;
+      }
+      if (Bank.clearSource(f)) { A.toast(tr("Removed.", "اتمسح.")); A.render(); }
       return;
     }
     if (p[0] === "sync" && p[1] === "now" && window.Sync) {

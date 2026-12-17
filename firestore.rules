@@ -56,6 +56,25 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
         allow write: if isActive() && request.auth.uid == uid;
       }
+      /* a member keeps nothing else: results and their own data above */
+    }
+
+    /* The coach's published setup: one document every active account adopts on
+       load, and only the owner can replace. */
+    match /shared/{doc} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
+    /* The shared question bank: any active account may add a question and read
+       everything; only the owner may change or remove one. A disabled account
+       is refused here, so revoking access bites on the next write. */
+    match /sharedBank/{qid} {
+      allow read: if isActive();
+      allow create: if isActive()
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.item.id == qid;
+      allow update, delete: if isAdmin();
     }
 
     /* The question bank and the site settings: readable by signed-in active

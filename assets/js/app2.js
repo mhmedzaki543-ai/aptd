@@ -753,7 +753,7 @@
     return '<div class="page-head"><div><h1>' + t("settings.title") + "</h1></div></div>" +
       '<div class="stack">' +
         A.geminiCard() +
-        (A.backupCard ? A.backupCard() : "") + (A.syncCard ? A.syncCard() : "") + (A.tokenCard ? A.tokenCard() : "") + (A.instrCard ? A.instrCard() : "") + (A.scopeCard ? A.scopeCard() : "") +
+        (A.backupCard ? A.backupCard() : "") + (A.syncCard ? A.syncCard() : "") + (A.coachCard ? A.coachCard() : "") + (A.tokenCard ? A.tokenCard() : "") + (A.instrCard ? A.instrCard() : "") + (A.scopeCard ? A.scopeCard() : "") +
         '<div class="card"><div class="card-title">' + t("settings.profile") + "</div>" +
           '<form class="stack" style="margin-block-start:12px;max-width:420px" data-form="profile">' +
             '<div class="field"><label for="s-name">' + t("settings.name") + "</label>" +

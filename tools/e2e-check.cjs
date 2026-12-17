@@ -1925,6 +1925,371 @@ function check(name, cond, extra) {
   check("a backup taken now still contains those stranded exams",
     JSON.stringify(syncRun.backupIds) === JSON.stringify(["r-old-1","r-old-2","r-remote"]), syncRun.backupIds);
 
+  /* --------------------------------------------- the coach's shared setup
+     Publish once, two separate accounts adopt it on their own devices, each
+     adds a question of its own, then the coach publishes again. Nothing may
+     duplicate, and nothing may leak between accounts. Fake Firestore, real
+     Shared/Bank/Store functions. */
+  const sharedRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, data) { docs[ref.path] = JSON.parse(JSON.stringify(data)); return Promise.resolve(true); },
+        getDoc: function (ref) {
+          var d = docs[ref.path];
+          return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } });
+        },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    function q(id, stem) {
+      return { id: id, stem: stem, file: 'coach-book.pdf', part: 1, level: 'easy',
+        options: [{k:'A',t:'one'},{k:'B',t:'two'},{k:'C',t:'three'},{k:'D',t:'four'}], answer: 'A',
+        why: { right: 'r', wrong: 'w', others: 'o' }, concept: 'c', keys: [], tip: 't' };
+    }
+    var KEYS = ['aptd.bank.v2','aptd.instr.v1','aptd.scope.v1','aptd.time.v1','aptd.instr.shared.v1',
+                'aptd.shared.meta.v1','aptd.shared.defaults.v1','aptd.scope.shared.v1'];
+    function snap() { var o = {}; KEYS.forEach(function (k) { try { o[k] = localStorage.getItem(k); } catch (e) {} }); return o; }
+    function restore(o) {
+      KEYS.forEach(function (k) {
+        try { if (o[k] == null) localStorage.removeItem(k); else localStorage.setItem(k, o[k]); } catch (e) {}
+      });
+    }
+    function bankIds() {
+      var b = {}, ids = [], stems = [];
+      try { b = JSON.parse(localStorage.getItem('aptd.bank.v2') || '{}'); } catch (e) { b = {}; }
+      Object.keys(b).forEach(function (f) { ((b[f] || {}).items || []).forEach(function (x) { if (x) { ids.push(x.id); stems.push(x.stem); } }); });
+      return { ids: ids.sort(), count: ids.length, stems: stems };
+    }
+
+    var f = fakeFire();
+    var coach = { id: 'u-coach', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+    var memberA = { id: 'u-a', name: 'A', login: 'a@example.com' };
+    var memberB = { id: 'u-b', name: 'B', login: 'b@example.com' };
+
+    /* the coach's own device */
+    Store._testSession('firebase', coach, f.mod, {});
+    restore({});
+    Bank.add([q('c1','What does a needs assessment decide before design starts?'),
+              q('c2','Which measure shows programme impact on revenue?')], 'easy');
+    try {
+      localStorage.setItem('aptd.instr.v1', 'Write in exam style, one idea per stem.');
+      localStorage.setItem('aptd.scope.v1', 'Part 1 => Part 2');
+      localStorage.setItem('aptd.time.v1', JSON.stringify({ mode: 'custom', min: 45 }));
+    } catch (e) {}
+    var coachDevice = snap();
+    var pub1 = await Shared.publish();
+    var doc1 = f.docs['shared/setup'];
+    out.publish = {
+      exists: !!doc1,
+      items: doc1 ? Object.keys(doc1.bank).reduce(function (n, k) { return n + ((doc1.bank[k].items || []).length); }, 0) : 0,
+      instr: doc1 && doc1.instructions,
+      scope: doc1 && doc1.scope,
+      by: doc1 && doc1.publishedBy,
+      at: doc1 && doc1.publishedAt,
+      hasKey: doc1 ? /AIza|apiKey/.test(JSON.stringify(doc1)) : true,
+      hasResults: doc1 ? JSON.stringify(doc1).indexOf('results') >= 0 : true,
+      defaultsTime: doc1 && doc1.defaults && doc1.defaults.time && doc1.defaults.time.min
+    };
+
+    /* a member on a fresh device adopts it */
+    Store._testSession('firebase', memberA, f.mod, {});
+    restore({});
+    var adoptA1 = await Shared.adopt();
+    out.aAdopt = { added: adoptA1.bankAdded, instr: adoptA1.instr, scope: adoptA1.scope, defaults: adoptA1.defaults };
+    out.aAfterAdopt = bankIds();
+    out.aInherited = Shared.inheritedInstr();
+    out.aEffectiveNoOwn = Shared.effectiveInstr();
+    try { localStorage.setItem('aptd.instr.v1', 'My own note: keep the stems short.'); } catch (e) {}
+    out.aEffectiveWithOwn = Shared.effectiveInstr();
+    Bank.add([q('a-own','A question of mine about the gap between skill and requirement.')], 'easy');
+    var aDevice = snap();
+    out.aWithOwn = bankIds();
+
+    /* a second member, a different device */
+    Store._testSession('firebase', memberB, f.mod, {});
+    restore({});
+    var adoptB1 = await Shared.adopt();
+    out.bAdopt = { added: adoptB1.bankAdded, instr: adoptB1.instr };
+    Bank.add([q('b-own','B question about evaluation design and the measures it uses.')], 'easy');
+    var bDevice = snap();
+    out.bWithOwn = bankIds();
+    out.bSeesA = out.bWithOwn.ids.indexOf('a-own') >= 0;
+
+    /* a member cannot publish */
+    var refused = '';
+    try { await Shared.publish(); } catch (e) { refused = e.message || String(e); }
+    out.refused = refused;
+
+    /* the coach publishes again, with one more question */
+    Store._testSession('firebase', coach, f.mod, {});
+    restore(coachDevice);
+    Bank.add([q('c3','What is the first step when a performance gap has several causes?')], 'easy');
+    await Shared.publish();
+    var doc2 = f.docs['shared/setup'];
+    out.publish2Items = Object.keys(doc2.bank).reduce(function (n, k) { return n + ((doc2.bank[k].items || []).length); }, 0);
+
+    /* both members take the update without duplicating anything */
+    Store._testSession('firebase', memberA, f.mod, {});
+    restore(aDevice);
+    var adoptA2 = await Shared.adopt();
+    out.aSecond = { added: adoptA2.bankAdded, skipped: adoptA2.bankSkipped, ids: bankIds().ids };
+    Store._testSession('firebase', memberB, f.mod, {});
+    restore(bDevice);
+    var adoptB2 = await Shared.adopt();
+    out.bSecond = { added: adoptB2.bankAdded, skipped: adoptB2.bankSkipped, ids: bankIds().ids };
+
+    /* the published copy never picked up anyone's own question */
+    var docText = JSON.stringify(f.docs['shared/setup']);
+    out.publishedClean = docText.indexOf('a-own') < 0 && docText.indexOf('b-own') < 0;
+
+    Store._testSession('local', null);
+    Shared._clear();
+    return out;
+  })()`);
+  check("publishing writes one shared document with the bank, sources, instructions, scope and defaults",
+    sharedRun.publish.exists === true && sharedRun.publish.items === 2 &&
+    sharedRun.publish.instr === "Write in exam style, one idea per stem." &&
+    sharedRun.publish.scope === "Part 1 => Part 2" && sharedRun.publish.by === "u-coach" &&
+    sharedRun.publish.defaultsTime === 45, sharedRun.publish);
+  check("the published document carries no key and no results",
+    sharedRun.publish.hasKey === false && sharedRun.publish.hasResults === false, sharedRun.publish);
+  check("a member adopts the shared bank and the inherited instructions",
+    sharedRun.aAdopt.added === 2 && sharedRun.aAfterAdopt.count === 2 &&
+    sharedRun.aAdopt.instr === "inherited" && sharedRun.aInherited === "Write in exam style, one idea per stem.", sharedRun.aAdopt);
+  check("his own notes are sent after the coach's, never instead of them",
+    sharedRun.aEffectiveWithOwn.indexOf("Write in exam style") === 0 &&
+    sharedRun.aEffectiveWithOwn.indexOf("My own note") > 0, sharedRun.aEffectiveWithOwn);
+  check("two members each keep their own added question and cannot see the other's",
+    sharedRun.aWithOwn.ids.indexOf("a-own") >= 0 && sharedRun.bWithOwn.ids.indexOf("b-own") >= 0 &&
+    sharedRun.bSeesA === false, { a: sharedRun.aWithOwn.ids, b: sharedRun.bWithOwn.ids });
+  check("only the owner can publish",
+    /only the owner/.test(sharedRun.refused || ""), sharedRun.refused);
+  check("a re-publish adds the new question and duplicates nothing for either member",
+    sharedRun.publish2Items === 3 && sharedRun.aSecond.added === 1 && sharedRun.bSecond.added === 1 &&
+    JSON.stringify(sharedRun.aSecond.ids) === JSON.stringify(["a-own","c1","c2","c3"]) &&
+    JSON.stringify(sharedRun.bSecond.ids) === JSON.stringify(["b-own","c1","c2","c3"]),
+    { a: sharedRun.aSecond, b: sharedRun.bSecond });
+  check("nobody's own question ever reaches the published copy",
+    sharedRun.publishedClean === true, sharedRun.publishedClean);
+
+  /* every screen the router can show must actually exist, and every script the
+     page needs must be loaded: admin.js was missing from index.html, so the
+     owner dashboard was unreachable while its code sat in the tree */
+  const viewsRun = await evalJs(`(function(){
+    var names = ["home","builder","exam","results","bank","library","profile","settings","admin"];
+    var missing = [];
+    names.forEach(function (n) {
+      var fn = "view" + n.charAt(0).toUpperCase() + n.slice(1);
+      if (typeof App[fn] !== "function") missing.push(fn);
+    });
+    var loaded = [];
+    ["Store","Sync","Shared","Backup","Bank","Gemini","App","TAXONOMY","Engine"].forEach(function (g) {
+      if (typeof window[g] === "undefined") loaded.push(g);
+    });
+    return { missing: missing, globalsMissing: loaded,
+             adminCard: typeof App.adminPublishCard === "function" ? App.adminPublishCard().indexOf("admin:publish") >= 0 : false };
+  })()`);
+  check("every screen in the router exists, including the owner dashboard",
+    viewsRun.missing.length === 0 && viewsRun.globalsMissing.length === 0, viewsRun);
+  check("the dashboard offers the publish button", viewsRun.adminCard === true, viewsRun);
+
+  /* ------------------------------------------------ phase A: roles and the
+     shared bank. A member is restricted to the exam and their own results; any
+     account's generated questions reach everyone; the published book is fixed;
+     only the owner may remove a shared question; a disabled account is refused. */
+  const roleRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, data) { docs[ref.path] = JSON.parse(JSON.stringify(data)); return Promise.resolve(true); },
+        getDoc: function (ref) {
+          var d = docs[ref.path];
+          return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } });
+        },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    function q(id, stem) {
+      return { id: id, stem: stem, file: 'book.pdf', part: 1, level: 'easy',
+        options: [{k:'A',t:'one'},{k:'B',t:'two'},{k:'C',t:'three'},{k:'D',t:'four'}], answer: 'A',
+        why: { right: 'r', wrong: 'w', others: 'o' }, concept: 'c', keys: [], tip: 't' };
+    }
+    function wipe() {
+      ['aptd.bank.v2','aptd.instr.v1','aptd.scope.v1','aptd.instr.shared.v1','aptd.shared.meta.v1',
+       'aptd.shared.defaults.v1','aptd.scope.shared.v1','aptd.shared.bankcache.v1'].forEach(function (k) {
+        try { localStorage.removeItem(k); } catch (e) {}
+      });
+      try { localStorage.removeItem('aptd.v1.shared'); } catch (e) {}
+    }
+    function bankCount() {
+      var b = {};
+      try { b = JSON.parse(localStorage.getItem('aptd.bank.v2') || '{}'); } catch (e) {}
+      var n = 0;
+      Object.keys(b).forEach(function (f) { n += ((b[f] || {}).items || []).length; });
+      return n;
+    }
+
+    var f = fakeFire();
+    var member = { id: 'u-m', name: 'Member', login: 'member@example.com' };
+    var other  = { id: 'u-o', name: 'Other', login: 'other@example.com' };
+    var admin  = { id: 'u-a', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+
+    Store._testSession('firebase', member, f.mod, {});
+    wipe();
+    var realUser = App.s.user;
+    App.s.user = { name: 'Member', login: 'member@example.com' };
+    var shell = App.shell('<div></div>');
+    out.memberNav = { settings: shell.indexOf('nav:settings') >= 0, library: shell.indexOf('nav:library') >= 0,
+                      account: shell.indexOf('nav:account') >= 0, builder: shell.indexOf('nav:builder') >= 0 };
+    App.s.view = 'settings';
+    App.guardView();
+    out.guardFromSettings = App.s.view;
+    App.s.view = 'admin';
+    App.guardView();
+    out.guardFromAdmin = App.s.view;
+    out.hasAccountView = typeof App.viewAccount === 'function';
+
+    Bank.add([q('s1','What does a needs assessment decide before design starts?')], 'easy');
+    await Shared.publishQuestions([q('s1','What does a needs assessment decide before design starts?')]);
+    await Shared.publishQuestions([q('s2','Which measure shows programme impact on revenue?')]);
+    out.sharedDocs = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+
+    Store._testSession('firebase', other, f.mod, {});
+    wipe();
+    var sync1 = await Shared.syncBank();
+    out.otherSees = bankCount();
+    await Shared.publishQuestions([q('s1','what is the needs assessment that decides before design starts')]);
+    out.sharedAfterDup = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+
+    var memberRefused = '';
+    try { await Store.deleteSharedQuestion('s1'); } catch (e) { memberRefused = e.message || String(e); }
+    out.memberRefused = memberRefused;
+    Store._testSession('firebase', admin, f.mod, {});
+    await Store.deleteSharedQuestion('s1');
+    out.deleted = !f.docs['sharedBank/s1'];
+
+    try { localStorage.setItem('aptd.shared.meta.v1', JSON.stringify({ locked: ['book.pdf'], publishedAt: Date.now() })); } catch (e) {}
+    Bank.add([q('s3','What is the first step when a gap has several causes?')], 'easy');
+    out.lockedBefore = bankCount();
+    out.clearLocked = Bank.clearSource('book.pdf');
+    out.lockedAfter = bankCount();
+    try { localStorage.setItem('aptd.bank.v2', JSON.stringify({ 'mine.pdf': { items: [q('m1','My own source question about evaluation design.')], seen: {}, addedAt: 1 } })); } catch (e) {}
+    out.clearOwn = Bank.clearSource('mine.pdf');
+
+    Store._testSession('firebase', member, f.mod, {});
+    Store._prof = { disabled: true }; Store._profAt = Date.now();
+    var disabledErr = '';
+    try { await Store.assertActive(); } catch (e) { disabledErr = e.message || String(e); }
+    var saveErr = '';
+    try { await Store.saveSharedQuestion(q('s9','A question from an account that was switched off.')); } catch (e) { saveErr = e.message || String(e); }
+    out.disabled = { assert: disabledErr, save: saveErr, wrote: !!f.docs['sharedBank/s9'] };
+
+    Store._prof = null; Store._profAt = 0;
+    Store._testSession('local', null);
+    App.s.user = realUser;
+    wipe();
+    Shared._clear();
+    return out;
+  })()`);
+  check("a member sees only the exam, their results and their own account screen",
+    roleRun.memberNav.settings === false && roleRun.memberNav.library === false &&
+    roleRun.memberNav.account === true && roleRun.memberNav.builder === true, roleRun.memberNav);
+  check("an owner-only screen sends a member back to the exam panel",
+    roleRun.guardFromSettings !== "settings" && roleRun.guardFromAdmin !== "admin", roleRun);
+  check("what one account generates reaches the shared bank",
+    roleRun.sharedDocs === 2, roleRun.sharedDocs);
+  check("a second account sees it, and its near duplicate is not stored twice",
+    roleRun.otherSees >= 1 && roleRun.sharedAfterDup === 2, roleRun);
+  check("a member cannot remove a shared question, the owner can",
+    /only the owner/.test(roleRun.memberRefused || "") && roleRun.deleted === true,
+    {refused: roleRun.memberRefused, deleted: roleRun.deleted, sharedDocs: roleRun.sharedDocs});
+  check("the published book cannot be removed, while a member's own source can",
+    roleRun.clearLocked === false && roleRun.lockedAfter === roleRun.lockedBefore && roleRun.clearOwn === true, roleRun);
+  check("a disabled account is refused before it writes anything",
+    roleRun.disabled.assert === "disabled" && roleRun.disabled.save === "disabled" && roleRun.disabled.wrote === false, roleRun.disabled);
+
+  /* ------------------------------------- a large bank, many papers
+     Once the pool is big the exam must not settle into the same opening
+     questions, and no paper may repeat a stem inside itself. */
+  const sampleRun = await evalJs(`(function(){
+    var out = {};
+    var mk = function (i, domain) {
+      return { id: 'big-' + i, stem: 'Question number ' + i + ' about ' + domain + ' and how it works in practice, at length.',
+               file: 'big.pdf', part: 1, level: 'easy', domain: domain,
+               options: [{k:'A',t:'a'},{k:'B',t:'b'},{k:'C',t:'c'},{k:'D',t:'d'}], answer: 'A',
+               why: { right: 'r', wrong: 'w', others: 'o' }, concept: 'c', keys: [], tip: 't',
+               usedCount: 0, pool: 'curriculum' };
+    };
+    var doms = ['people', 'work', 'impact'];
+    var items = [];
+    for (var i = 0; i < 1000; i++) items.push(mk(i, doms[i % 3]));
+    try { localStorage.setItem('aptd.bank.v2', JSON.stringify({ 'big.pdf': { items: items, seen: {}, addedAt: 1 } })); } catch (e) {}
+
+    var papers = [];
+    for (var p = 0; p < 5; p++) {
+      var got = Bank.pickExam({ '__pool:curriculum-all': { all: true } }, 40, 'easy', 'en');
+      papers.push(got.items.map(function (q) { return q.stem; }));
+    }
+    out.sizes = papers.map(function (x) { return x.length; });
+    out.dupesInside = papers.map(function (paper) {
+      var seen = {}, dup = 0;
+      paper.forEach(function (st) { if (seen[st]) dup++; seen[st] = 1; });
+      return dup;
+    });
+    var same = 0;
+    for (var k = 1; k < papers.length; k++) {
+      var a = papers[k - 1].slice().sort().join('|'), b = papers[k].slice().sort().join('|');
+      if (a === b) same++;
+    }
+    out.sameConsecutive = same;
+    out.overlapFirst = papers[0].filter(function (st) { return papers[1].indexOf(st) >= 0; }).length;
+
+    var cov = { domains: [], caps: [] };
+    var plan = Engine.planFor(115, cov);
+    out.plan = plan.map(function (d) { return { domain: d.domain, n: d.n }; });
+    out.planTotal = plan.reduce(function (n, d) { return n + d.n; }, 0);
+    try { localStorage.setItem('aptd.bank.v2', '{}'); } catch (e) {}
+    return out;
+  })()`);
+  check("a paper from a large bank never repeats a question inside itself",
+    sampleRun.sizes.every(function (n) { return n === 40; }) &&
+    sampleRun.dupesInside.every(function (n) { return n === 0; }), sampleRun);
+  check("consecutive papers from the same large bank are not the same set",
+    sampleRun.sameConsecutive === 0 && sampleRun.overlapFirst < 30, sampleRun);
+  check("the whole-curriculum plan keeps the handbook's 20/50/30 split",
+    sampleRun.planTotal === 115 &&
+    Math.abs(sampleRun.plan[0].n - 23) <= 1 && Math.abs(sampleRun.plan[1].n - 57.5) <= 1 &&
+    Math.abs(sampleRun.plan[2].n - 34.5) <= 1, sampleRun.plan);
+
   /* ------------------------------------------------- the real cloud path
      No stub adapter here: a fake Firestore is handed to Store, and the calls go
      through the real uid(), the real mode checks and the real saveResult /

@@ -233,6 +233,22 @@
         return new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
       } catch (e) { return ""; }
     }
+    /* the three pools, named so the difference is obvious: this account's own
+       whole-curriculum questions, everyone's, and this account's own files */
+    var pools = [
+      { key: "curriculum-mine", en: "Whole curriculum - my questions", ar: "المنهج كامل — أسئلتي" },
+      { key: "curriculum-all", en: "Whole curriculum - everyone's questions", ar: "المنهج كامل — أسئلة الجميع" },
+      { key: "files", en: "My files", ar: "ملفاتي" }
+    ];
+    var poolRows = pools.map(function (p) {
+      var n = (window.Bank && Bank.poolItems) ? Bank.poolItems(p.key).length : 0;
+      var on = !!(o.sel && o.sel["__pool:" + p.key]);
+      return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
+        '<label class="bank-pick"><input type="checkbox" data-act="one:pool:' + p.key + '"' + (on ? " checked" : "") + (n ? "" : " disabled") + ">" +
+          '<span class="bank-name">' + A.esc(tr(p.en, p.ar)) + "</span>" +
+          '<span class="bank-count">' + (n ? n + " " + tr("questions", "سؤال") : tr("empty", "فاضي")) + "</span></label></div>";
+    }).join("");
+
     var rows = srcs.map(function (src, i) {
       var chosen = o.sel[src.file] || {};
       var on = !!chosen.all || !!(chosen.parts && Object.keys(chosen.parts).length);
@@ -251,6 +267,7 @@
         '<button class="btn btn-sm btn-ghost bank-x" data-act="one:srcdel:' + i + '" title="' + tr("Remove this source", "احذف المصدر ده") + '" style="margin-inline-start:auto">×</button>' +
         "</div>";
     }).join("");
+    rows = poolRows + rows;
     var ask = "";
     if (o.srcAsk) {
       ask = '<div class="drop-ask"><b>' + A.esc(tr("Delete " + o.srcAsk.file + "?", "تحذف " + o.srcAsk.file + "؟")) + "</b>" +
@@ -995,6 +1012,14 @@
     var st = s.oneExam;
 
     if (p[1] === "count") { setCount(parseInt(p[2], 10) || 10); return; }
+    if (p[1] === "pool") {
+      var key = "__pool:" + p[2];
+      o.sel = o.sel || {};
+      if (o.sel[key]) delete o.sel[key]; else o.sel[key] = { all: true };
+      o.message = "";
+      paint();
+      return;
+    }
     if (p[1] === "level") { o.level = p[2]; paint(); return; }
     if (p[1] === "shuffle") { o.shuffle = p[2] !== "off"; paint(); return; }
     if (p[1] === "time") { setTimeMode(p[2]); return; }

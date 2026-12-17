@@ -1,0 +1,296 @@
+/* ==========================================================================
+   APTD Prep — the coach's setup, shared with the people he coaches
+   One published document (shared/setup) carries the question bank and its
+   sources, the instructions text, the assigned-parts scope and the default
+   exam settings that are not personal. It never carries a Gemini key, a model
+   choice tied to a key, or anybody's results.
+
+   The owner publishes it from the dashboard. Everyone else adopts it on load:
+   the bank merges into their own by id and near-duplicate stem, the
+   instructions come in as a read-only inherited block above their own notes,
+   and their uploads, their own questions, their notes and their results stay
+   theirs alone.
+   ========================================================================== */
+window.Shared = (function () {
+  var INSTR_KEY = "aptd.instr.shared.v1";   /* the inherited instructions text */
+  var SCOPE_KEY = "aptd.scope.shared.v1";   /* the inherited scope, kept for the card */
+  var META_KEY = "aptd.shared.meta.v1";     /* who published, when, what we adopted */
+  var DEF_KEY = "aptd.shared.defaults.v1";  /* the published non-personal settings */
+
+  function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function write(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function json(k) { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }
+
+  function meta() { return json(META_KEY) || null; }
+  function saveMeta(m) { return write(META_KEY, JSON.stringify(m || {})); }
+
+  /* the coach's instructions, as they stand on this device */
+  function inheritedInstr() { return String(read(INSTR_KEY) || "").trim(); }
+  function inheritedScope() { return String(read(SCOPE_KEY) || "").trim(); }
+  function defaults() { return json(DEF_KEY) || null; }
+  function hasInherited() { return !!inheritedInstr(); }
+
+  /* what actually gets sent: the coach's instructions first, then his own notes */
+  function effectiveInstr() {
+    var own = "";
+    try { own = localStorage.getItem("aptd.instr.v1") || ""; } catch (e) { own = ""; }
+    return [inheritedInstr(), String(own || "").trim()].filter(Boolean).join("\n\n");
+  }
+
+
+  /* ------------------------------------------------------------ shared bank
+     Every account's generated questions live in one collection. The cache below
+     is only for deduplicating on the way in: ids already seen, and stems
+     already seen (a near duplicate is refused with the same 0.85 bar the bank
+     merge uses). */
+  var BANK_CACHE = "aptd.shared.bankcache.v1";
+
+  function bankCache() { return json(BANK_CACHE) || { ids: {}, stems: [] }; }
+  function saveBankCache(c) { write(BANK_CACHE, JSON.stringify(c)); }
+  function hash(s) {
+    var h = 5381, i;
+    for (i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+
+  function canUseShared() {
+    try { return !!(window.Store && Store.mode() === "firebase" && Store.currentUser()); } catch (e) { return false; }
+  }
+
+  /* pull everyone's questions into this device's bank */
+  function syncBank() {
+    if (!canUseShared()) return Promise.resolve({ skipped: true });
+    return Store.listSharedQuestions().then(function (list) {
+      var items = (list || []).filter(function (q) { return q && q.stem; });
+      var r = (window.Bank && Bank.merge) ? Bank.merge(items, { file: "Shared bank" }) : { added: 0, skipped: 0 };
+      var c = { ids: {}, stems: [] };
+      items.forEach(function (q) { if (q.id) c.ids[q.id] = 1; if (q.stem) c.stems.push(q.stem); });
+      saveBankCache(c);
+      return { added: r.added, skipped: r.skipped, total: items.length };
+    }).catch(function (e) { return { error: (e && e.message) || String(e) }; });
+  }
+
+  /* send what this device just generated, skipping anything already there */
+  function publishQuestions(items) {
+    if (!canUseShared() || !items || !items.length) return Promise.resolve({ skipped: true });
+    var c = bankCache();
+    var near = (window.Gemini && Gemini.similarity) ? Gemini.similarity : function () { return 0; };
+    var out = { sent: 0, skipped: 0 };
+    var chain = Promise.resolve();
+    items.forEach(function (q) {
+      if (!q || !q.stem) return;
+      var id = q.id || ("q-" + hash((window.Bank && Bank.norm) ? Bank.norm(q.stem) : String(q.stem).toLowerCase()));
+      if (c.ids[id]) { out.skipped++; return; }
+      if (c.stems.some(function (s) { return near(s, q.stem) >= 0.85; })) { out.skipped++; return; }
+      var item = JSON.parse(JSON.stringify(q));
+      item.id = id;
+      item.by = item.by || ((window.Store && Store.currentUser() && Store.currentUser().id) || "");
+      c.ids[id] = 1;
+      c.stems.push(q.stem);
+      chain = chain.then(function () {
+        return Store.saveSharedQuestion(item).then(function () { out.sent++; })
+          .catch(function () { out.skipped++; });
+      });
+    });
+    return chain.then(function () { saveBankCache(c); return out; });
+  }
+
+  /* ------------------------------------------------------------- the roles */
+  function isAdmin() {
+    try { return !!(window.Store && Store.isAdmin && Store.isAdmin()); } catch (e) { return false; }
+  }
+  function isMember() {
+    try { return !!(window.Store && Store.currentUser && Store.currentUser()) && !isAdmin(); } catch (e) { return false; }
+  }
+
+  /* the files the coach published are fixed for everybody */
+  function lockedSources() {
+    var pub = meta() || {};
+    var names = (pub.locked || []).slice();
+    var d = defaults() || {};
+    ((d.sources) || []).forEach(function (x) { if (x && x.file) names.push(x.file); });
+    return names;
+  }
+  function isLocked(file) {
+    var f = String(file || "");
+    if (!f) return false;
+    return lockedSources().some(function (n) { return String(n) === f; });
+  }
+
+  /* one entry point from sign-in: the shared bank for everyone, the inherited
+     instructions and scope for members */
+  function onLoad() {
+    if (!canUseShared()) return Promise.resolve({ skipped: true });
+    return syncBank().then(function (bank) {
+      return adopt().then(function (rest) { return { bank: bank, adopt: rest }; });
+    });
+  }
+
+  /* ------------------------------------------------------------- publishing */
+  function payload() {
+    var bank = {};
+    try { bank = JSON.parse(localStorage.getItem("aptd.bank.v2") || "{}") || {}; } catch (e) { bank = {}; }
+    var time = null;
+    try { time = JSON.parse(localStorage.getItem("aptd.time.v1") || "null"); } catch (e) { time = null; }
+    var opts = (window.App && App.s && App.s.opts) || {};
+    return {
+      version: 1,
+      bank: bank,
+      sources: (window.Bank && Bank.sources) ? Bank.sources() : [],
+      instructions: String(read("aptd.instr.v1") || "").trim(),
+      scope: String(read("aptd.scope.v1") || "").trim(),
+      defaults: {
+        time: time || null,
+        order: opts.order || null,
+        feedback: opts.feedback || null,
+        level: opts.level || null
+      }
+    };
+  }
+
+  /* what a publish would carry, for the confirm that comes before it */
+  function summary() {
+    var p = payload(), questions = 0, files = 0;
+    Object.keys(p.bank || {}).forEach(function (f) {
+      var items = (p.bank[f] || {}).items || [];
+      if (items.length) files++;
+      questions += items.length;
+    });
+    return {
+      questions: questions,
+      sources: files,
+      instrLines: p.instructions ? p.instructions.split("\n").filter(function (x) { return x.trim(); }).length : 0,
+      scopeLines: p.scope ? p.scope.split("\n").filter(function (x) { return x.trim(); }).length : 0,
+      hasDefaults: !!(p.defaults && (p.defaults.time || p.defaults.order || p.defaults.feedback || p.defaults.level))
+    };
+  }
+
+  function publish() {
+    var p = payload();
+    return Store.publishShared(p).then(function (doc) {
+      var m = meta() || {};
+      m.publishedAt = doc.publishedAt;
+      m.publishedBy = doc.publishedBy;
+      m.publishedName = doc.publishedName;
+      m.locked = (doc.sources || []).map(function (x) { return x && x.file; }).filter(Boolean);
+      saveMeta(m);
+      return doc;
+    });
+  }
+
+  /* --------------------------------------------------------------- adopting */
+  function canAdopt() {
+    try {
+      if (!window.Store) return false;
+      if (Store.mode() !== "firebase") return false;
+      if (!Store.currentUser()) return false;
+      if (Store.isAdmin && Store.isAdmin()) return false;   /* the owner keeps his own */
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function applyDefaultsOnce(d) {
+    if (!d) return false;
+    var changed = false;
+    try {
+      if (d.time && !localStorage.getItem("aptd.time.v1")) {
+        localStorage.setItem("aptd.time.v1", JSON.stringify(d.time));
+        changed = true;
+      }
+      var s = window.App && App.s;
+      if (s && s.opts) {
+        if (d.order && !s.opts.order) { s.opts.order = d.order; changed = true; }
+        if (d.feedback && !s.opts.feedback) { s.opts.feedback = d.feedback; changed = true; }
+        if (d.level && !s.opts.level) { s.opts.level = d.level; changed = true; }
+      }
+    } catch (e) {}
+    return changed;
+  }
+
+  /* Runs on load for a signed-in member. Safe to run every time: the bank merge
+     is idempotent, and the instructions are only inherited, never overwritten. */
+  function adopt() {
+    if (!canAdopt()) return Promise.resolve({ skipped: true });
+    return Store.loadShared().then(function (doc) {
+      if (!doc) return { none: true };
+      var out = { bankAdded: 0, bankSkipped: 0, instr: "none", scope: "none", defaults: false,
+                  publishedAt: doc.publishedAt || 0, publishedName: doc.publishedName || "" };
+
+      if (doc.bank) {
+        var items = [];
+        Object.keys(doc.bank).forEach(function (f) {
+          ((doc.bank[f] || {}).items || []).forEach(function (q) { if (q) items.push(q); });
+        });
+        if (items.length && window.Bank && Bank.merge) {
+          var r = Bank.merge(items, { file: "Coach setup" });
+          out.bankAdded = r.added;
+          out.bankSkipped = r.skipped;
+        }
+      }
+
+      if (doc.instructions) {
+        write(INSTR_KEY, doc.instructions);
+        var own = "";
+        try { own = localStorage.getItem("aptd.instr.v1") || ""; } catch (e) {}
+        out.instr = String(own || "").trim() ? "kept-own" : "inherited";
+      }
+
+      if (doc.scope) {
+        write(SCOPE_KEY, doc.scope);
+        var mine = "";
+        try { mine = localStorage.getItem("aptd.scope.v1") || ""; } catch (e) {}
+        if (!String(mine || "").trim()) { write("aptd.scope.v1", doc.scope); out.scope = "adopted"; }
+        else out.scope = "kept-own";
+      }
+
+      if (doc.sources) {
+        var mm = meta() || {};
+        mm.locked = doc.sources.map(function (x) { return x && x.file; }).filter(Boolean);
+        saveMeta(mm);
+      }
+      if (doc.defaults) {
+        write(DEF_KEY, JSON.stringify(doc.defaults));
+        out.defaults = applyDefaultsOnce(doc.defaults);
+      }
+
+      var m = meta() || {};
+      m.publishedAt = doc.publishedAt || m.publishedAt || 0;
+      m.publishedBy = doc.publishedBy || m.publishedBy || "";
+      m.publishedName = doc.publishedName || m.publishedName || "";
+      m.adoptedAt = Date.now();
+      m.instr = out.instr;
+      m.scope = out.scope;
+      m.bankAdded = (m.bankAdded || 0) + out.bankAdded;
+      saveMeta(m);
+      return out;
+    }).catch(function (e) {
+      return { error: (e && e.message) || String(e) };
+    });
+  }
+
+  return {
+    INSTR_KEY: INSTR_KEY,
+    inheritedInstr: inheritedInstr,
+    inheritedScope: inheritedScope,
+    effectiveInstr: effectiveInstr,
+    hasInherited: hasInherited,
+    defaults: defaults,
+    meta: meta,
+    summary: summary,
+    payload: payload,
+    publish: publish,
+    adopt: adopt,
+    onLoad: onLoad,
+    syncBank: syncBank,
+    publishQuestions: publishQuestions,
+    isAdmin: isAdmin,
+    isMember: isMember,
+    lockedSources: lockedSources,
+    isLocked: isLocked,
+    canAdopt: canAdopt,
+    /* tests only */
+    _clear: function () {
+      [INSTR_KEY, SCOPE_KEY, META_KEY, DEF_KEY, "aptd.shared.bankcache.v1"].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    }
+  };
+})();

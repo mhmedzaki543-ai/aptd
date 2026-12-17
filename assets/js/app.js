@@ -291,12 +291,30 @@ window.App = (function () {
 
   /* ---------------------------------------------------------------- render */
   A.isAdmin = function () { return !!(Store.isAdmin && Store.isAdmin()); };
+  /* a member is a signed-in account that is not the owner: exam and own
+     results only, plus their own key and their own sources */
+  A.isMember = function () {
+    /* only cloud accounts are restricted: local mode is one person on one
+       device, and there it keeps the whole app */
+    try { if (!window.Store || Store.mode() !== "firebase") return false; } catch (e) { return false; }
+    return !!(A.s.user && !A.isAdmin());
+  };
+  A.MEMBER_VIEWS = ["home", "builder", "exam", "results", "review", "account", "profile"];
+
+  /* a member who lands on an owner-only screen is sent to the exam panel */
+  A.guardView = function () {
+    if (!A.s.user) return;
+    if (A.isMember() && A.MEMBER_VIEWS.indexOf(A.s.view) < 0) {
+      A.s.view = A.s.exam && A.s.exam.questions && A.s.exam.questions.length ? "exam" : "builder";
+    }
+  };
 
   A.render = function () {
     if (!A.s.user) {
       el().innerHTML = A.viewAuth();
       return;
     }
+    A.guardView();
     var body = "";
     switch (A.s.view) {
       case "builder": body = A.viewBuilder(); break;
@@ -307,6 +325,7 @@ window.App = (function () {
       case "bank": body = A.viewBank(); break;
       case "library": body = A.viewLibrary(); break;
       case "profile": body = A.viewProfile(); break;
+      case "account": body = A.viewAccount ? A.viewAccount() : A.viewSettings(); break;
       case "settings": body = A.viewSettings(); break;
       case "admin": body = A.viewAdmin(); break;
       default: body = A.viewHome();
@@ -344,8 +363,10 @@ window.App = (function () {
           "<span>" + A.esc(A.s.user.name) + "</span>" +
         "</button>" +
       "</div>" +
-      '<nav class="nav">' + A.navBtn("home") + A.navBtn("builder") + A.navBtn("results") +
-        A.navBtn("library") + A.navBtn("settings") + "</nav>" +
+      '<nav class="nav">' + (A.isMember()
+        ? A.navBtn("home") + A.navBtn("builder") + A.navBtn("results") + A.navBtn("account")
+        : A.navBtn("home") + A.navBtn("builder") + A.navBtn("results") +
+          A.navBtn("library") + A.navBtn("settings")) + "</nav>" +
       "</header>" +
       '<main class="container">' + body + "</main>" +
       (A.chatHtml ? A.chatHtml() : "") +
