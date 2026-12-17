@@ -586,7 +586,10 @@
         "</div></details>";
     }).join("");
 
-    return '<div class="page-head"><div><h1>' + t("review.title") + "</h1><p>" + t("review.sub") + "</p></div>" +
+    return '<div class="done-card"><div class="done-badge">' + A.icon("check", 18) + "</div>" +
+        '<div><b>' + t("exam.done") + '</b><p class="tiny muted" style="margin:2px 0 0">' +
+        t("exam.doneLine", { c: r.correct, t: r.total }) + "</p></div></div>" +
+      '<div class="page-head"><div><h1>' + t("review.title") + "</h1><p>" + t("review.sub") + "</p></div>" +
       '<div class="row" style="gap:10px">' + A.qLangSwitch(A.s.qLang || r.lang) +
       '<button class="btn btn-sm btn-ghost" data-act="result:open:' + r.id + '">' + t("results.title") + "</button></div></div>" +
       '<div class="seg" style="max-width:380px;margin-block-end:14px">' +
@@ -771,6 +774,12 @@
             '<div class="input" style="display:flex;align-items:center;background:var(--surface-2);color:var(--muted)">' + A.esc(A.s.user.login) + "</div></div>" +
             '<button class="btn" type="submit">' + t("common.save") + "</button>" +
           "</form></div>" +
+
+        '<div class="card"><div class="card-title">' + t("sound.title") + "</div>" +
+          '<div class="seg" style="margin-block-start:12px;max-width:420px">' +
+            '<button data-act="sound:on" aria-pressed="' + (A.soundOn() ? "true" : "false") + '">' + t("sound.on") + "</button>" +
+            '<button data-act="sound:off" aria-pressed="' + (A.soundOn() ? "false" : "true") + '">' + t("sound.off") + "</button>" +
+          "</div></div>" +
 
         '<div class="card"><div class="card-title">' + t("settings.lang") + '</div><div class="card-sub">' + t("settings.langSub") + "</div>" +
           '<div class="seg" style="margin-block-start:12px;max-width:320px">' +
@@ -967,6 +976,7 @@
 
     switch (p[0]) {
       case "lang": A.setLang(p[1]); return;
+      case "sound": A.setSound(p[1] === "on"); return;
       case "nav":
         if (p[1] === "builder") { A.s.openResult = null; }
         A.go(p[1]); return;
@@ -1065,7 +1075,10 @@
         }
         if (p[1] === "check") {
           if (st.answers[st.idx] == null) { A.toast(t("exam.pickFirst")); return; }
-          st.checked[st.idx] = true; Store.saveExamState(st); A.render(); return;
+          st.checked[st.idx] = true;
+          var qNow = st.questions[st.idx];
+          A.sfx(st.answers[st.idx] === qNow.answer ? "right" : "wrong");
+          Store.saveExamState(st); A.render(); return;
         }
         if (p[1] === "next") { st.idx = Math.min(st.questions.length - 1, st.idx + 1); Store.saveExamState(st); A.render(); return; }
         if (p[1] === "prev") { st.idx = Math.max(0, st.idx - 1); Store.saveExamState(st); A.render(); return; }

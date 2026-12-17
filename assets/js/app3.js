@@ -340,32 +340,44 @@
       .replace(/\n/g, "<br>");
   }
 
+  /* The assistant answers with the key already set in Settings, and it says so
+     plainly when there is none instead of pretending to answer. */
   A.askAi = function (text) {
-    if (!text || !text.trim()) return;
+    if (!text || !text.trim()) return Promise.resolve("");
+    var q = currentQuestion();
     A.chat.msgs.push({ role: "user", text: text });
+    if (!window.Gemini || !Gemini.hasKey()) {
+      A.chat.msgs.push({ role: "assistant", text: t("chat.noKey") });
+      A.render();
+      return Promise.resolve("");
+    }
     A.chat.busy = true;
     A.render();
-    var reply;
-    if (false) {
-      var q = currentQuestion();
-      reply = fetch(cfg.endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: A.chat.msgs.map(function (m) { return { role: m.role, content: m.text }; }),
-          context: q ? { stem: q.stem, options: q.options, answer: q.answer, why: q.why, ref: q.ref } : null,
-          lang: s.lang
-        })
-      }).then(function (r) { return r.json(); })
-        .then(function (j) { return j.reply || j.text || j.content || t("chat.offline"); })
-        .catch(function () { return t("chat.offline"); });
-    } else {
-      reply = new Promise(function (res) { setTimeout(function () { res(localAnswer(text)); }, 320); });
+    var lang = (s && s.lang) === "ar" ? "Arabic" : "English";
+    var lines = [
+      "You are the study assistant inside an APTD exam-practice site. Answer in " + lang + ".",
+      "Be short and practical: two to five sentences, no preamble, no lists longer than four lines.",
+      "Use the association's own terms. Never invent a statement code you were not given."
+    ];
+    if (q) {
+      lines.push("The question on screen now:");
+      lines.push("Stem: " + q.stem);
+      lines.push("Options: " + (q.options || []).map(function (o, k) { return "ABCD"[k] + ") " + o; }).join(" | "));
+      if (typeof q.answer === "number" && q.options) lines.push("Correct: " + "ABCD"[q.answer] + ") " + q.options[q.answer]);
+      if (q.concept) lines.push("The idea: " + q.concept);
+      if (q.stmt) lines.push("Statement code: " + q.stmt);
     }
-    return reply.then(function (txt) {
-      A.chat.msgs.push({ role: "assistant", text: txt });
+    lines.push("What the person asked: " + text);
+    return Gemini.ask(lines.join("\n")).then(function (txt) {
+      A.chat.msgs.push({ role: "assistant", text: txt || t("chat.offline") });
       A.chat.busy = false;
       A.render();
+      return txt;
+    }).catch(function (err) {
+      A.chat.msgs.push({ role: "assistant", text: t("chat.failed", { x: (err && err.message) || "" }) });
+      A.chat.busy = false;
+      A.render();
+      return "";
     });
   };
 
@@ -390,10 +402,13 @@
           '<button class="chip" data-act="chat:chip:study">' + t("chat.whatStudy") + "</button>" +
           '<button class="chip" data-act="chat:copy">' + t("chat.copyPrompt") + "</button>" +
         "</div>" +
-        '<form class="chat-form" data-form="chat">' +
-          '<input class="input" name="msg" placeholder="' + t("chat.placeholder") + '" autocomplete="off">' +
-          '<button class="btn btn-primary" type="submit">' + t("chat.send") + "</button>" +
-        "</form>" +
+        (window.Gemini && Gemini.hasKey()
+          ? '<form class="chat-form" data-form="chat">' +
+              '<input class="input" name="msg" placeholder="' + t("chat.placeholder") + '" autocomplete="off">' +
+              '<button class="btn btn-primary" type="submit">' + t("chat.send") + "</button>" +
+            "</form>"
+          : '<div class="chat-nokey"><p class="tiny">' + t("chat.noKey") + "</p>" +
+            '<button class="btn btn-sm" data-act="nav:settings">' + t("chat.addKey") + "</button></div>") +
       "</aside>";
   };
 

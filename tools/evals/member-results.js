@@ -39,9 +39,7 @@
     App.s.results = []; App.s.openResult = null; App.s.exam = null;
     App.s.one.phase = 'setup'; App.s.one.files = []; App.s.one.count = 1;
     App.go('sets');
-    App.s.one.setOpen = null;
-  document.querySelector('[data-act="sets:open:0"]').click();
-  document.querySelector('[data-act="sets:go:0"]').click();
+    document.querySelector('[data-act="sets:test:0"]').click();
     await new Promise(function (r) { setTimeout(r, 400); });
     out.phase = App.s.view;
 

@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, setOpen: null, setWant: 0, setTimeMin: 0, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, setOpen: null, setWant: 0, setTimeMin: 0, setSel: {}, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
     timeMode: "none", timeMin: 60,
     arc: [], arcAsk: null, arcLoaded: false, poolOpen: false, poolAsk: null,
     book: null, bookLoaded: false };
@@ -487,29 +487,49 @@
     return Bank.items().filter(function (q) { return String((q && (q.file || q.sourceName)) || "") === r.file; });
   }
 
-  /* The card's own start panel: how many questions, and how long. It opens in
-     place, so choosing costs no page and no second screen, and the count can
-     never ask for more than the set actually holds. */
-  function setPanel(o, r, i) {
-    var held = Math.max(1, r.count || 1);
-    var want = Math.max(1, Math.min(o.setWant || held, held));
-    var t = o.setTimeMin || 0;
+  /* One small box for the whole page: the same controls the New exam screen
+     has, applied to whichever card he starts. The cards stay cards. */
+  function setBox(o) {
     var times = [{ v: 0, en: "No limit", ar: "بلا حد" }, { v: 10, en: "10 min", ar: "10 دقايق" },
                  { v: 20, en: "20 min", ar: "20 دقيقة" }, { v: 30, en: "30 min", ar: "30 دقيقة" },
                  { v: 60, en: "60 min", ar: "60 دقيقة" }];
-    return '<div class="set-run">' +
-      '<label class="set-field"><span>' + tr("Questions", "عدد الأسئلة") + "</span>" +
-        '<input class="input set-num" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" dir="ltr" value="' + want +
-        '" data-bind="setWant" aria-label="' + tr("Number of questions", "عدد الأسئلة") + '">' +
-        '<i class="tiny muted">' + A.esc(tr("of " + held, "من " + held)) + "</i></label>" +
-      '<label class="set-field"><span>' + tr("Time", "الوقت") + "</span>" +
-        '<select class="input set-time" data-bind="setTime" aria-label="' + tr("Time", "الوقت") + '">' +
-          times.map(function (x) {
-            return '<option value="' + x.v + '"' + (x.v === t ? " selected" : "") + ">" + A.esc(tr(x.en, x.ar)) + "</option>";
-          }).join("") +
-        "</select></label>" +
-      '<button class="btn btn-primary btn-sm" data-act="sets:go:' + i + '">' + tr("Start", "ابدأ") + "</button>" +
-    "</div>";
+    var t = o.setTimeMin || 0;
+    var lang = outLang(o);
+    return '<div class="card set-box">' +
+      '<div class="set-box-head"><b>' + tr("Exam settings", "إعدادات الاختبار") + "</b>" +
+        '<span class="tiny muted">' + tr("These apply to whichever set you start.", "دي بتتطبق على أي مجموعة تبدأها.") + "</span></div>" +
+      '<div class="set-box-row">' +
+
+        '<label class="set-field"><span>' + tr("Questions", "عدد الأسئلة") + "</span>" +
+          '<input class="input set-num" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" dir="ltr" value="' +
+          (o.setWant ? o.setWant : "") + '" placeholder="' + tr("all", "الكل") + '" data-bind="setWant" aria-label="' +
+          tr("Number of questions", "عدد الأسئلة") + '"></label>' +
+        '<label class="set-field"><span>' + tr("Time", "الوقت") + "</span>" +
+          '<select class="input set-time" data-bind="setTime" aria-label="' + tr("Time", "الوقت") + '">' +
+            times.map(function (x) {
+              return '<option value="' + x.v + '"' + (x.v === t ? " selected" : "") + ">" + A.esc(tr(x.en, x.ar)) + "</option>";
+            }).join("") + "</select></label>" +
+        '<div class="set-field"><span>' + tr("Difficulty", "الصعوبة") + '</span><div class="seg seg-sm">' +
+          '<button data-act="one:level:easy" aria-pressed="' + (o.level === "easy") + '">' + tr("Easy", "سهل") + "</button>" +
+          '<button data-act="one:level:medium" aria-pressed="' + (o.level === "medium") + '">' + tr("Medium", "متوسط") + "</button>" +
+          '<button data-act="one:level:hard" aria-pressed="' + (o.level === "hard") + '">' + tr("Hard", "صعب") + "</button>" +
+        "</div></div>" +
+        '<div class="set-field"><span>' + tr("Order", "الترتيب") + '</span><div class="seg seg-sm">' +
+          '<button data-act="one:shuffle:on" aria-pressed="' + (o.shuffle !== false) + '">' + tr("Mixed", "مخلوط") + "</button>" +
+          '<button data-act="one:shuffle:off" aria-pressed="' + (o.shuffle === false) + '">' + tr("In order", "بالترتيب") + "</button>" +
+        "</div></div>" +
+        '<div class="set-field"><span>' + tr("Questions in", "لغة الأسئلة") + '</span><div class="seg seg-sm">' +
+          '<button data-act="one:out:ar" aria-pressed="' + (lang === "ar") + '">' + tr("Arabic", "عربي") + "</button>" +
+          '<button data-act="one:out:en" aria-pressed="' + (lang !== "ar") + '">EN</button>' +
+        "</div></div>" +
+        '<div class="set-field"><span>' + tr("Feedback", "التصحيح") + '</span><div class="seg seg-sm">' +
+          '<button data-act="one:mode:immediate" aria-pressed="' + (o.mode !== "end") + '">' + tr("After each", "بعد كل سؤال") + "</button>" +
+          '<button data-act="one:mode:end" aria-pressed="' + (o.mode === "end") + '">' + tr("At the end", "في الآخر") + "</button>" +
+        "</div></div>" +
+        '<div class="set-field set-startsel"><span>&nbsp;</span>' +
+          '<button class="btn btn-primary btn-sm" data-act="sets:startsel">' +
+            tr("Start the ticked", "ابدأ المعلَّم") + "</button></div>" +
+      "</div></div>";
   }
 
   /* every question in the shared pool, each with the owner's delete on it */
@@ -554,11 +574,13 @@
       var whole = r.kind === "mine" || r.kind === "shared";
       return '<div class="card set-card set-card-' + r.kind + '">' +
         '<div class="set-line">' +
+          '<label class="set-pick"><input type="checkbox" data-act="sets:toggle:' + i + '"' +
+            (o.setSel && o.setSel[r.key] ? " checked" : "") + "></label>" +
           '<div class="set-name" dir="' + A.dirOf(name) + '">' + A.esc(name) + "</div>" +
           '<div class="set-count">' + A.esc(r.count + " " + tr(r.count === 1 ? "question" : "questions", "سؤال")) + "</div>" +
         "</div>" +
         '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
-          '<button class="btn btn-primary btn-sm" data-act="sets:open:' + i + '" aria-expanded="' + (o.setOpen === i) + '">' + tr("Test me", "اختبرني") + "</button>" +
+          '<button class="btn btn-primary btn-sm" data-act="sets:test:' + i + '">' + tr("Test me", "اختبرني") + "</button>" +
           (r.kind === "shared" && owner
             ? '<button class="btn btn-sm btn-ghost" data-act="sets:q" aria-expanded="' + (o.poolOpen ? "true" : "false") + '">' +
               (o.poolOpen ? tr("Hide questions", "اخفي الأسئلة") : tr("Show questions", "اعرض الأسئلة")) + "</button>"
@@ -570,7 +592,6 @@
             ? '<button class="btn btn-sm btn-ghost" data-act="sets:del:' + i + '" aria-label="' + tr("Delete this set", "احذف المجموعة دي") + '">' + A.icon("trash", 15) + "</button>"
             : "") +
         "</div>" +
-        (o.setOpen === i ? setPanel(o, r, i) : "") +
         (r.kind === "shared" && owner && o.poolOpen ? poolQuestions(o) : "") +
         "</div>";
     }).join("");
@@ -578,6 +599,7 @@
         '<p>' + tr("Every set you generated, ready to sit. Nothing here is shared with anyone.",
                    "كل مجموعة ولّدتها، جاهزة تمتحن فيها. مفيش حاجة هنا بتتشارك مع حد.") + "</p></div>" +
         '<button class="btn btn-primary" data-act="nav:builder">' + A.icon("plus") + " " + tr("New exam", "اختبار جديد") + "</button></div>" +
+      setBox(o) +
       (rows.length
         ? '<div class="stack">' + cards + "</div>"
         : '<div class="card"><div class="empty"><b>' + tr("Nothing generated yet.", "مفيش حاجة اتولدت لسه.") + "</b>" +
@@ -1299,6 +1321,9 @@
     var o = one();
     /* the pool toggle sits on the book's own card and needs no set index */
     if (p[1] === "q") { o.poolOpen = !o.poolOpen; o.poolAsk = null; A.render(); return; }
+    /* starting the ticked cards needs no single card, so it runs before the
+       index is resolved (the button carries no index) */
+    if (p[1] === "startsel") { startSelected(); return; }
     var row = setRows()[parseInt(p[2], 10)];
     if (!row) return;
     var file = row.file;
@@ -1322,26 +1347,47 @@
         : "";
       A.oneBegin(got.items, notice);
     }
-    if (p[1] === "open") {
-      var oi = parseInt(p[2], 10);
-      var row = setRows()[oi];
-      if (!row) return;
-      if (o.setOpen === oi) { o.setOpen = null; A.render(); return; }
-      o.setOpen = oi;
-      o.setWant = row.count || 1;          /* the whole set, unless he says otherwise */
+    /* a card can be ticked, and the ticks can be sat as one exam. Only the
+       ticked cards contribute, and each brings its own questions: a part card
+       its file, a whole-curriculum card the book's questions. */
+    function selectedRows() {
+      return setRows().filter(function (r) { return !!(o.setSel && o.setSel[r.key]); });
+    }
+    function startSelected() {
+      var rows = selectedRows();
+      if (!rows.length) { A.toast(tr("Tick at least one card first.", "علّم على مجموعة واحدة على الأقل.")); return; }
+      var pool = [];
+      rows.forEach(function (r) { pool = pool.concat(rowItems(r)); });
+      if (!pool.length) { A.toast(tr("Those cards have no questions yet.", "المجموعات دي مفيش فيها أسئلة لسه.")); return; }
+      if (o.shuffle !== false) {
+        for (var k = pool.length - 1; k > 0; k--) {
+          var j = Math.floor(Math.random() * (k + 1));
+          var t = pool[k]; pool[k] = pool[j]; pool[j] = t;
+        }
+      }
+      var want = Math.max(1, Math.min(o.setWant || pool.length, pool.length));
+      o.count = want;
+      o.timeMode = (o.setTimeMin || 0) > 0 ? "custom" : "none";
+      o.timeMin = o.setTimeMin || 60;
+      var notice = (o.setWant || 0) > pool.length
+        ? tr("The cards you ticked hold " + pool.length + " of the " + o.setWant + " you asked for.",
+             "المجموعات اللي علّمت عليها فيها " + pool.length + " من " + o.setWant + " اللي طلبتهم.")
+        : "";
+      A.oneBegin(pool.slice(0, want), notice);
+    }
+    if (p[1] === "toggle") {
+      o.setSel = o.setSel || {};
+      if (o.setSel[row.key]) delete o.setSel[row.key]; else o.setSel[row.key] = 1;
       A.render();
       return;
     }
-    if (p[1] === "go") {
-      var gi = parseInt(p[2], 10);
-      var gr = setRows()[gi];
-      if (!gr) return;
-      var held = Math.max(1, gr.count || 1);
+    if (p[1] === "startsel") { startSelected(); return; }
+    if (p[1] === "test" || p[1] === "open" || p[1] === "go") {
+      var held = Math.max(1, row.count || 1);
       var wantN = Math.max(1, Math.min(o.setWant || held, held));
       o.count = wantN;
       o.timeMode = (o.setTimeMin || 0) > 0 ? "custom" : "none";
       o.timeMin = o.setTimeMin || 60;
-      o.setOpen = null;
       beginSet(wantN);
       return;
     }

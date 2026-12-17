@@ -184,7 +184,7 @@ function check(name, cond, extra) {
     App.s.results=[]; App.s.openResult=null; App.s.exam=null;
     App.s.one.count=1; App.s.one.phase='setup';
     App.go('sets');
-    App.s.one.setOpen = null; document.querySelector('[data-act="sets:open:0"]').click(); document.querySelector('[data-act="sets:go:0"]').click();
+    document.querySelector('[data-act="sets:test:0"]').click();
     document.querySelector('[data-act="exam:pick:' + App.s.exam.questions[0].answer + '"]').click();
     document.querySelector('[data-act="exam:check"]').click();
     document.querySelector('[data-act="exam:finish"]').click();
@@ -344,14 +344,14 @@ function check(name, cond, extra) {
     App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.s.one.count=1; App.go('sets');
     await new Promise(function(r){setTimeout(r,300)});
     calls=0;
-    App.s.one.setOpen = null; document.querySelector('[data-act="sets:open:0"]').click(); document.querySelector('[data-act="sets:go:0"]').click();
+    document.querySelector('[data-act="sets:test:0"]').click();
     await new Promise(function(r){setTimeout(r,400)});
     var reused = (App.s.exam && App.s.exam.questions.length) || 0;
     var secondCalls = calls;
     App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.s.one.count=50; App.s.one.setWant=500; App.go('sets');
     await new Promise(function(r){setTimeout(r,300)});
     calls=0;
-    App.s.one.setOpen = null; document.querySelector('[data-act="sets:open:0"]').click(); document.querySelector('[data-act="sets:go:0"]').click();
+    document.querySelector('[data-act="sets:test:0"]').click();
     await new Promise(function(r){setTimeout(r,400)});
     var shortNotice = (App.s.exam && App.s.exam.notice) || '';
     var shortLen = (App.s.exam && App.s.exam.questions.length) || 0;
@@ -422,14 +422,12 @@ function check(name, cond, extra) {
     /* this device knows the book's name, so the two part files stay part files */
     try { localStorage.setItem('aptd.book.name.v1', 'curriculum-book.pdf'); } catch(e){}
     App.s.exam=null; App.s.one.phase='setup'; App.s.one.count=10;
-    App.go('sets');
+    App.go('sets'); App.render();
     var rows = document.querySelectorAll('.set-card').length;
     var counts = Array.prototype.map.call(document.querySelectorAll('.set-count'), function(n){return n.textContent.trim();});
     var chips = document.querySelectorAll('[data-act^="one:part:"]').length;
     var si = (App.s.one.setOrder || []).indexOf('a.pdf');
-    App.s.one.setOpen = null;
-    document.querySelector('[data-act="sets:open:' + si + '"]').click();
-    document.querySelector('[data-act="sets:go:' + si + '"]').click();
+    document.querySelector('[data-act="sets:test:' + si + '"]').click();
     var qs = (App.s.exam && App.s.exam.questions) || [];
     var files = {};
     qs.forEach(function (q) { files[q.file] = (files[q.file] || 0) + 1; });
@@ -513,7 +511,7 @@ function check(name, cond, extra) {
       domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
     App.s.one.count=1;
     App.s.one.outLang='en'; App.s.qLang=null; App.s.exam=null; App.go('sets');
-    App.s.one.setOpen = null; document.querySelector('[data-act="sets:open:0"]').click(); document.querySelector('[data-act="sets:go:0"]').click();
+    document.querySelector('[data-act="sets:test:0"]').click();
     await new Promise(function(r){setTimeout(r,300)});
     var q = App.s.exam.questions[0];
     var btn = document.querySelector('[data-act="exam:translate"]');
@@ -584,7 +582,7 @@ function check(name, cond, extra) {
     App.s.exam=null; App.s.one.phase='setup'; App.go('builder'); App.render();
     var offBefore = document.querySelector('[data-act="one:start"]').disabled;
     App.go('sets');
-    App.s.one.setOpen = null; document.querySelector('[data-act="sets:open:0"]').click(); document.querySelector('[data-act="sets:go:0"]').click();
+    document.querySelector('[data-act="sets:test:0"]').click();
     await new Promise(function(r){setTimeout(r,400)});
     var opened = App.s.one.phase === 'exam' && !!App.s.exam && App.s.exam.questions.length === 1;
     return {offBefore:offBefore, onAfter:opened === true, opened:opened, hasKey:Gemini.hasKey()};
@@ -2673,6 +2671,87 @@ function check(name, cond, extra) {
     poolDel.memberView === "sets" && poolDel.memberPool === 4 && poolDel.memberToggle === false &&
     poolDel.memberDeletes === 0, poolDel);
 
+  /* --- ticking several cards and sitting one exam across them, the assistant
+     answering with his own key, and the sounds --- */
+  const nightRun = await evalJs(`(async function(){
+    var out = {};
+    Store._testSession('local', null);
+    App.s.user = { name:'T', login:'t@example.com' };
+    Bank.clear();
+    function q(id, file){ return { id:id, file:file, part:1, partTotal:1, lang:'en', level:'medium',
+      stem:'A question about ' + id + ' in practice for the whole team here.',
+      options:['RIGHT one','wrong two','wrong three','wrong four'], answer:0,
+      why:['because it is right','because two','because three','because four'],
+      concept:'A concept sentence long enough to pass the format check.',
+      keys:[{term:'a',gloss:'x'},{term:'b',gloss:'x'},{term:'c',gloss:'x'},{term:'d',gloss:'x'},{term:'e',gloss:'x'}],
+      domain:'professional', stmt:'2.1.1', tip:'t' }; }
+    try { localStorage.setItem('aptd.book.name.v1','book.pdf'); } catch(e){}
+    Bank.add([q('bk1','book.pdf'), q('bk2','book.pdf')], 'medium');
+    Bank.add([q('p1','one.pdf'), q('p2','one.pdf'), q('p3','one.pdf')], 'medium');
+    Bank.add([q('o1','two.pdf'), q('o2','two.pdf')], 'medium');
+    App.s.exam = null; App.s.one.phase = 'setup'; App.s.one.setSel = {}; App.s.one.setWant = 0;
+    App.go('sets'); App.render();
+    out.cards = document.querySelectorAll('.set-card').length;
+    out.picks = document.querySelectorAll('[data-act^="sets:toggle:"]').length;
+    /* tick «أسئلتي» and one part card, leave the third card alone */
+    var order = App.s.one.setOrder || [];
+    function tick(key){
+      var i = order.indexOf(key);
+      var b = document.querySelector('[data-act="sets:toggle:' + i + '"]');
+      if (b) b.click();
+    }
+    tick('__mine'); tick('one.pdf');
+    out.ticked = Object.keys(App.s.one.setSel || {}).length;
+    App.s.one.setWant = 20;
+    document.querySelector('[data-act="sets:startsel"]').click();
+    var qs = (App.s.exam && App.s.exam.questions) || [];
+    var files = {};
+    qs.forEach(function (x) { files[x.file] = (files[x.file] || 0) + 1; });
+    out.got = qs.length; out.files = files;
+    out.fromUnticked = files['two.pdf'] || 0;
+    App.s.exam = null; App.s.one.phase = 'setup'; App.s.one.setSel = {};
+
+    /* the assistant: nothing usable without a key, a real answer with one */
+    Gemini.setKey('');
+    App.go('home'); App.render();
+    document.querySelector('[data-act="chat:toggle"]').click();
+    out.noKeyNote = !!document.querySelector('.chat-nokey');
+    out.noKeyForm = !!document.querySelector('.chat-form');
+    Gemini.setKey('stub-key');
+    window.fetch = function (url, opts) {
+      var body = JSON.stringify({ candidates: [{ content: { parts: [{ text: 'A short answer from the model.' }] } }] });
+      return Promise.resolve({ ok: true, text: function () { return Promise.resolve(body); } });
+    };
+    App.chat.msgs = [];
+    await App.askAi('What should I study first?');
+    out.reply = (App.chat.msgs.filter(function (m) { return m.role === 'assistant'; })[0] || {}).text || '';
+    App.chat.open = false; App.chat.msgs = [];
+
+    /* the sounds: on by default, silenceable, and never able to break a page */
+    out.soundDefault = App.soundOn();
+    var threw = null;
+    try { App.sfx('right'); App.sfx('wrong'); App.sfx('done'); } catch (e) { threw = String(e); }
+    out.soundThrew = threw;
+    App.setSound(false);
+    out.soundOff = App.soundOn();
+    App.setSound(true);
+    out.soundBack = App.soundOn();
+    out.markCss = !!document.querySelector('link[href*="app.css"]');
+    Bank.clear();
+    try { localStorage.removeItem('aptd.book.name.v1'); } catch(e) {}
+    return out;
+  })()`);
+  check("several cards can be ticked, and one exam draws only from the ticked ones",
+    nightRun.ticked === 2 && nightRun.got === 5 && (nightRun.files["one.pdf"] || 0) === 3 &&
+    (nightRun.files["book.pdf"] || 0) === 2 && nightRun.fromUnticked === 0, nightRun);
+  check("the assistant needs a key and says so instead of pretending to answer",
+    nightRun.noKeyNote === true && nightRun.noKeyForm === false, nightRun);
+  check("with a key the assistant answers through the model",
+    /A short answer from the model/.test(nightRun.reply), nightRun);
+  check("the answer sounds are on by default, can be silenced, and never throw",
+    nightRun.soundDefault === true && nightRun.soundOff === false && nightRun.soundBack === true &&
+    nightRun.soundThrew === null, nightRun);
+
   /* --- what the model sends back is judged by rules that say their name, and an
      item that only broke a format rule gets repaired instead of thrown away --- */
   const genFix = await evalJs(`(async function(){
@@ -2763,7 +2842,7 @@ function check(name, cond, extra) {
       Bank.add([q('bk1','TDBoK-assigned.pdf', user.id), q('bk2','TDBoK-assigned.pdf', user.id)], 'medium');
       Bank.add([q('oth1','TDBoK-assigned.pdf', 'u-other')], 'medium');
       Bank.add([q('p1','my-part.pdf', user.id), q('p2','my-part.pdf', user.id)], 'medium');
-      App.s.one.setOpen = null; App.go('sets'); App.render();
+      App.go('sets'); App.render();
       var names = Array.prototype.map.call(document.querySelectorAll('.set-name'), function (n) { return n.textContent.trim(); });
       var counts = Array.prototype.map.call(document.querySelectorAll('.set-count'), function (n) { return n.textContent.trim(); });
       return { names: names, counts: counts,
@@ -2832,29 +2911,29 @@ function check(name, cond, extra) {
       for (var i = 0; i < 6; i++) items.push(q('b' + i));
       Bank.add(items, 'medium');
       App.s.results = []; App.s.exam = null; App.s.oneExam = null; App.s.one.phase = 'setup';
-      App.s.one.setOpen = null; App.s.one.setWant = 0; App.s.one.setTimeMin = 0;
+      App.s.one.setWant = 0; App.s.one.setTimeMin = 0;
       App.go('sets'); App.render();
       var o = { admin: !!(window.Shared && Shared.isAdmin && Shared.isAdmin()) };
       o.cards = document.querySelectorAll('.set-card').length;
-      document.querySelector('[data-act="sets:open:0"]').click();
-      o.panel = !!document.querySelector('.set-card .set-run');
-      o.num = (document.querySelector('.set-run .set-num') || {}).value;
-      o.timeOpts = document.querySelectorAll('.set-run .set-time option').length;
+      /* one settings box for the page, the cards stay cards */
+      o.panel = !!document.querySelector('.set-box') && document.querySelectorAll('.set-card .set-box').length === 0;
+      o.num = (document.querySelector('.set-box .set-num') || {}).value;
+      o.timeOpts = document.querySelectorAll('.set-box .set-time option').length;
+      o.controls = document.querySelectorAll('.set-box [data-act^="one:level:"], .set-box [data-act^="one:shuffle:"], .set-box [data-act^="one:out:"], .set-box [data-act^="one:mode:"]').length;
       o.samePage = App.s.view === 'sets';
-      var inp = document.querySelector('.set-run .set-num');
+      var inp = document.querySelector('.set-box .set-num');
       inp.value = '2'; inp.dispatchEvent(new Event('input', { bubbles: true }));
-      var sel = document.querySelector('.set-run .set-time');
+      var sel = document.querySelector('.set-box .set-time');
       sel.value = '20'; sel.dispatchEvent(new Event('change', { bubbles: true }));
-      document.querySelector('[data-act="sets:go:0"]').click();
+      document.querySelector('[data-act="sets:test:0"]').click();
       o.count = App.s.exam ? App.s.exam.questions.length : 0;
       o.duration = App.s.exam ? App.s.exam.durationSec : 0;
       App.s.exam = null; App.s.oneExam = null; App.s.one.phase = 'setup';
       var spots = {}, follows = true, whyFollows = true;
       for (var k = 0; k < 24; k++) {
-        App.s.one.setOpen = null; App.s.one.setWant = 6; App.s.one.setTimeMin = 0;
+        App.s.one.setWant = 6; App.s.one.setTimeMin = 0;
         App.go('sets');
-        document.querySelector('[data-act="sets:open:0"]').click();
-        document.querySelector('[data-act="sets:go:0"]').click();
+        document.querySelector('[data-act="sets:test:0"]').click();
         var qq = (App.s.exam && App.s.exam.questions && App.s.exam.questions[0]) || null;
         if (!qq) { follows = false; break; }
         spots[qq.answer] = 1;
@@ -2865,10 +2944,9 @@ function check(name, cond, extra) {
       o.spots = Object.keys(spots).sort().join(',');
       o.follows = follows; o.whyFollows = whyFollows;
       /* and the saved result keeps the shuffled key */
-      App.s.one.setOpen = null; App.s.one.setWant = 1;
+      App.s.one.setWant = 1;
       App.go('sets');
-      document.querySelector('[data-act="sets:open:0"]').click();
-      document.querySelector('[data-act="sets:go:0"]').click();
+      document.querySelector('[data-act="sets:test:0"]').click();
       var ex = App.s.exam, q1 = ex.questions[0];
       var rightIdx = q1.options.indexOf('RIGHT one');
       document.querySelector('[data-act="exam:pick:' + rightIdx + '"]').click();
@@ -2893,12 +2971,12 @@ function check(name, cond, extra) {
     try { await Store.clearResults(); } catch (e) {}
     return out;
   })()`);
-  check("the card's panel opens in place, on the owner's account and a member's alike",
+  check("one settings box carries the controls, on the owner's account and a member's alike",
     bothRun.owner.panel === true && bothRun.member.panel === true &&
-    bothRun.owner.num === "6" && bothRun.member.num === "6" &&
     bothRun.owner.timeOpts >= 3 && bothRun.member.timeOpts >= 3 &&
+    bothRun.owner.controls >= 9 && bothRun.member.controls >= 9 &&
     bothRun.owner.samePage === true && bothRun.member.samePage === true, bothRun);
-  check("it starts the count and the time he chose, for both accounts",
+  check("a card starts with the count and the time the box says, for both accounts",
     bothRun.owner.count === 2 && bothRun.owner.duration === 1200 &&
     bothRun.member.count === 2 && bothRun.member.duration === 1200, bothRun);
   check("the right answer moves and keeps its words and reasons, for both accounts",
@@ -3238,9 +3316,9 @@ function check(name, cond, extra) {
     /* and a saved set sits from المكتبة: no file, no key needed */
     App.s.one.phase = 'setup'; App.s.one.files = []; App.s.exam = null; App.s.one.count = 1;
     App.go('sets');
-    var testBtn = document.querySelector('[data-act="sets:open:0"]');
+    var testBtn = document.querySelector('[data-act="sets:test:0"]');
     out.startEnabled = !!testBtn;
-    if (testBtn) { testBtn.click(); document.querySelector('[data-act="sets:go:0"]').click(); }
+    if (testBtn) testBtn.click();
     await new Promise(function (r) { setTimeout(r, 400); });
     out.savedPhase = App.s.one.phase;
     out.savedQuestions = (App.s.exam && App.s.exam.questions || []).length;

@@ -763,3 +763,42 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .set-field .set-num{width:78px;text-align:center}
 .set-field .set-time{width:auto;min-width:120px}
 .set-field i{font-style:normal}
+
+/* the end of a set: one quiet card, a tick, the score, and nothing flashing */
+.done-card{display:flex;align-items:center;gap:12px;margin-block-end:16px;padding:14px 16px;
+  border-radius:16px;border:1px solid rgba(34,160,90,.28);
+  background:linear-gradient(180deg,rgba(34,160,90,.10),rgba(34,160,90,.04))}
+.done-card b{font-size:15px}
+.done-badge{flex:0 0 auto;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
+  color:#fff;background:#22a05a;animation:donePop .45s ease-out 1}
+@keyframes donePop{0%{transform:scale(.6);opacity:.2}70%{transform:scale(1.06)}100%{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion: reduce){.done-badge{animation:none}}
+/* a mark on the option itself, so right and wrong are unmistakable */
+.opt{position:relative}
+.opt-mark{position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-50%);
+  width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff}
+.opt-mark.ok{background:#22a05a}
+.opt-mark.bad{background:#d3453f}
+
+/* the card's panel carries the same choices New exam has, in one wrapped row */
+.set-adv{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex-basis:100%;margin-block-start:2px}
+.seg-sm button{padding:4px 9px;font-size:12px}
+
+/* a tick on a card, and the start for the ticks */
+.set-pick{flex:0 0 auto;display:flex;align-items:center}
+.set-pick input{width:18px;height:18px;accent-color:#2f5bea}
+.set-line{align-items:center;gap:10px}
+
+/* the library's one settings box: compact, on a grid, above the cards */
+.set-box{padding:12px 14px;margin-block-end:14px}
+.set-box-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-block-end:10px}
+.set-box-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px 14px;align-items:end}
+.set-box-row .seg{width:100%}
+.set-box-row .seg button{padding:5px 6px}
+.set-startsel .btn{width:100%}
+.set-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted,#667)}
+.set-field .set-num{width:100%;text-align:center}
+.set-field .set-time{width:100%}
+.set-pick{flex:0 0 auto;display:flex;align-items:center}
+.set-pick input{width:18px;height:18px;accent-color:#2f5bea}
+.set-line{align-items:center;gap:10px}

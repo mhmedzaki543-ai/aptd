@@ -115,6 +115,52 @@ window.App = (function () {
   };
 
   /* ---------------------------------------------------------------- lang */
+  /* ---------------------------------------------------------------- sound
+     Quiet by default: a soft pair of tones for a right answer and a lower pair
+     for a wrong one, and a small three-note rise when a set ends. It never
+     starts a device that is muted or blocked (a suspended audio context is left
+     alone), it only ever runs after a tap, and every failure is swallowed so an
+     exam can never break because a speaker is missing. */
+  A.soundOn = function () {
+    try { return localStorage.getItem("aptd.sound.v1") !== "off"; } catch (e) { return true; }
+  };
+  A.setSound = function (on) {
+    try { localStorage.setItem("aptd.sound.v1", on ? "on" : "off"); } catch (e) {}
+    if (on) A.sfx("right");
+    A.render();
+  };
+  var audioCtx = null;
+  function audioReady() {
+    if (!A.soundOn()) return null;
+    var C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    if (!audioCtx) { try { audioCtx = new C(); } catch (e) { return null; } }
+    if (audioCtx.state === "suspended") { try { audioCtx.resume(); } catch (e) {} }
+    /* blocked or not yet unlocked: stay silent rather than queue a surprise */
+    if (audioCtx.state !== "running") return null;
+    return audioCtx;
+  }
+  function tone(c, freq, at, dur, gain) {
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = "sine";
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(gain, at + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g); g.connect(c.destination);
+    o.start(at); o.stop(at + dur + 0.03);
+  }
+  A.sfx = function (kind) {
+    try {
+      var c = audioReady();
+      if (!c) return;
+      var t0 = c.currentTime + 0.01;
+      if (kind === "right") { tone(c, 659, t0, 0.12, 0.05); tone(c, 880, t0 + 0.1, 0.14, 0.045); }
+      else if (kind === "wrong") { tone(c, 220, t0, 0.15, 0.04); tone(c, 175, t0 + 0.11, 0.17, 0.035); }
+      else if (kind === "done") { tone(c, 523, t0, 0.16, 0.045); tone(c, 659, t0 + 0.14, 0.16, 0.045); tone(c, 784, t0 + 0.28, 0.24, 0.05); }
+    } catch (e) {}
+  };
+
   A.setLang = function (lang) {
     A.s.lang = lang;
     window.__lang = lang;

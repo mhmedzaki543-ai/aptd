@@ -882,6 +882,21 @@ window.Gemini = (function () {
     return step();
   }
 
+  /* One plain question to the model, with no schema and no bank: the assistant
+     uses this, so the button in the corner answers with the same key the rest
+     of the site already uses. */
+  function ask(prompt, opts) {
+    opts = opts || {};
+    if (!key()) return Promise.reject(new Error("no-key"));
+    var body = {
+      contents: [{ role: "user", parts: [{ text: String(prompt || "") }] }],
+      generationConfig: { temperature: opts.temp == null ? 0.6 : opts.temp }
+    };
+    return call(body, { timeoutMs: opts.timeoutMs || 45000, run: opts.run })
+      .then(function (res) { return textOf(res); })
+      .then(function (t) { return String(t || "").trim(); });
+  }
+
   /* an item identical to a style exemplar is refused outright */
   function isExemplar(stem) {
     var h = norm(stem);
@@ -900,7 +915,7 @@ window.Gemini = (function () {
     resetUsage: resetUsage, recordUsage: recordUsage, DEFAULT_LIMIT: DEFAULT_LIMIT,
     batchWant: function () { return BATCH_WANT_MAX; },
     inFlight: function () { return IN_FLIGHT; },
-    translate: translate,
+    translate: translate, ask: ask,
     endpoint: function () { return BASE + model() + ":generateContent"; },
     lastModel: function () { try { return localStorage.getItem("aptd.gemini.lastmodel") || ""; } catch (e) { return ""; } }
   };
