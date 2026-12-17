@@ -2232,6 +2232,100 @@ function check(name, cond, extra) {
   check("the switch appears on the owner's card only",
     switchRun.ownerCard === true && switchRun.memberCard === false, switchRun);
 
+  /* ------------------------------------------------------------- backfill
+     Questions generated before cloud mode never reached the shared pool. On
+     load each account sends what the pool does not hold, once. */
+  const fillRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, d) { docs[ref.path] = JSON.parse(JSON.stringify(d)); return Promise.resolve(true); },
+        getDoc: function (ref) { var d = docs[ref.path]; return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } }); },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    function q(id, stem, file, pool) {
+      return { id: id, stem: stem, file: file || 'TDBoK-assigned.pdf', part: 1, level: 'easy', pool: pool || 'curriculum',
+               options: [{k:'A',t:'a'},{k:'B',t:'b'},{k:'C',t:'c'},{k:'D',t:'d'}], answer: 'A',
+               why: { right: 'r', wrong: 'w', others: 'o' }, concept: 'c', keys: [], tip: 't' };
+    }
+    function wipe() {
+      ['aptd.bank.v2','aptd.instr.v1','aptd.instr.shared.v1','aptd.shared.meta.v1','aptd.shared.state.v1',
+       'aptd.shared.bankcache.v1','aptd.shared.backfill.v1','aptd.shared.instrshare.v1']
+        .forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    }
+
+    var f = fakeFire();
+    var coach = { id: 'u-coach', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+    var member = { id: 'u-m', name: 'M', login: 'm@example.com' };
+
+    /* the coach's device already holds 166 whole-curriculum questions, made
+       before any of this existed */
+    Store._testSession('firebase', coach, f.mod, {});
+    wipe();
+    var topics = ['needs assessment', 'evaluation design', 'learning delivery', 'impact measurement',
+                  'coaching practice', 'compliance review', 'talent review', 'onboarding design'];
+    var old = [];
+    for (var i = 0; i < 166; i++) {
+      old.push(q('old-' + i, 'Case ' + i + ': a ' + topics[i % topics.length] + ' question about scenario ' +
+        (i * 37 % 97) + ' where the team must choose the ' + ['first', 'next', 'final', 'best'][i % 4] +
+        ' action for outcome ' + (i * 13 % 89) + '.'));
+    }
+    Bank.add(old, 'easy');
+    out.bankBefore = Bank.items().length;
+
+    /* the first load backfills them all */
+    var first = await Shared.onLoad();
+    out.firstSent = first.backfill && first.backfill.sent;
+    out.docsAfterFirst = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+
+    /* a second load adds nothing */
+    var second = await Shared.onLoad();
+    out.secondSent = second.backfill && second.backfill.sent;
+    out.docsAfterSecond = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
+
+    /* a member on a fresh device sees the whole pool, with nothing to do */
+    Store._testSession('firebase', member, f.mod, {});
+    try { localStorage.removeItem('aptd.bank.v2'); } catch (e) {}
+    var memberLoad = await Shared.onLoad();
+    out.memberPool = Bank.poolItems('curriculum-all').length;
+    out.memberMine = Bank.poolItems('curriculum-mine').length;
+    out.memberGained = Shared.lastBackfill() ? Shared.lastBackfill().sent : null;
+    App.s.user = { name: 'M', login: 'm@example.com' };
+    App.s.view = 'builder';
+    if (App.s.one) { App.s.one.srcTouched = false; }
+    App.render();
+    var body = document.body.innerHTML;
+    out.rowShowsCount = body.indexOf('166 questions') >= 0 || body.indexOf('166 \u0633\u0624\u0627\u0644') >= 0;
+
+    Store._testSession('local', null);
+    wipe();
+    Shared._clear();
+    return out;
+  })()`);
+  check("a device's existing whole-curriculum questions are backfilled into the shared pool once",
+    fillRun.bankBefore === 166 && fillRun.firstSent === 166 && fillRun.docsAfterFirst === 166, fillRun);
+  check("a second load adds nothing at all",
+    fillRun.secondSent === 0 && fillRun.docsAfterSecond === 166, fillRun);
+  check("a fresh member sees the whole pool and has nothing of their own yet",
+    fillRun.memberPool === 166 && fillRun.memberMine === 0, fillRun);
+  check("the pool row states the count the member can start from",
+    fillRun.rowShowsCount === true, fillRun);
+
   /* ------------------------------------------------- the real cloud path
      No stub adapter here: a fake Firestore is handed to Store, and the calls go
      through the real uid(), the real mode checks and the real saveResult /

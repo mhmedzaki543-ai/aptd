@@ -336,7 +336,8 @@ window.Bank = (function () {
       if (q.id && ids[q.id]) { skipped++; return; }
       var h = norm(q.stem);
       if (!h) { skipped++; return; }
-      var dup = !!seen[h] || stems.some(function (s) { return near(s, q.stem) >= 0.85; });
+      var exact = !!(opts && opts.exact);
+      var dup = !!seen[h] || (!exact && stems.some(function (s) { return near(s, q.stem) >= 0.85; }));
       if (dup) { skipped++; return; }
       var file = String(q.file || (opts && opts.file) || "coach").slice(0, 160);
       var bucket = b[file] || (b[file] = { items: [], seen: {}, addedAt: Date.now() });

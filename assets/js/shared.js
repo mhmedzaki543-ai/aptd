@@ -19,6 +19,7 @@ window.Shared = (function () {
   var STATE_KEY = "aptd.shared.state.v1";    /* the last adoption attempt, kept so it can be shown */
   var PUB_KEY = "aptd.shared.pubstate.v1";   /* the last publish attempt, kept so it stays on screen */
   var INSTR_SHARE_KEY = "aptd.shared.instrshare.v1";  /* the one switch: share my instructions */
+  var BACKFILL_KEY = "aptd.shared.backfill.v1";       /* the last backfill, so the pool row can show it */
 
   function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function write(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
@@ -65,7 +66,7 @@ window.Shared = (function () {
     if (!canUseShared()) return Promise.resolve({ skipped: true });
     return Store.listSharedQuestions().then(function (list) {
       var items = (list || []).filter(function (q) { return q && q.stem; });
-      var r = (window.Bank && Bank.merge) ? Bank.merge(items, { file: "Shared bank", published: true }) : { added: 0, skipped: 0 };
+      var r = (window.Bank && Bank.merge) ? Bank.merge(items, { file: "Shared bank", published: true, exact: true }) : { added: 0, skipped: 0 };
       var c = { ids: {}, stems: [] };
       items.forEach(function (q) { if (q.id) c.ids[q.id] = 1; if (q.stem) c.stems.push(q.stem); });
       saveBankCache(c);
@@ -83,19 +84,22 @@ window.Shared = (function () {
   function publishQuestions(items) {
     if (!canUseShared() || !items || !items.length) return Promise.resolve({ skipped: true });
     var c = bankCache();
-    var near = (window.Gemini && Gemini.similarity) ? Gemini.similarity : function () { return 0; };
     var out = { sent: 0, skipped: 0 };
+    var norm = (window.Bank && Bank.norm) ? Bank.norm : function (x) { return String(x || "").toLowerCase(); };
+    var haveStem = {};
+    (c.stems || []).forEach(function (x) { haveStem[norm(x)] = 1; });
     var chain = Promise.resolve();
     items.forEach(function (q) {
       if (!q || !q.stem) return;
-      var id = q.id || ("q-" + hash((window.Bank && Bank.norm) ? Bank.norm(q.stem) : String(q.stem).toLowerCase()));
+      var id = q.id || ("q-" + hash(norm(q.stem)));
       if (c.ids[id]) { out.skipped++; return; }
-      if (c.stems.some(function (s) { return near(s, q.stem) >= 0.85; })) { out.skipped++; return; }
+      if (haveStem[norm(q.stem)]) { out.skipped++; return; }
       var item = JSON.parse(JSON.stringify(q));
       item.id = id;
       item.by = item.by || ((window.Store && Store.currentUser() && Store.currentUser().id) || "");
       c.ids[id] = 1;
       c.stems.push(q.stem);
+      haveStem[norm(q.stem)] = 1;
       chain = chain.then(function () {
         return Store.saveSharedQuestion(item).then(function () { out.sent++; })
           .catch(function () { out.skipped++; });
@@ -103,6 +107,24 @@ window.Shared = (function () {
     });
     return chain.then(function () { saveBankCache(c); return out; });
   }
+
+  /* ------------------------------------------------------------- backfill
+     Questions generated before an account was in cloud mode never reached the
+     shared pool. On every load, take this account's whole-curriculum questions
+     and send the ones the pool does not already hold. The dedupe makes it
+     idempotent: a second load sends nothing. */
+  function backfill() {
+    if (!canUseShared()) return Promise.resolve({ sent: 0, skipped: 0 });
+    var mine = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all") : [];
+    if (!mine.length) return Promise.resolve({ sent: 0, skipped: 0 });
+    return publishQuestions(mine).then(function (r) {
+      var rec = { at: Date.now(), sent: r.sent || 0, total: mine.length };
+      write(BACKFILL_KEY, JSON.stringify(rec));
+      return rec;
+    }).catch(function () { return { sent: 0, skipped: 0 }; });
+  }
+
+  function lastBackfill() { return json(BACKFILL_KEY) || null; }
 
   /* ------------------------------------------------------------- the roles */
   function isAdmin() {
@@ -135,6 +157,8 @@ window.Shared = (function () {
   function onLoad() {
     if (!canUseShared()) return Promise.resolve({ skipped: true });
     return syncBank().then(function (bank) {
+      return backfill().then(function (bf) {
+      if (isAdmin() && instrShared()) { try { syncSharedInstr(); } catch (e) {} }
       return adopt().then(function (rest) {
         noteState({
           at: Date.now(),
@@ -143,9 +167,11 @@ window.Shared = (function () {
           none: !!rest.none,
           bankAdded: rest.bankAdded || 0,
           bankFromOthers: (bank && bank.added) || 0,
-          instr: rest.instr || "none"
+          instr: rest.instr || "none",
+          backfilled: bf.sent || 0
         });
-        return { bank: bank, adopt: rest };
+        return { bank: bank, adopt: rest, backfill: bf };
+      });
       });
     });
   }
@@ -322,6 +348,8 @@ window.Shared = (function () {
     publish: publish,
     publishFail: publishFail,
     removePublishedSource: removePublishedSource,
+    backfill: backfill,
+    lastBackfill: lastBackfill,
     instrShared: instrShared,
     setInstrShared: setInstrShared,
     syncSharedInstr: syncSharedInstr,
@@ -338,7 +366,7 @@ window.Shared = (function () {
     canAdopt: canAdopt,
     /* tests only */
     _clear: function () {
-      [INSTR_KEY, SCOPE_KEY, META_KEY, DEF_KEY, "aptd.shared.bankcache.v1", STATE_KEY, PUB_KEY, INSTR_SHARE_KEY].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+      [INSTR_KEY, SCOPE_KEY, META_KEY, DEF_KEY, "aptd.shared.bankcache.v1", STATE_KEY, PUB_KEY, INSTR_SHARE_KEY, BACKFILL_KEY].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
     }
   };
 })();

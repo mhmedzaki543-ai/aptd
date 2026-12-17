@@ -241,13 +241,16 @@
       { key: "curriculum-all", en: "Whole curriculum - everyone's questions", ar: "المنهج كامل — أسئلة الجميع" },
       { key: "files", en: "My files", ar: "ملفاتي" }
     ];
+    var bf = (window.Shared && Shared.lastBackfill) ? Shared.lastBackfill() : null;
+    var gained = (bf && bf.sent > 0 && (Date.now() - (bf.at || 0)) < 600000) ? bf.sent : 0;
     var poolRows = pools.map(function (p) {
       var n = (window.Bank && Bank.poolItems) ? Bank.poolItems(p.key).length : 0;
       var on = !!(o.sel && o.sel["__pool:" + p.key]);
+      var extra = (p.key === "curriculum-all" && gained) ? " · " + tr("+" + gained + " just added", "+" + gained + " اتضافوا دلوقتي") : "";
       return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
         '<label class="bank-pick"><input type="checkbox" data-act="one:pool:' + p.key + '"' + (on ? " checked" : "") + (n ? "" : " disabled") + ">" +
           '<span class="bank-name">' + A.esc(tr(p.en, p.ar)) + "</span>" +
-          '<span class="bank-count">' + (n ? n + " " + tr("questions", "سؤال") : tr("empty", "فاضي")) + "</span></label></div>";
+          '<span class="bank-count">' + (n ? n + " " + tr(n === 1 ? "question" : "questions", "سؤال") : tr("empty", "فاضي")) + A.esc(extra) + "</span></label></div>";
     }).join("");
 
     var rows = srcs.map(function (src, i) {
@@ -262,7 +265,7 @@
       return '<div class="bank-row' + (on ? " bank-row-on" : "") + '">' +
         '<label class="bank-pick"><input type="checkbox" data-act="one:sel:' + i + '"' + (on ? " checked" : "") + (zero ? " disabled" : "") + ">" +
           '<span class="bank-name" dir="' + A.dirOf(src.file) + '">' + A.esc(src.file) + "</span>" +
-          '<span class="bank-count">' + (zero ? tr("no questions yet", "مفيش أسئلة بعد") : src.count + " " + tr("questions", "سؤال")) +
+          '<span class="bank-count">' + (zero ? tr("no questions yet", "مفيش أسئلة بعد") : src.count + " " + tr(src.count === 1 ? "question" : "questions", "سؤال")) +
             (when(src.addedAt) ? " · " + when(src.addedAt) : "") + "</span></label>" +
         parts +
         '<button class="btn btn-sm btn-ghost bank-x" data-act="one:srcdel:' + i + '" title="' + tr("Remove this source", "احذف المصدر ده") + '" style="margin-inline-start:auto">×</button>' +
