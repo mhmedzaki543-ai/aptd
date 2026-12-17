@@ -143,6 +143,32 @@ window.Bank = (function () {
     return list.filter(function (q) { return q.pool !== "curriculum"; });
   }
 
+  /* Publishing is authoritative for the published subset: anything that came
+     from the published set and is no longer in it is dropped. Nothing a person
+     made themselves is ever touched - those items never carry published:true. */
+  function reconcile(publishedIds, publishedFiles) {
+    var b = all(), removed = 0, changed = false;
+    var ids = publishedIds || {}, files = publishedFiles || {};
+    Object.keys(b).forEach(function (f) {
+      var bucket = b[f];
+      if (!bucket || !bucket.items) return;
+      var keep = [];
+      bucket.items.forEach(function (q) {
+        if (!q) return;
+        if (q.published === true && (files[f] ? !ids[q.id] : true)) { removed++; changed = true; return; }
+        keep.push(q);
+      });
+      if (keep.length !== bucket.items.length) {
+        bucket.items = keep;
+        bucket.seen = {};
+        keep.forEach(function (q) { var h = norm(q.stem); if (h) bucket.seen[h] = 1; });
+        if (!keep.length) delete b[f];
+      }
+    });
+    if (changed) save(b);
+    return removed;
+  }
+
   function bucket(key) { return all()[key] || { items: [] }; }
   function count(key) { return (bucket(key).items || []).length; }
   function total() {
@@ -270,11 +296,12 @@ window.Bank = (function () {
   }
 
   /* drop one source and its questions (only when he says so) */
-  function clearSource(file) {
+  function clearSource(file, opts) {
     var b = all();
     if (!file || !b[file]) return false;
-    /* the published full book is fixed: nobody removes it, member or owner */
-    if (window.Shared && Shared.isLocked && Shared.isLocked(file)) return false;
+    /* the published full book is fixed: nobody removes it by accident. The
+       owner's deliberate "remove for everyone" passes {force:true}. */
+    if (!(opts && opts.force) && window.Shared && Shared.isLocked && Shared.isLocked(file)) return false;
     delete b[file];
     save(b);
     return true;
@@ -317,6 +344,7 @@ window.Bank = (function () {
       bucket.seen = bucket.seen || {};
       var item = JSON.parse(JSON.stringify(q));
       item.src = item.src || "shared";
+      if (opts && opts.published) item.published = true;
       item.sharedAt = Date.now();
       bucket.items.push(item);
       bucket.seen[h] = 1;
@@ -329,5 +357,5 @@ window.Bank = (function () {
     return { added: added, skipped: skipped };
   }
 
-  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems };
+  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, reconcile: reconcile };
 })();

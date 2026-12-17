@@ -18,6 +18,7 @@ window.Shared = (function () {
   var DEF_KEY = "aptd.shared.defaults.v1";  /* the published non-personal settings */
   var STATE_KEY = "aptd.shared.state.v1";    /* the last adoption attempt, kept so it can be shown */
   var PUB_KEY = "aptd.shared.pubstate.v1";   /* the last publish attempt, kept so it stays on screen */
+  var INSTR_SHARE_KEY = "aptd.shared.instrshare.v1";  /* the one switch: share my instructions */
 
   function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function write(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
@@ -64,11 +65,17 @@ window.Shared = (function () {
     if (!canUseShared()) return Promise.resolve({ skipped: true });
     return Store.listSharedQuestions().then(function (list) {
       var items = (list || []).filter(function (q) { return q && q.stem; });
-      var r = (window.Bank && Bank.merge) ? Bank.merge(items, { file: "Shared bank" }) : { added: 0, skipped: 0 };
+      var r = (window.Bank && Bank.merge) ? Bank.merge(items, { file: "Shared bank", published: true }) : { added: 0, skipped: 0 };
       var c = { ids: {}, stems: [] };
       items.forEach(function (q) { if (q.id) c.ids[q.id] = 1; if (q.stem) c.stems.push(q.stem); });
       saveBankCache(c);
-      return { added: r.added, skipped: r.skipped, total: items.length };
+      var removed = 0;
+      if (window.Bank && Bank.reconcile) {
+        var ids = {}, files = {};
+        items.forEach(function (q) { if (q.id) ids[q.id] = 1; if (q.file) files[q.file] = 1; });
+        removed = Bank.reconcile(ids, files);
+      }
+      return { added: r.added, skipped: r.skipped, total: items.length, removed: removed };
     }).catch(function (e) { return { error: (e && e.message) || String(e) }; });
   }
 
@@ -202,6 +209,39 @@ window.Shared = (function () {
     });
   }
 
+  /* ------------------------------------------------------- the one switch
+     "Share my instructions with everyone". On: his instructions live in one
+     small document every signed-in account reads, shown read-only. Off: the
+     document is removed and nobody sees them. */
+  function instrShared() { return read(INSTR_SHARE_KEY) === "1"; }
+
+  function setInstrShared(on) {
+    write(INSTR_SHARE_KEY, on ? "1" : "0");
+    if (!on) return Store.clearSharedInstr().catch(function () { return false; });
+    return Store.saveSharedInstr(String(read("aptd.instr.v1") || "").trim()).catch(function () { return false; });
+  }
+
+  function syncSharedInstr() {
+    if (!instrShared() || !canUseShared() || !isAdmin()) return Promise.resolve({ skipped: true });
+    return Store.saveSharedInstr(String(read("aptd.instr.v1") || "").trim()).catch(function () { return false; });
+  }
+
+  /* Remove a published source for everyone: its questions leave the shared
+     pool and the owner's own bank, then a publish makes that the complete
+     published set, which members reconcile against on their next load. */
+  function removePublishedSource(file) {
+    var f = String(file || "");
+    if (!f) return Promise.reject(new Error("no source"));
+    if (!isAdmin()) return Promise.reject(new Error("only the owner can remove a published source"));
+    var mine = (window.Bank && Bank.items) ? Bank.items().filter(function (q) { return q && q.file === f; }).length : 0;
+    return Store.deleteSharedQuestionsForFile(f).then(function (sharedRemoved) {
+      if (window.Bank && Bank.clearSource) Bank.clearSource(f, { force: true });
+      return publish().then(function () {
+        return { file: f, fromBank: mine, fromShared: sharedRemoved };
+      });
+    });
+  }
+
   /* --------------------------------------------------------------- adopting */
   function canAdopt() {
     try {
@@ -235,46 +275,23 @@ window.Shared = (function () {
      is idempotent, and the instructions are only inherited, never overwritten. */
   function adopt() {
     if (!canAdopt()) return Promise.resolve({ skipped: true });
-    return Store.loadShared().then(function (doc) {
-      if (!doc) return { none: true };
+    return Store.loadSharedInstr().then(function (doc) {
+      if (!doc || !doc.text) return { none: true };
       var out = { bankAdded: 0, bankSkipped: 0, instr: "none", scope: "none", defaults: false,
                   publishedAt: doc.publishedAt || 0, publishedName: doc.publishedName || "" };
 
-      if (doc.bank) {
-        var items = [];
-        Object.keys(doc.bank).forEach(function (f) {
-          ((doc.bank[f] || {}).items || []).forEach(function (q) { if (q) items.push(q); });
-        });
-        if (items.length && window.Bank && Bank.merge) {
-          var r = Bank.merge(items, { file: "Coach setup" });
-          out.bankAdded = r.added;
-          out.bankSkipped = r.skipped;
-        }
-      }
-
-      if (doc.instructions) {
-        write(INSTR_KEY, doc.instructions);
+      if (doc.text) {
+        write(INSTR_KEY, doc.text);
         var own = "";
         try { own = localStorage.getItem("aptd.instr.v1") || ""; } catch (e) {}
         out.instr = String(own || "").trim() ? "kept-own" : "inherited";
       }
 
-      if (doc.scope) {
-        write(SCOPE_KEY, doc.scope);
-        var mine = "";
-        try { mine = localStorage.getItem("aptd.scope.v1") || ""; } catch (e) {}
-        if (!String(mine || "").trim()) { write("aptd.scope.v1", doc.scope); out.scope = "adopted"; }
-        else out.scope = "kept-own";
-      }
 
       if (doc.sources) {
         var mm = meta() || {};
         mm.locked = doc.sources.map(function (x) { return x && x.file; }).filter(Boolean);
         saveMeta(mm);
-      }
-      if (doc.defaults) {
-        write(DEF_KEY, JSON.stringify(doc.defaults));
-        out.defaults = applyDefaultsOnce(doc.defaults);
       }
 
       var m = meta() || {};
@@ -304,6 +321,10 @@ window.Shared = (function () {
     payload: payload,
     publish: publish,
     publishFail: publishFail,
+    removePublishedSource: removePublishedSource,
+    instrShared: instrShared,
+    setInstrShared: setInstrShared,
+    syncSharedInstr: syncSharedInstr,
     state: state,
     pubState: pubState,
     adopt: adopt,
@@ -317,7 +338,7 @@ window.Shared = (function () {
     canAdopt: canAdopt,
     /* tests only */
     _clear: function () {
-      [INSTR_KEY, SCOPE_KEY, META_KEY, DEF_KEY, "aptd.shared.bankcache.v1", STATE_KEY, PUB_KEY].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+      [INSTR_KEY, SCOPE_KEY, META_KEY, DEF_KEY, "aptd.shared.bankcache.v1", STATE_KEY, PUB_KEY, INSTR_SHARE_KEY].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
     }
   };
 })();

@@ -1931,189 +1931,6 @@ function check(name, cond, extra) {
   check("a backup taken now still contains those stranded exams",
     JSON.stringify(syncRun.backupIds) === JSON.stringify(["r-old-1","r-old-2","r-remote"]), syncRun.backupIds);
 
-  /* --------------------------------------------- the coach's shared setup
-     Publish once, two separate accounts adopt it on their own devices, each
-     adds a question of its own, then the coach publishes again. Nothing may
-     duplicate, and nothing may leak between accounts. Fake Firestore, real
-     Shared/Bank/Store functions. */
-  const sharedRun = await evalJs(`(async function(){
-    var out = {};
-    function fakeFire() {
-      var docs = {};
-      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
-      var mod = {
-        doc: function () { return { path: path(arguments) }; },
-        collection: function () { return { path: path(arguments) }; },
-        setDoc: function (ref, data) { docs[ref.path] = JSON.parse(JSON.stringify(data)); return Promise.resolve(true); },
-        getDoc: function (ref) {
-          var d = docs[ref.path];
-          return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } });
-        },
-        getDocs: function (col) {
-          var rows = [];
-          Object.keys(docs).forEach(function (p) {
-            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
-              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
-            }
-          });
-          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
-        },
-        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
-      };
-      return { mod: mod, docs: docs };
-    }
-    function q(id, stem) {
-      return { id: id, stem: stem, file: 'coach-book.pdf', part: 1, level: 'easy',
-        options: [{k:'A',t:'one'},{k:'B',t:'two'},{k:'C',t:'three'},{k:'D',t:'four'}], answer: 'A',
-        why: { right: 'r', wrong: 'w', others: 'o' }, concept: 'c', keys: [], tip: 't' };
-    }
-    var KEYS = ['aptd.bank.v2','aptd.instr.v1','aptd.scope.v1','aptd.time.v1','aptd.instr.shared.v1',
-                'aptd.shared.meta.v1','aptd.shared.defaults.v1','aptd.scope.shared.v1'];
-    function snap() { var o = {}; KEYS.forEach(function (k) { try { o[k] = localStorage.getItem(k); } catch (e) {} }); return o; }
-    function restore(o) {
-      KEYS.forEach(function (k) {
-        try { if (o[k] == null) localStorage.removeItem(k); else localStorage.setItem(k, o[k]); } catch (e) {}
-      });
-    }
-    function bankIds() {
-      var b = {}, ids = [], stems = [];
-      try { b = JSON.parse(localStorage.getItem('aptd.bank.v2') || '{}'); } catch (e) { b = {}; }
-      Object.keys(b).forEach(function (f) { ((b[f] || {}).items || []).forEach(function (x) { if (x) { ids.push(x.id); stems.push(x.stem); } }); });
-      return { ids: ids.sort(), count: ids.length, stems: stems };
-    }
-
-    var f = fakeFire();
-    var coach = { id: 'u-coach', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
-    var memberA = { id: 'u-a', name: 'A', login: 'a@example.com' };
-    var memberB = { id: 'u-b', name: 'B', login: 'b@example.com' };
-
-    /* the coach's own device */
-    Store._testSession('firebase', coach, f.mod, {});
-    restore({});
-    Bank.add([q('c1','What does a needs assessment decide before design starts?'),
-              q('c2','Which measure shows programme impact on revenue?')], 'easy');
-    try {
-      localStorage.setItem('aptd.instr.v1', 'Write in exam style, one idea per stem.');
-      localStorage.setItem('aptd.scope.v1', 'Part 1 => Part 2');
-      localStorage.setItem('aptd.time.v1', JSON.stringify({ mode: 'custom', min: 45 }));
-    } catch (e) {}
-    var coachDevice = snap();
-    var pub1 = await Shared.publish();
-    var doc1 = f.docs['shared/setup'];
-    out.publish = {
-      exists: !!doc1,
-      items: doc1 ? Object.keys(doc1.bank).reduce(function (n, k) { return n + ((doc1.bank[k].items || []).length); }, 0) : 0,
-      instr: doc1 && doc1.instructions,
-      scope: doc1 && doc1.scope,
-      by: doc1 && doc1.publishedBy,
-      at: doc1 && doc1.publishedAt,
-      hasKey: doc1 ? /AIza|apiKey/.test(JSON.stringify(doc1)) : true,
-      hasResults: doc1 ? JSON.stringify(doc1).indexOf('results') >= 0 : true,
-      defaultsTime: doc1 && doc1.defaults && doc1.defaults.time && doc1.defaults.time.min
-    };
-
-    /* a member on a fresh device adopts it */
-    Store._testSession('firebase', memberA, f.mod, {});
-    restore({});
-    var adoptA1 = await Shared.adopt();
-    out.aAdopt = { added: adoptA1.bankAdded, instr: adoptA1.instr, scope: adoptA1.scope, defaults: adoptA1.defaults };
-    out.aAfterAdopt = bankIds();
-    out.aInherited = Shared.inheritedInstr();
-    out.aEffectiveNoOwn = Shared.effectiveInstr();
-    try { localStorage.setItem('aptd.instr.v1', 'My own note: keep the stems short.'); } catch (e) {}
-    out.aEffectiveWithOwn = Shared.effectiveInstr();
-    Bank.add([q('a-own','A question of mine about the gap between skill and requirement.')], 'easy');
-    var aDevice = snap();
-    out.aWithOwn = bankIds();
-
-    /* a second member, a different device */
-    Store._testSession('firebase', memberB, f.mod, {});
-    restore({});
-    var adoptB1 = await Shared.adopt();
-    out.bAdopt = { added: adoptB1.bankAdded, instr: adoptB1.instr };
-    Bank.add([q('b-own','B question about evaluation design and the measures it uses.')], 'easy');
-    var bDevice = snap();
-    out.bWithOwn = bankIds();
-    out.bSeesA = out.bWithOwn.ids.indexOf('a-own') >= 0;
-
-    /* a member cannot publish */
-    var refused = '';
-    try { await Shared.publish(); } catch (e) { refused = e.message || String(e); }
-    out.refused = refused;
-
-    /* the coach publishes again, with one more question */
-    Store._testSession('firebase', coach, f.mod, {});
-    restore(coachDevice);
-    Bank.add([q('c3','What is the first step when a performance gap has several causes?')], 'easy');
-    await Shared.publish();
-    var doc2 = f.docs['shared/setup'];
-    out.publish2Items = Object.keys(doc2.bank).reduce(function (n, k) { return n + ((doc2.bank[k].items || []).length); }, 0);
-
-    /* both members take the update without duplicating anything */
-    Store._testSession('firebase', memberA, f.mod, {});
-    restore(aDevice);
-    var adoptA2 = await Shared.adopt();
-    out.aSecond = { added: adoptA2.bankAdded, skipped: adoptA2.bankSkipped, ids: bankIds().ids };
-    Store._testSession('firebase', memberB, f.mod, {});
-    restore(bDevice);
-    var adoptB2 = await Shared.adopt();
-    out.bSecond = { added: adoptB2.bankAdded, skipped: adoptB2.bankSkipped, ids: bankIds().ids };
-
-    /* the published copy never picked up anyone's own question */
-    var docText = JSON.stringify(f.docs['shared/setup']);
-    out.publishedClean = docText.indexOf('a-own') < 0 && docText.indexOf('b-own') < 0;
-
-    Store._testSession('local', null);
-    Shared._clear();
-    return out;
-  })()`);
-  check("publishing writes one shared document with the bank, sources, instructions, scope and defaults",
-    sharedRun.publish.exists === true && sharedRun.publish.items === 2 &&
-    sharedRun.publish.instr === "Write in exam style, one idea per stem." &&
-    sharedRun.publish.scope === "Part 1 => Part 2" && sharedRun.publish.by === "u-coach" &&
-    sharedRun.publish.defaultsTime === 45, sharedRun.publish);
-  check("the published document carries no key and no results",
-    sharedRun.publish.hasKey === false && sharedRun.publish.hasResults === false, sharedRun.publish);
-  check("a member adopts the shared bank and the inherited instructions",
-    sharedRun.aAdopt.added === 2 && sharedRun.aAfterAdopt.count === 2 &&
-    sharedRun.aAdopt.instr === "inherited" && sharedRun.aInherited === "Write in exam style, one idea per stem.", sharedRun.aAdopt);
-  check("his own notes are sent after the coach's, never instead of them",
-    sharedRun.aEffectiveWithOwn.indexOf("Write in exam style") === 0 &&
-    sharedRun.aEffectiveWithOwn.indexOf("My own note") > 0, sharedRun.aEffectiveWithOwn);
-  check("two members each keep their own added question and cannot see the other's",
-    sharedRun.aWithOwn.ids.indexOf("a-own") >= 0 && sharedRun.bWithOwn.ids.indexOf("b-own") >= 0 &&
-    sharedRun.bSeesA === false, { a: sharedRun.aWithOwn.ids, b: sharedRun.bWithOwn.ids });
-  check("only the owner can publish",
-    /only the owner/.test(sharedRun.refused || ""), sharedRun.refused);
-  check("a re-publish adds the new question and duplicates nothing for either member",
-    sharedRun.publish2Items === 3 && sharedRun.aSecond.added === 1 && sharedRun.bSecond.added === 1 &&
-    JSON.stringify(sharedRun.aSecond.ids) === JSON.stringify(["a-own","c1","c2","c3"]) &&
-    JSON.stringify(sharedRun.bSecond.ids) === JSON.stringify(["b-own","c1","c2","c3"]),
-    { a: sharedRun.aSecond, b: sharedRun.bSecond });
-  check("nobody's own question ever reaches the published copy",
-    sharedRun.publishedClean === true, sharedRun.publishedClean);
-
-  /* every screen the router can show must actually exist, and every script the
-     page needs must be loaded: admin.js was missing from index.html, so the
-     owner dashboard was unreachable while its code sat in the tree */
-  const viewsRun = await evalJs(`(function(){
-    var names = ["home","builder","exam","results","bank","library","profile","settings","admin"];
-    var missing = [];
-    names.forEach(function (n) {
-      var fn = "view" + n.charAt(0).toUpperCase() + n.slice(1);
-      if (typeof App[fn] !== "function") missing.push(fn);
-    });
-    var loaded = [];
-    ["Store","Sync","Shared","Backup","Bank","Gemini","App","TAXONOMY","Engine"].forEach(function (g) {
-      if (typeof window[g] === "undefined") loaded.push(g);
-    });
-    return { missing: missing, globalsMissing: loaded,
-             adminCard: typeof App.adminPublishCard === "function" ? App.adminPublishCard().indexOf("admin:publish") >= 0 : false };
-  })()`);
-  check("every screen in the router exists, including the owner dashboard",
-    viewsRun.missing.length === 0 && viewsRun.globalsMissing.length === 0, viewsRun);
-  check("the dashboard offers the publish button", viewsRun.adminCard === true, viewsRun);
-
   /* ------------------------------------------------ phase A: roles and the
      shared bank. A member is restricted to the exam and their own results; any
      account's generated questions reach everyone; the published book is fixed;
@@ -2316,13 +2133,8 @@ function check(name, cond, extra) {
     localStorage.setItem('aptd.shared.state.v1', JSON.stringify({ at: Date.now(), ok: true, error: '', bankAdded: 5 }));
     out.quietWhenFine = App.viewAccount().indexOf('acct:retry') < 0;
 
-    App.isAdmin = function () { return true; };
-    localStorage.setItem('aptd.shared.pubstate.v1', JSON.stringify({ at: Date.now(), ok: false, error: 'Missing or insufficient permissions.' }));
-    var cardFail = App.adminPublishCard();
-    out.cardShowsFail = cardFail.indexOf('Missing or insufficient permissions') >= 0;
-    localStorage.setItem('aptd.shared.pubstate.v1', JSON.stringify({ at: Date.now(), ok: true, error: '' }));
-    var cardOk = App.adminPublishCard();
-    out.cardShowsOk = cardOk.indexOf('admin:publish') >= 0 && cardOk.indexOf('insufficient') < 0;
+    out.cardShowsFail = typeof App.adminPublishCard !== 'function';
+    out.cardShowsOk = typeof App.adminPublishCard !== 'function';
 
     try { localStorage.setItem('aptd.bank.v2', JSON.stringify({ 'x.pdf': { items: [{ id: 'x1', stem: 'A saved question that must make the saved mode the default.', file: 'x.pdf', part: 1, options: [], answer: 'A' }], seen: {}, addedAt: 1 } })); } catch (e) {}
     if (App.s.one) { App.s.one.src = 'new'; App.s.one.srcTouched = false; }
@@ -2341,10 +2153,84 @@ function check(name, cond, extra) {
   check("a failed adoption is stated on the account screen, with its reason and a retry",
     visibleRun.showsError === true && visibleRun.showsReason === true && visibleRun.hasRetry === true, visibleRun);
   check("a good adoption raises nothing", visibleRun.quietWhenFine === true, visibleRun);
-  check("the publish card keeps its last result on screen, failure and success",
-    visibleRun.cardShowsFail === true && visibleRun.cardShowsOk === true, visibleRun);
+  check("the publish card is gone from the dashboard", visibleRun.cardShowsFail === true, visibleRun);
   check("the New exam screen opens on the saved pools whenever the bank has questions",
     visibleRun.savedByDefault === true && visibleRun.poolsVisible === true, visibleRun);
+
+  /* --------------------------------------------- the one sharing switch
+     His instructions are the only thing he can share besides the questions the
+     whole-curriculum pool collects. One switch: on means every account sees
+     them read-only, off means nobody does. */
+  const switchRun = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire() {
+      var docs = {};
+      function path(a) { return Array.prototype.slice.call(a, 1).join('/'); }
+      var mod = {
+        doc: function () { return { path: path(arguments) }; },
+        collection: function () { return { path: path(arguments) }; },
+        setDoc: function (ref, d) { docs[ref.path] = JSON.parse(JSON.stringify(d)); return Promise.resolve(true); },
+        getDoc: function (ref) { var d = docs[ref.path]; return Promise.resolve({ exists: function () { return d !== undefined; }, data: function () { return d; } }); },
+        getDocs: function (col) {
+          var rows = [];
+          Object.keys(docs).forEach(function (p) {
+            if (p.indexOf(col.path + '/') === 0 && p.slice(col.path.length + 1).indexOf('/') < 0) {
+              rows.push({ id: p.split('/').pop(), data: function () { return docs[p]; } });
+            }
+          });
+          return Promise.resolve({ forEach: function (cb) { rows.forEach(cb); } });
+        },
+        deleteDoc: function (ref) { delete docs[ref.path]; return Promise.resolve(true); }
+      };
+      return { mod: mod, docs: docs };
+    }
+    var f = fakeFire();
+    var coach = { id: 'u-coach', name: 'Coach', login: 'mhmedzaki543@gmail.com' };
+    var member = { id: 'u-m', name: 'M', login: 'm@example.com' };
+    function wipe() {
+      ['aptd.instr.v1','aptd.instr.shared.v1','aptd.shared.instrshare.v1','aptd.shared.state.v1','aptd.shared.meta.v1']
+        .forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    }
+
+    Store._testSession('firebase', coach, f.mod, {});
+    wipe();
+    out.offByDefault = Shared.instrShared() === false;
+    try { localStorage.setItem('aptd.instr.v1', 'Write in exam style, one idea per stem.'); } catch (e) {}
+
+    await Shared.setInstrShared(true);
+    out.written = !!f.docs['shared/instructions'] && f.docs['shared/instructions'].text;
+
+    Store._testSession('firebase', member, f.mod, {});
+    try { localStorage.removeItem('aptd.instr.v1'); } catch (e) {}
+    var adopted = await Shared.adopt();
+    out.memberSees = { instr: adopted.instr, text: Shared.inheritedInstr() };
+
+    Store._testSession('firebase', coach, f.mod, {});
+    await Shared.setInstrShared(false);
+    out.cleared = !f.docs['shared/instructions'];
+    Store._testSession('firebase', member, f.mod, {});
+    try { localStorage.removeItem('aptd.instr.shared.v1'); } catch (e) {}
+    var again = await Shared.adopt();
+    out.memberAfterOff = { none: !!again.none, text: Shared.inheritedInstr() };
+
+    App.isAdmin = function () { return true; };
+    out.ownerCard = App.instrCard().indexOf('instr:share') >= 0;
+    App.isAdmin = function () { return false; };
+    out.memberCard = App.instrCard().indexOf('instr:share') >= 0;
+
+    Store._testSession('local', null);
+    wipe();
+    Shared._clear();
+    return out;
+  })()`);
+  check("sharing instructions is off until he turns it on, then a member sees them read-only",
+    switchRun.offByDefault === true && switchRun.written === "Write in exam style, one idea per stem." &&
+    switchRun.memberSees.instr === "inherited" &&
+    switchRun.memberSees.text === "Write in exam style, one idea per stem.", switchRun);
+  check("turning it off removes the shared copy and the member sees nothing",
+    switchRun.cleared === true && switchRun.memberAfterOff.none === true && switchRun.memberAfterOff.text === "", switchRun);
+  check("the switch appears on the owner's card only",
+    switchRun.ownerCard === true && switchRun.memberCard === false, switchRun);
 
   /* ------------------------------------------------- the real cloud path
      No stub adapter here: a fake Firestore is handed to Store, and the calls go

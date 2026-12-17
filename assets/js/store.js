@@ -454,6 +454,17 @@ window.Store = (function () {
       return Promise.resolve(true);
     },
 
+    /* removing a published source also removes the questions it put in the
+       shared pool, so a later sync cannot bring them back */
+    deleteSharedQuestionsForFile: function (file) {
+      return api.listSharedQuestions().then(function (list) {
+        var hit = (list || []).filter(function (q) { return q && q.file === file; });
+        return Promise.all(hit.map(function (q) { return api.deleteSharedQuestion(q.id); })).then(function () {
+          return hit.length;
+        });
+      });
+    },
+
     /* the profile of whoever is signed in, for the role and the disabled check */
     myProfile: function () {
       if (mode === "firebase") {
@@ -463,6 +474,39 @@ window.Store = (function () {
       var u = api.currentUser();
       if (!u) return Promise.resolve(null);
       return Promise.resolve({ name: u.name, email: u.login, role: api.isAdmin() ? "admin" : "member", disabled: false });
+    },
+
+    /* ---------------- the shared instructions ----------------
+       One small document, written only by the owner when his "share my
+       instructions" switch is on, read by every active account. */
+    saveSharedInstr: function (text) {
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        if (!api.isAdmin()) return Promise.reject(new Error("only the owner can share instructions"));
+        return fb.dbMod.setDoc(fb.dbMod.doc(fb.db, "shared", "instructions"),
+                               { text: String(text || ""), by: user.id, at: Date.now() });
+      }
+      set("sharedInstr", { text: String(text || ""), by: get("session", null) || "", at: Date.now() });
+      return Promise.resolve(true);
+    },
+
+    clearSharedInstr: function () {
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        if (!api.isAdmin()) return Promise.reject(new Error("only the owner can share instructions"));
+        return fb.dbMod.deleteDoc(fb.dbMod.doc(fb.db, "shared", "instructions"));
+      }
+      del("sharedInstr");
+      return Promise.resolve(true);
+    },
+
+    loadSharedInstr: function () {
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        return fb.dbMod.getDoc(fb.dbMod.doc(fb.db, "shared", "instructions"))
+          .then(function (d) { return d && d.exists && d.exists() ? d.data() : null; });
+      }
+      return Promise.resolve(get("sharedInstr", null));
     },
 
     /* ---------------- the coach's published setup ----------------

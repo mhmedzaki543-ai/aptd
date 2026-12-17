@@ -182,6 +182,13 @@
         : tr("How you want your questions written: wording, focus, level of detail. They are sent after the fixed rules, and the fixed rules win wherever the two disagree. Kept with your account.",
              "عايز أسئلتك تتكتب إزاي: الألفاظ، التركيز، مستوى التفصيل. بتتبعت بعد القواعد الثابتة، والقواعد الثابتة هي اللي تكسب لو حصل تعارض. بتتحفظ مع حسابك.")) + "</div>" +
       '<div class="field" style="margin-block-start:12px"><textarea class="input" id="instrBox" rows="4" dir="auto" style="width:100%;font-family:inherit">' + A.esc(raw) + "</textarea></div>" +
+      ((window.Shared && A.isAdmin && A.isAdmin())
+        ? '<label class="lrow" style="cursor:pointer;margin-block-start:10px"><div class="grow"><div class="ttl">' +
+            '<input type="checkbox" data-act="instr:share"' + (Shared.instrShared() ? " checked" : "") + "> " +
+            tr("Share my instructions with everyone", "شارك تعليماتي مع الجميع") + "</div>" +
+            '<div class="meta">' + tr("On: every account sees them, read-only, labelled as coming from the coach. Off: nobody sees them.",
+                                      "مفتوح: كل الحسابات بتشوفها للقراءة بس، ومكتوب إنها من المدرب. مقفول: محدش بيشوفها.") + "</div></div></label>"
+        : "") +
       '<div class="row" style="gap:8px"><button class="btn btn-sm" data-act="instr:save">' + tr("Save", "حفظ") + "</button>" +
       '<button class="btn btn-sm btn-ghost" data-act="instr:clear">' + tr("Clear", "مسح") + "</button>" +
       '<span class="tiny muted">' + A.esc(state) + "</span></div></div>";
@@ -362,6 +369,14 @@
       }
       return;
     }
+    if (p[0] === "instr" && p[1] === "share" && window.Shared) {
+      var on = node.checked;
+      Shared.setInstrShared(on).then(function () {
+        A.toast(on ? tr("Your instructions are shared now.", "تعليماتك بقت مشتركة.") : tr("Sharing is off; nobody sees them.", "المشاركة اتقفلت؛ محدش بيشوفها."));
+        A.render();
+      });
+      return;
+    }
     if (p[0] === "acct" && p[1] === "retry" && window.Shared) {
       A.toast(tr("Trying again...", "بنجرب تاني..."));
       Shared.onLoad().then(function () { A.render(); });
@@ -421,6 +436,7 @@
       if (p[1] === "save") {
         var ibox = document.getElementById("instrBox");
         try { localStorage.setItem("aptd.instr.v1", ibox ? ibox.value : ""); } catch (e) {}
+        if (window.Shared && Shared.syncSharedInstr) { try { Shared.syncSharedInstr(); } catch (e) {} }
         A.toast(tr("Your instructions are saved.", "تعليماتك اتحفظت.")); A.render();
       }
       if (p[1] === "clear") {
