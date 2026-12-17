@@ -135,30 +135,36 @@ window.Bank = (function () {
   function me() {
     try { return (window.Store && Store.currentUser && Store.currentUser()) ? Store.currentUser().id : ""; } catch (e) { return ""; }
   }
-  /* The one file that carries the whole curriculum: the file holding the most
-     whole-curriculum questions. Everything else is somebody's own file, even
-     when its questions were made with the whole-curriculum scope, so a section
-     file can never pass itself off as the book. */
-  function curriculumFile() {
-    var counts = {};
-    items().forEach(function (q) {
-      if (!q || q.pool !== "curriculum") return;
-      var f = String(q.file || "");
-      if (!f) return;
-      counts[f] = (counts[f] || 0) + 1;
-    });
+  /* The one file that carries the whole curriculum. The book is a file, not a
+     scope: every question in it is the curriculum whether it was generated
+     with the file scope or the whole-curriculum scope, because to the person
+     that file IS the whole curriculum.
+     Which file? The one the centre named when it was sent there, if this device
+     has it; otherwise the file holding the most questions. */
+  var BOOK_NAME_KEY = "aptd.book.name.v1";
+
+  function bookName() {
+    var named = "";
+    try { named = String(localStorage.getItem(BOOK_NAME_KEY) || ""); } catch (e) { named = ""; }
+    var b = all();
+    if (named && b[named] && ((b[named].items || []).length)) return named;
     var best = "", n = 0;
-    Object.keys(counts).forEach(function (f) {
-      if (counts[f] > n || (counts[f] === n && best && f < best)) { best = f; n = counts[f]; }
+    Object.keys(b).forEach(function (f) {
+      var bucket = b[f];
+      if (!bucket || !bucket.items) return;
+      var c = bucket.items.length;
+      if (c > n) { best = f; n = c; }
     });
     return best;
   }
 
+  function curriculumFile() { return bookName(); }
+
   /* the book, and only the book, is the curriculum: both curriculum rows and
      the share filter use this one test */
   function isBookQuestion(q, book) {
-    var f = book || curriculumFile();
-    return !!q && q.pool === "curriculum" && !!f && String(q.file || "") === f;
+    var f = book || bookName();
+    return !!q && !!f && String(q.file || "") === f;
   }
 
   function poolItems(kind) {
@@ -422,5 +428,5 @@ window.Bank = (function () {
     return { added: added, skipped: skipped };
   }
 
-  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, fileAway: fileAway, removeItem: removeItem, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, curriculumFile: curriculumFile, isBookQuestion: isBookQuestion, reconcile: reconcile };
+  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, fileAway: fileAway, removeItem: removeItem, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, curriculumFile: curriculumFile, isBookQuestion: isBookQuestion, BOOK_NAME_KEY: BOOK_NAME_KEY, reconcile: reconcile };
 })();

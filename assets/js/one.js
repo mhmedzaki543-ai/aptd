@@ -263,7 +263,9 @@
     if (!f) { o.dropAsk = null; paint(); return; }
     var name = nameOf(f);
     o.files = (o.files || []).filter(function (x, k) { return k !== i; });
-    if (alsoQuestions) Bank.clearSource(name);
+    /* "delete the questions too" is a deliberate choice, so it is not stopped
+       by the book's guard */
+    if (alsoQuestions) Bank.clearSource(name, { force: true });
     if (o.sel && o.sel[name]) delete o.sel[name];
     o.dropAsk = null;
     o.message = "";

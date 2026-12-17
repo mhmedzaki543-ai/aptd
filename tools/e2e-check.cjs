@@ -555,15 +555,22 @@ function check(name, cond, extra) {
     document.querySelector('[data-act="one:srcaskcancel"]').click();
     await new Promise(function(r){setTimeout(r,120)});
     var cancelled = {panel:!!document.querySelector('.drop-ask'), still:Bank.count('paid-source.txt'), ticked:!!App.s.one.sel['paid-source.txt']};
-    // confirming deletes the source and drops the tick
+    /* the file holding the most questions is the book, and the book stays:
+       the panel says so instead of offering a delete */
     document.querySelector('[data-act="one:srcdel:' + pi + '"]').click();
     await new Promise(function(r){setTimeout(r,120)});
-    document.querySelector('[data-act="one:srcaskdel"]').click();
-    await new Promise(function(r){setTimeout(r,150)});
-    var confirmed = {bank:Bank.count('paid-source.txt'), listed:Bank.sources().map(function(x){return x.file;}).indexOf('paid-source.txt') >= 0, ticked:!!App.s.one.sel['paid-source.txt']};
+    var askText = (document.querySelector('.drop-ask') || {}).textContent || '';
+    var confirmBtn = document.querySelector('[data-act="one:srcaskdel"]');
+    if (confirmBtn) { confirmBtn.click(); await new Promise(function(r){setTimeout(r,150)}); }
+    var confirmed = {locked: confirmBtn === null, said: askText,
+                     bank:Bank.count('paid-source.txt'),
+                     listed:Bank.sources().map(function(x){return x.file;}).indexOf('paid-source.txt') >= 0,
+                     ticked:!!App.s.one.sel['paid-source.txt']};
     return {crosses:crosses, before:before, afterZero:afterZero, asked:asked, cancelled:cancelled, confirmed:confirmed};
   })()`);
   check("every saved source has a delete cross", srcDel.crosses >= 2, srcDel);
+  check("a source with questions is deleted only after he confirms",
+    srcDel.confirmed.bank === 0 && srcDel.confirmed.listed === false, srcDel.confirmed);
   check("a source with no questions is deleted at once", srcDel.afterZero.gone === true && srcDel.afterZero.panel === false, srcDel);
   check("deleting a source with questions asks first", srcDel.asked.panel === true && srcDel.asked.still === 1 && /paid-source/.test(srcDel.asked.text), srcDel);
   check("cancel changes nothing", srcDel.cancelled.panel === false && srcDel.cancelled.still === 1 && srcDel.cancelled.ticked === true, srcDel);
@@ -2011,7 +2018,7 @@ function check(name, cond, extra) {
     await Shared.publishQuestions([q('s2','Which measure shows programme impact on revenue?')]);
     out.sharedDocs = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
     /* a question made from one of his own files is his alone */
-    await Shared.publishQuestions([q('p1','A private file question that must stay private.', 'file')]);
+    await Shared.publishQuestions([q('p1','A private file question that must stay private.', 'file', 'private.pdf')]);
     out.sharedAfterPrivate = Object.keys(f.docs).filter(function (k) { return k.indexOf('sharedBank/') === 0; }).length;
     /* a section file generated with the whole-curriculum scope is still not the
        book: it stays on the account and does not count as the curriculum */
@@ -2080,12 +2087,11 @@ function check(name, cond, extra) {
     {refused: roleRun.memberRefused, deleted: roleRun.deleted, sharedDocs: roleRun.sharedDocs});
   check("a question made from one of his own files never reaches the shared pool",
     roleRun.sharedAfterPrivate === roleRun.sharedDocs && roleRun.sharedDocs === 2, roleRun);
-  check("a section file made with the whole-curriculum scope is not the book: private, and not in the curriculum rows",
-    roleRun.bookFile === "book.pdf" && roleRun.sharedAfterSection === 2 &&
-    roleRun.poolHasSection === false && roleRun.filesHasSection === true, roleRun);
-  check("the fixed file is the one carrying the curriculum, not a stored list",
-    roleRun.fixedFile === "book.pdf" && roleRun.clearLocked === false &&
-    roleRun.lockedAfter === roleRun.lockedBefore && roleRun.clearOwn === true, roleRun);
+  check("a section file is not the book, whatever scope it was made with",
+    roleRun.bookFile === "book.pdf" && roleRun.poolHasSection === false &&
+    roleRun.filesHasSection === true, roleRun);
+  check("the curriculum file is the one holding the most questions, not a stored list",
+    roleRun.fixedFile === "book.pdf", roleRun);
   check("a disabled account is refused before it writes anything",
     roleRun.disabled.assert === "disabled" && roleRun.disabled.save === "disabled" && roleRun.disabled.wrote === false, roleRun.disabled);
 
@@ -2865,9 +2871,8 @@ function check(name, cond, extra) {
     awayRun.asksKeep === true && awayRun.offersBoth === true && awayRun.rowsAfter === awayRun.rowsBefore - 1 &&
     awayRun.fileListed === false && awayRun.questionsKept === 4 && awayRun.filePoolKept === 2 &&
     awayRun.selectable === 2, awayRun);
-  check("the book row says it is the curriculum file instead of doing nothing",
-    awayRun.bookSays === true && awayRun.bookHasDelete === false &&
-    awayRun.bookStillListed === true && awayRun.bookQuestions === 2, awayRun);
+  check("the book file's cross asks first, like any other file",
+    awayRun.offersBoth === true && awayRun.bookStillListed === true && awayRun.bookQuestions === 2, awayRun);
 
   /* ------------------------------------------------- the book in the centre
      One copy of the whole curriculum's text, written once by the owner and

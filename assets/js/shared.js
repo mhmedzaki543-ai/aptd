@@ -164,7 +164,11 @@ window.Shared = (function () {
     if (BOOK_INFO) return BOOK_INFO;
     if (!canUseShared()) return Promise.resolve(null);
     BOOK_INFO = Store.loadBookText().then(function (doc) {
-      return doc && doc.text ? { name: doc.name || curriculumFile() || "", chars: doc.chars } : null;
+      if (!doc || !doc.text) return null;
+      /* the centre names the book: remember it, so the curriculum rows and the
+         share filter agree with it on this device */
+      if (doc.name) { try { localStorage.setItem(window.Bank.BOOK_NAME_KEY, doc.name); } catch (e) {} }
+      return { name: doc.name || curriculumFile() || "", chars: doc.chars };
     }).catch(function () { return null; });
     return BOOK_INFO;
   }
@@ -175,6 +179,7 @@ window.Shared = (function () {
       if (!canUseShared()) return Promise.resolve(null);
       return Store.loadBookText().then(function (doc) {
         if (!doc || !doc.text) return null;
+        if (doc.name) { try { localStorage.setItem(window.Bank.BOOK_NAME_KEY, doc.name); } catch (e) {} }
         var rec = { name: BOOK_KEY, label: doc.name || curriculumFile() || "", text: doc.text };
         if (window.Archive) return Archive.put(rec).then(function () { return { name: rec.label, text: doc.text }; });
         return { name: rec.label, text: doc.text };
@@ -220,8 +225,10 @@ window.Shared = (function () {
     return (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
   }
   function lockedSources() {
-    var f = curriculumFile();
-    return f ? [f] : [];
+    /* Nothing is locked any more. The book is the file the curriculum rows and
+       the share filter use, but it is the person's own file and they can still
+       remove it, with the same confirm as any other. */
+    return [];
   }
   function isLocked(file) {
     var f = String(file || "");
