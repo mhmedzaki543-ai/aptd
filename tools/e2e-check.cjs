@@ -1107,29 +1107,64 @@ function check(name, cond, extra) {
     var onlySum = only.reduce(function(s,d){return s+d.n;},0);
     var onlyInts = only.every(function(d){ return d.perCap.every(function(c){ return c.n === Math.floor(c.n); }); });
 
-    /* the input and the read at Start both accept 1000 and clamp above it */
+    /* the count control: a plain text field with a numeric keypad, our own
+       steppers, presets, and clamping that shows the stored value back */
     App.s.one.count = 10; App.go('builder');
     var input = document.getElementById('oneCount');
-    var max = input.getAttribute('max');
-    input.value = '1000'; input.dispatchEvent(new Event('change', {bubbles:true}));
+    var attrs = {type:input.getAttribute('type'), mode:input.getAttribute('inputmode'),
+                 pattern:input.getAttribute('pattern'), max:input.getAttribute('max')};
+    input.value = '1000'; input.dispatchEvent(new Event('input', {bubbles:true}));
     var took1000 = App.s.one.count;
-    input.value = '5000'; input.dispatchEvent(new Event('change', {bubbles:true}));
+    input.value = '5000'; input.dispatchEvent(new Event('input', {bubbles:true}));
     var clamped = App.s.one.count;
+    input.value = '37'; input.dispatchEvent(new Event('input', {bubbles:true}));
+    var typed = App.s.one.count;
+    var stillThere = document.getElementById('oneCount') === input;
+    input.value = ''; input.dispatchEvent(new Event('input', {bubbles:true}));
+    input.dispatchEvent(new Event('blur', {bubbles:true}));
+    var afterEmpty = {count:App.s.one.count, field:(document.getElementById('oneCount')||{}).value};
+    App.s.one.count = 50; App.render();
+    document.querySelector('[data-act="one:step:1"]').click();
+    var afterPlus = App.s.one.count;
+    document.querySelector('[data-act="one:step:-1"]').click();
+    var afterMinus = App.s.one.count;
+    document.querySelector('[data-act="one:step:1"]').dispatchEvent(new MouseEvent('click', {bubbles:true, shiftKey:true}));
+    var afterShift = App.s.one.count;
+    var fieldMatches = (document.getElementById('oneCount')||{}).value === String(App.s.one.count);
+    var presets = Array.prototype.map.call(document.querySelectorAll('[data-act^="one:count:"]'), function(b){ return b.getAttribute('data-act'); });
+    var stepSize = getComputedStyle(document.querySelector('.count-step')).minWidth;
+    var inputHeight = getComputedStyle(document.querySelector('.count-input')).height;
+    var css = Array.prototype.map.call(document.styleSheets, function(ss){
+      try { return Array.prototype.map.call(ss.cssRules, function(r){ return r.cssText; }).join(' '); } catch(e){ return ''; }
+    }).join(' ');
+    var noSpinner = css.indexOf('count-input::-webkit-inner-spin-button') >= 0;
     App.s.one.count = 500; App.render();
     var bigLine = document.body.textContent.indexOf('Over 200 questions') >= 0;
     App.s.one.count = 50; App.render();
     var noLine = document.body.textContent.indexOf('Over 200 questions') < 0;
     App.s.one.count = 10;
     return {plan5:plan5, plan10:plan10, plan25:plan25, plan50:plan50, plan500:plan500, plan1000:plan1000,
-            onlySum:onlySum, onlyInts:onlyInts, max:max, took1000:took1000, clamped:clamped, bigLine:bigLine, noLine:noLine};
+            onlySum:onlySum, onlyInts:onlyInts, attrs:attrs, took1000:took1000, clamped:clamped, typed:typed,
+            stillThere:stillThere, afterEmpty:afterEmpty, afterPlus:afterPlus, afterMinus:afterMinus,
+            afterShift:afterShift, fieldMatches:fieldMatches, presets:presets, stepSize:stepSize,
+            inputHeight:inputHeight, noSpinner:noSpinner, bigLine:bigLine, noLine:noLine};
   })()`);
   ["plan5","plan10","plan25","plan50","plan500","plan1000"].forEach(function (k) {
     check("the whole-curriculum plan sums exactly at " + bigRun[k].n,
       bigRun[k].sum === bigRun[k].n && bigRun[k].ints === true && bigRun[k].perCapSum === true, bigRun[k]);
   });
   check("a 1000-question single-domain plan still sums and stays integer", bigRun.onlySum === 1000 && bigRun.onlyInts === true, bigRun);
-  check("the count field allows 1000", bigRun.max === "1000" && bigRun.took1000 === 1000, bigRun);
-  check("a count above 1000 is clamped to 1000", bigRun.clamped === 1000, bigRun);
+  check("the count field is a plain numeric text field with no native spinner",
+    bigRun.attrs.type === "text" && bigRun.attrs.mode === "numeric" && bigRun.attrs.pattern === "[0-9]*" && bigRun.noSpinner === true, bigRun);
+  check("it takes 1000 and clamps anything above it", bigRun.took1000 === 1000 && bigRun.clamped === 1000, bigRun);
+  check("typing stores the value at once and keeps the field in place", bigRun.typed === 37 && bigRun.stillThere === true, bigRun);
+  check("an empty field clamps to 1 on blur and shows it back", bigRun.afterEmpty.count === 1 && bigRun.afterEmpty.field === "1", bigRun.afterEmpty);
+  check("the steppers move by one, and by ten with shift",
+    bigRun.afterPlus === 51 && bigRun.afterMinus === 50 && bigRun.afterShift === 60, bigRun);
+  check("the field always shows the stored count", bigRun.fieldMatches === true, bigRun);
+  check("the presets are 25, 50 and 100", bigRun.presets.join() === "one:count:25,one:count:50,one:count:100", bigRun.presets);
+  check("the steppers are thumb-sized on a phone",
+    parseFloat(bigRun.stepSize) >= 44 && parseFloat(bigRun.inputHeight) >= 44, {stepSize:bigRun.stepSize, inputHeight:bigRun.inputHeight});
   check("the batching note shows above 200 and not at 50", bigRun.bigLine === true && bigRun.noLine === true, bigRun);
 
   console.log("\n" + pass + " passed, " + fail + " failed");

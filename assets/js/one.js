@@ -87,8 +87,15 @@
 
       '<div class="one-row">' +
         '<div class="one-field"><label for="oneCount">' + tr("Questions", "عدد الأسئلة") + "</label>" +
-          '<div class="row" style="gap:8px"><input class="input" id="oneCount" type="number" min="1" max="1000" value="' + o.count + '" data-bind="oneCount" style="max-width:96px">' +
-            [10, 25, 50].map(function (n) { return '<button class="btn btn-sm" data-act="one:count:' + n + '">' + n + "</button>"; }).join("") +
+          '<div class="row-wrap" style="gap:8px;align-items:center">' +
+            '<div class="count-ctl">' +
+              '<button class="count-step" type="button" data-act="one:step:-1" aria-label="' + tr("One fewer", "أقل بواحد") + '" title="' + tr("One fewer (shift: ten)", "أقل بواحد (مع shift: عشرة)") + '">&minus;</button>' +
+              '<input class="input count-input" id="oneCount" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" dir="ltr" value="' + o.count + '" data-bind="oneCount" aria-label="' + tr("Number of questions", "عدد الأسئلة") + '">' +
+              '<button class="count-step" type="button" data-act="one:step:1" aria-label="' + tr("One more", "أكتر بواحد") + '" title="' + tr("One more (shift: ten)", "أكتر بواحد (مع shift: عشرة)") + '">+</button>' +
+            "</div>" +
+            '<div class="count-presets">' +
+              [25, 50, 100].map(function (n) { return '<button class="btn btn-sm" data-act="one:count:' + n + '">' + n + "</button>"; }).join("") +
+            "</div>" +
           "</div></div>" +
         '<div class="one-field"><label>' + tr("Difficulty", "الصعوبة") + "</label>" +
           '<div class="seg">' +
@@ -348,6 +355,19 @@
   };
 
   /* ---------------------------------------------------------------- start */
+  /* one place that changes the count: it clamps to 1..1000, stores the value,
+     and puts the stored value back in the field so the two never disagree */
+  function setCount(n) {
+    var v = Math.max(1, Math.min(1000, parseInt(n, 10) || 1));
+    one().count = v;
+    var box = document.getElementById("oneCount");
+    if (box && box.value !== String(v)) box.value = String(v);
+    paint();
+    return v;
+  }
+
+  A.setOneCount = setCount;
+
   A.oneStart = function () {
     var o = one();
 
@@ -843,7 +863,7 @@
     var o = one();
     var st = s.oneExam;
 
-    if (p[1] === "count") { o.count = parseInt(p[2], 10); paint(); return; }
+    if (p[1] === "count") { setCount(parseInt(p[2], 10) || 10); return; }
     if (p[1] === "level") { o.level = p[2]; paint(); return; }
     if (p[1] === "mode") { o.mode = p[2]; paint(); return; }
     if (p[1] === "out") { o.outLang = p[2]; o.message = ""; paint(); return; }
@@ -897,9 +917,15 @@
       else o.sel[src2.file] = cur;
       paint(); return;
     }
+    if (p[1] === "step") {
+      var by = parseInt(p[2], 10) || 1;
+      if (e.shiftKey) by *= 10;
+      setCount((one().count || 0) + by);
+      return;
+    }
     if (p[1] === "start") {
       var ci = document.getElementById("oneCount");
-      if (ci) { var cv = parseInt(ci.value, 10); if (!isNaN(cv)) one().count = Math.max(1, Math.min(1000, cv)); }
+      if (ci) { var cv = parseInt(String(ci.value).replace(/[^0-9]/g, ""), 10); if (!isNaN(cv)) one().count = Math.max(1, Math.min(1000, cv)); }
       A.oneStart(); return;
     }
     if (p[1] === "retry") { A.oneStart(); return; }
@@ -919,10 +945,27 @@
 
   /* the note is typed freely, so keep it on every keystroke rather than on blur */
   document.addEventListener("input", function (e) {
-    if (e.target && e.target.getAttribute && e.target.getAttribute("data-bind") === "oneNote") {
-      one().note = e.target.value || "";
+    var bind = e.target && e.target.getAttribute && e.target.getAttribute("data-bind");
+    if (bind === "oneNote") { one().note = e.target.value || ""; return; }
+    if (bind === "oneCount") {
+      /* keep only digits, and store what he has typed so far (never a re-render
+         here, or the field would lose focus and the caret) */
+      var digits = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 4);
+      if (digits !== e.target.value) e.target.value = digits;
+      var n = parseInt(digits, 10);
+      if (!isNaN(n) && n >= 1) one().count = Math.min(1000, n);
     }
   });
+
+  document.addEventListener("blur", function (e) {
+    if (!e.target || !e.target.getAttribute) return;
+    if (e.target.getAttribute("data-bind") === "oneCount") {
+      /* clamp to 1..1000 and write the clamped value back into the field */
+      var raw = String(e.target.value || "").replace(/[^0-9]/g, "");
+      var n = parseInt(raw, 10);
+      setCount(isNaN(n) ? 1 : n);
+    }
+  }, true);
 
   document.addEventListener("change", function (e) {
     var t2 = e.target;
@@ -937,10 +980,7 @@
       paint();
       return;
     }
-    if (t2.getAttribute("data-bind") === "oneCount") {
-      one().count = Math.max(1, Math.min(1000, parseInt(t2.value, 10) || 10));
-      return;
-    }
+    if (t2.getAttribute("data-bind") === "oneCount") { setCount(one().count); return; }
     if (t2.getAttribute("data-bind") === "oneTimer") { one().timer = !!t2.checked; return; }
     if (t2.getAttribute("data-bind") === "oneNote") { one().note = t2.value || ""; return; }
   });

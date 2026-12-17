@@ -706,3 +706,23 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .day-head:first-child{padding-block-start:6px}
 .day-name{font-size:13px;font-weight:750;letter-spacing:.2px}
 .day-count{font-size:12px;color:var(--muted)}
+
+/* question count: our own stepper, no native spinner, thumb-sized targets */
+.count-ctl{display:inline-flex;align-items:center;gap:6px}
+.count-step{
+  min-width:44px;height:44px;padding:0;font-size:19px;font-weight:700;line-height:1;
+  border-radius:11px;border:1px solid var(--line);background:var(--surface);color:var(--ink);
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+  -webkit-user-select:none;user-select:none;
+}
+.count-step:hover{border-color:#d3d8e0;background:var(--surface-2)}
+.count-step:active{transform:translateY(1px)}
+.count-input{
+  width:92px;height:44px;text-align:center;font-size:17px;font-weight:650;
+  font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield;
+}
+.count-input::-webkit-outer-spin-button,
+.count-input::-webkit-inner-spin-button{-webkit-appearance:none;appearance:none;margin:0}
+.count-presets{display:inline-flex;gap:6px}
+.count-presets .btn{min-height:44px;min-width:44px}
+@media (max-width:700px){ .count-input{width:76px} .count-ctl{gap:4px} }
