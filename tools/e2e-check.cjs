@@ -835,7 +835,7 @@ function check(name, cond, extra) {
     var calls = 0, prompts = [];
     window.fetch = function(url, opts){
       calls++; prompts.push(JSON.parse(opts.body).contents[0].parts[0].text);
-      var items = [{stem:'A team keeps missing its service targets after a system change and the manager asks what to check first?',
+      var items = [{stem:'A team keeps missing its service targets after a system change and the manager asks what to check first (variant ' + calls + ')?',
         options:['Confirm the performance gap','Buy a platform','Run a survey','Book a room'], answer:0,
         why:['It finds the cause first','A platform is not a diagnosis','A survey measures opinion','A room changes nothing'],
         concept:'Confirm the gap before choosing an intervention here.', keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do about it'}],
@@ -845,23 +845,31 @@ function check(name, cond, extra) {
     };
     var f = new File([body], 'scoped-book.txt', {type:'text/plain'});
 
-    /* 1. no scope set at all: it must refuse and make no request */
+    /* 1. no scope set: the whole upload is used, nothing is refused */
+    try { localStorage.removeItem('aptd.scope.v1'); } catch(e){}
+    try { Bank.clear(); } catch(e){}
     App.s.one.files=[f]; App.s.one.count=5; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='curriculum';
     App.s.exam=null; App.s.one.phase='setup'; App.s.one.message=''; App.go('builder');
-    App.oneStart();
-    await new Promise(function(r){setTimeout(r,400)});
-    var refused = {phase:App.s.one.phase, calls:calls, msg:App.s.one.message||'', exam:!!App.s.exam};
     var startDisabled = document.querySelector('[data-act="one:start"]').disabled;
+    calls = 0; prompts = [];
+    App.oneStart();
+    for (var w=0;w<80 && App.s.one.phase==='gen';w++) await new Promise(function(r){setTimeout(r,100)});
+    var noScope = {phase:App.s.one.phase, calls:calls, msg:App.s.one.message||'', built:(App.s.exam&&App.s.exam.questions.length)||0,
+                   wholeFile: prompts.some(function(p){ return p.indexOf('ASSIGNED PART ONE') >= 0 && p.indexOf('OUTSIDE SCOPE PASSAGE') >= 0; })};
+    App.s.exam=null; App.s.one.phase='setup';
 
     /* 2. a marker that is not in the file: refuse, still no request */
     try { localStorage.setItem('aptd.scope.v1', 'NOT IN THIS FILE => ALSO NOT'); } catch(e){}
+    calls = 0; prompts = [];
     App.s.one.phase='setup'; App.s.one.message=''; App.go('builder');
     App.oneStart();
     await new Promise(function(r){setTimeout(r,400)});
     var notFound = {phase:App.s.one.phase, calls:calls, msg:App.s.one.message||'', exam:!!App.s.exam};
+    App.s.exam=null;
 
     /* 3. a real scope: it generates, and the out-of-scope passage never reaches the prompt */
     try { localStorage.setItem('aptd.scope.v1', 'ASSIGNED PART ONE => OUTSIDE SCOPE PASSAGE'); } catch(e){}
+    try { Bank.clear(); } catch(e){}
     calls = 0; prompts = [];
     App.s.one.phase='setup'; App.s.one.message=''; App.go('builder');
     App.oneStart();
@@ -885,13 +893,13 @@ function check(name, cond, extra) {
 
     try { localStorage.removeItem('aptd.scope.v1'); } catch(e){}
     App.s.one.scope='part';
-    return {calls3:calls, leaked:leaked, keptIn:keptIn, built:built, examLeak:examLeak, cut:cut, openCut:openCut, openWarn:openWarn, refused:refused, startDisabled:startDisabled, notFound:notFound};
+    return {calls3:calls, leaked:leaked, keptIn:keptIn, built:built, examLeak:examLeak, cut:cut, openCut:openCut, openWarn:openWarn, noScope:noScope, startDisabled:startDisabled, notFound:notFound};
   })()`);
-  check("without a scope the whole-curriculum mode refuses and asks for one",
-    guardRun.refused.phase === "setup" && guardRun.refused.calls === 0 && /assigned parts/i.test(guardRun.refused.msg) && guardRun.refused.exam === false, guardRun);
-  check("Start is disabled in that mode until a scope is set", guardRun.startDisabled === true, guardRun);
-  check("a marker missing from the file also refuses, with no request",
-    guardRun.notFound.phase === "setup" && guardRun.notFound.calls === 0 && guardRun.notFound.exam === false, guardRun);
+  check("with no scope the whole upload is used and an exam is built",
+    guardRun.noScope.built >= 1 && guardRun.noScope.calls >= 1 && guardRun.noScope.wholeFile === true, guardRun.noScope);
+  check("Start is enabled once a file is chosen, no scope needed", guardRun.startDisabled === false, guardRun);
+  check("a marker missing from the file still refuses, with no request",
+    guardRun.notFound.phase === "setup" && guardRun.notFound.calls === 0 && guardRun.notFound.exam === false && /None of the assigned parts/i.test(guardRun.notFound.msg || ""), guardRun.notFound);
   check("out-of-scope text never reaches the prompt", guardRun.leaked === false && guardRun.keptIn === true && guardRun.calls3 >= 1, guardRun);
   check("out-of-scope text never reaches the generated exam", guardRun.examLeak === false, guardRun);
   check("in-scope material still generates an exam", guardRun.built >= 1, guardRun);
@@ -1050,6 +1058,42 @@ function check(name, cond, extra) {
   check("flipping back restores the original words", /^Half the group stopped taking notes/.test(flipRun.backStem || ""), flipRun);
   check("flipping back costs no model call", flipRun.callsAfterBack === flipRun.callsAfterFlip, flipRun);
   check("flipping again reuses the cache", flipRun.callsFinal === flipRun.callsAfterBack && /^AR: /.test(flipRun.againStem || ""), flipRun);
+
+  // --- the plan follows what the uploaded file actually covers ---
+  const covRun = await evalJs(`(function(){
+    var one = Engine.coverageOf('Statement 2.1.3 covers needs analysis. Then 2.4.1 and 2.5.2 follow.');
+    var two = Engine.coverageOf('Statement 1.2.1 opens, then 2.1.4, and 3.2.1 closes.');
+    var twoOnly = Engine.coverageOf('Statement 1.2.1 opens and 2.1.4 closes.');
+    var pTwoOnly = Engine.planFor(10, twoOnly);
+    var none = Engine.coverageOf('A file with no statement codes in it at all.');
+    var pOnly2 = Engine.planFor(10, one);
+    var pTwo = Engine.planFor(10, two);
+    var pNone = Engine.planFor(10, none);
+    function sum(p){ return p.reduce(function(s,x){ return s + x.n; }, 0); }
+    function caps(p){ var o={}; p.forEach(function(d){ d.perCap.forEach(function(c){ o[c.cap]=c.n; }); }); return o; }
+    return {
+      oneDomains: one.domains, oneCaps: one.caps,
+      twoDomains: two.domains,
+      noneDomains: none.domains.length,
+      only2: {domains: pOnly2.map(function(d){return d.domain;}), sum: sum(pOnly2), caps: caps(pOnly2)},
+      mixed: {n: pTwo.map(function(d){return [d.domain, d.n];}), sum: sum(pTwo)},
+      twoOnly: {domains: twoOnly.domains, n: pTwoOnly.map(function(d){return [d.domain, d.n];}), sum: sum(pTwoOnly)},
+      plain: {n: pNone.map(function(d){return [d.domain, d.n];}), sum: sum(pNone)}
+    };
+  })()`);
+  check("it reads the domains a file covers from its statement codes",
+    covRun.oneDomains.join() === "professional" && covRun.twoDomains.join() === "personal,professional,organizational", covRun);
+  check("a file with one domain's parts gets all the questions in that domain",
+    covRun.only2.domains.join() === "professional" && covRun.only2.sum === 10, covRun.only2);
+  check("the domain share is split across the areas that file covers",
+    Object.keys(covRun.only2.caps).sort().join() === "2.1,2.4,2.5" && covRun.only2.caps["2.1"] + covRun.only2.caps["2.4"] + covRun.only2.caps["2.5"] === 10, covRun.only2);
+  check("the full blueprint still holds when all three domains are present",
+    covRun.mixed.sum === 10 && covRun.mixed.n.map(function(x){return x[1];}).join() === "2,5,3", covRun.mixed);
+  check("two domains present get 20/50 of the count, and it still sums",
+    covRun.twoOnly.domains.join() === "personal,professional" && covRun.twoOnly.sum === 10 &&
+    covRun.twoOnly.n.map(function(x){return x[1];}).join() === "2,8", covRun.twoOnly);
+  check("a file with no codes falls back to the full 20/50/30 blueprint",
+    covRun.noneDomains === 0 && covRun.plain.sum === 10 && covRun.plain.n.length === 3, covRun.plain);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

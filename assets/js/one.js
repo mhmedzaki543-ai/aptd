@@ -74,7 +74,7 @@
           (o.scope !== "curriculum" ? "" :
             '<div class="tiny muted" style="margin-block:6px 12px">' + A.esc((function () {
               var sc = scopeParts();
-              if (!sc.parts.length) return tr("Assigned parts are not set, so this mode cannot run yet. Set them in Settings.", "الأجزاء مش محددة، فالوضع ده مش هيشتغل لسه. حددها في الإعدادات.");
+              if (!sc.parts.length) return tr("The whole file you upload, split 20/50/30 across the domains and areas it contains.", "الملف اللي رفعته كله، متقسم 20/50/30 على المجالات والأجزاء اللي فيه.");
               return tr("Exam scope: " + sc.parts.length + " assigned part(s) of the book.", "المجال: " + sc.parts.length + " جزء محدد من الكتاب.") +
                 (scopeOpenEnd(sc.parts) ? tr(" " + scopeOpenEnd(sc.parts) + " have no end marker, so they run on to the next assigned part.", " " + scopeOpenEnd(sc.parts) + " ملهمش علامة نهاية، فبيمتدوا للجزء المحدد اللي بعدهم.") : "");
             })()) + "</div>") +
@@ -117,8 +117,7 @@
           '<button class="btn" data-act="gem:save">' + tr("Save", "حفظ") + "</button></div></div>") +
 
       '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' +
-        (((o.src === "saved") ? Object.keys(o.sel || {}).length
-          : (o.scope === "curriculum" ? (o.files && o.files.length && scopeParts().parts.length) : (o.files && o.files.length))) ? "" : " disabled") + ">" +
+        (((o.src === "saved") ? Object.keys(o.sel || {}).length : (o.files && o.files.length)) ? "" : " disabled") + ">" +
         tr("Start", "ابدأ") + "</button>" +
 
       '<div class="one-foot">' +
@@ -567,38 +566,39 @@
     var all = [], failed = [];
     var whole = (texts || []).map(function (t) { return t.text || ""; }).join("\n\n");
     var sc = scopeParts();
-    /* His scope is the only source. Without it there is no whole-curriculum
-       exam: no fallback to the whole file, ever. */
-    if (!sc.parts.length) {
-      o.phase = "setup";
-      o.message = tr("The whole-curriculum exam needs the assigned parts first. Set them in Settings under \"Assigned parts of the book\".",
-                     "اختبار المنهج كله محتاج أجزاء المنهج الأول. حددها في الإعدادات تحت \"أجزاء المنهج المطلوبة\".");
-      o.refused = true;
-      paint();
-      return Promise.resolve({ items: [], failed: [], refused: true });
+    /* The uploaded file is the source. Assigned-parts markers are optional: he
+       uploads only his parts, so nothing is sliced and nothing is refused.
+       When markers are set (someone uploaded the full book) they still slice. */
+    var source = whole;
+    if (sc.parts.length) {
+      var scoped = applyScope(whole, sc.parts);
+      if (!scoped) {
+        o.phase = "setup";
+        o.message = tr("None of the assigned parts were found in this file, so nothing is generated. Clear the assigned-parts box, or check its markers against the file you uploaded.",
+                       "مفيش جزء من الأجزاء المحددة موجود في الملف ده، فمفيش توليد. امسح خانة الأجزاء المحددة، أو راجع علاماتها مع الملف اللي رفعته.");
+        o.refused = true;
+        paint();
+        return Promise.resolve({ items: [], failed: [], refused: true });
+      }
+      source = scoped;
+      o.scopeState = tr("Scope: " + sc.parts.length + " assigned part(s) only.", "المجال: " + sc.parts.length + " جزء محدد بس.") +
+        (scopeOpenEnd(sc.parts) ? tr(" " + scopeOpenEnd(sc.parts) + " part(s) have no end marker.", " " + scopeOpenEnd(sc.parts) + " جزء ملهمش علامة نهاية.") : "");
+    } else {
+      o.scopeState = tr("Scope: the whole file you uploaded.", "المجال: الملف اللي رفعته كله.");
     }
-    var scoped = applyScope(whole, sc.parts);
-    if (!scoped) {
-      o.phase = "setup";
-      o.message = tr("None of the assigned parts were found in this file, so nothing is generated. Check the scope markers against the file you uploaded.",
-                     "مفيش جزء من الأجزاء المحددة موجود في الملف ده، فمفيش توليد. راجع علامات الأجزاء مع الملف اللي رفعته.");
-      o.refused = true;
-      paint();
-      return Promise.resolve({ items: [], failed: [], refused: true });
-    }
-    o.scopeState = tr("Scope: " + sc.parts.length + " assigned part(s) only.", "المجال: " + sc.parts.length + " جزء محدد بس.") +
-      (scopeOpenEnd(sc.parts) ? tr(" " + scopeOpenEnd(sc.parts) + " part(s) have no end marker.", " " + scopeOpenEnd(sc.parts) + " جزء ملهمش علامة نهاية.") : "");
-    var cs = Gemini.chunks(scoped, 6000);
+    var cov = Engine.coverageOf(source);
+    o.coverage = cov;
+    var cs = Gemini.chunks(source, 6000);
     if (!cs.length) {
       o.phase = "setup";
       o.message = tr("No readable text in those files.", "مفيش نص مقروء في الملفات دي.");
       paint();
       return Promise.resolve();
     }
-    var plan = Engine.planFor(o.count);
+    var plan = Engine.planFor(o.count, cov);
     o.plan = plan;
     var want = {};
-    Engine.planTargets(o.count).forEach(function (t) { want[t.cap] = t.n; });
+    Engine.planTargets(o.count, cov).forEach(function (t) { want[t.cap] = t.n; });
     var fileLabel = (o.files || []).map(function (f) { return f.name; }).join(" + ").slice(0, 160);
     var chain = Promise.resolve();
 

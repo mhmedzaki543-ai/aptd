@@ -35,11 +35,11 @@
     var parts = (window.EXAM_SCOPE && window.EXAM_SCOPE.parts) || [];
     var state = raw.trim()
       ? tr(raw.trim().split("\n").filter(function (x) { return x.trim(); }).length + " assigned part(s) set here.", "فيه أجزاء محددة هنا.")
-      : (parts.length ? tr(parts.length + " assigned part(s) come from the build.", "فيه أجزاء محددة من الملف.") : tr("Not set: the whole-curriculum exam cannot start until you set them.", "مش محدد: اختبار المنهج كله مش هيبدأ غير لما تحددها."));
+      : (parts.length ? tr(parts.length + " assigned part(s) come from the build.", "فيه أجزاء محددة من الملف.") : tr("Not set, which is fine: the whole file you upload is used.", "مش محدد، وده عادي: بيستخدم الملف اللي رفعته كله."));
     var openLines = raw.trim().split("\n").filter(function (x) { return x.trim() && x.indexOf("=>") < 0; }).length;
     return '<div class="card"><div class="card-title">' + tr("Assigned parts of the book", "أجزاء المنهج المطلوبة") + "</div>" +
-      '<div class="card-sub">' + tr("One part per line, as: first words of the part => first words of the next part. The whole-curriculum exam is generated from these only.",
-                                     "جزء في كل سطر: أول كلمات الجزء => أول كلمات الجزء اللي بعده. اختبار المنهج كله بيتولّد من دول بس.") + "</div>" +
+      '<div class="card-sub">' + tr("Optional. Leave it empty when you upload only your assigned parts: the whole file is used and the questions are split 20/50/30 across the domains and areas it contains. Fill it only when you upload the full book: one part per line, as first words of the part => first words of the next part.",
+                                     "اختياري. سيبه فاضي لو بترفع أجزاءك المحددة بس: بيستخدم الملف كله والأسئلة بتتقسم 20/50/30 على المجالات والأجزاء اللي فيه. املأه بس لو رفعت الكتاب كامل: جزء في كل سطر، أول كلمات الجزء => أول كلمات الجزء اللي بعده.") + "</div>" +
       '<div class="field" style="margin-block-start:12px"><textarea class="input" id="scopeBox" rows="4" dir="auto" style="width:100%;font-family:inherit">' + A.esc(raw) + "</textarea></div>" +
       '<div class="row" style="gap:8px"><button class="btn btn-sm" data-act="scope:save">' + tr("Save", "حفظ") + "</button>" +
       '<button class="btn btn-sm btn-ghost" data-act="scope:clear">' + tr("Clear", "مسح") + "</button>" +

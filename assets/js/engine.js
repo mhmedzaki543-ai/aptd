@@ -216,11 +216,20 @@ window.Engine = (function () {
      an even spread across its areas, because the outline gives percentages
      only at domain level. Every count is an integer and the plan sums exactly
      to the number asked for. */
-  function planFor(count) {
+  function planFor(count, coverage) {
     var wanted = Math.max(1, Math.min(200, parseInt(count, 10) || 10));
-    var totalW = DOMAINS.reduce(function (s, d) { return s + d.weight; }, 0) || 1;
-    var plan = DOMAINS.map(function (d) {
-      return { domain: d.id, weight: d.weight, n: Math.floor(wanted * d.weight / totalW), caps: d.caps.slice() };
+    /* the blueprint only applies to what the material actually covers: a file
+       holding one domain's parts is not asked for the other two */
+    var cov = coverage || {};
+    var present = cov.domains || [];
+    var use = DOMAINS.filter(function (d) { return !present.length || present.indexOf(d.id) >= 0; });
+    if (!use.length) use = DOMAINS.slice();
+    var totalW = use.reduce(function (s, d) { return s + d.weight; }, 0) || 1;
+    var plan = use.map(function (d) {
+      var caps = (cov.caps && cov.caps.length)
+        ? d.caps.filter(function (c) { return cov.caps.indexOf(c) >= 0; })
+        : [];
+      return { domain: d.id, weight: d.weight, n: Math.floor(wanted * d.weight / totalW), caps: caps.length ? caps : d.caps.slice() };
     });
     var assigned = plan.reduce(function (s, a) { return s + a.n; }, 0);
     var rest = wanted - assigned;
@@ -235,10 +244,27 @@ window.Engine = (function () {
     return plan;
   }
 
+  /* which areas and domains the uploaded text covers, read from the statement
+     codes in it (2.1, 3.2.4, ...). An empty result means the whole blueprint. */
+  function coverageOf(text) {
+    var body = String(text || "");
+    var caps = {}, m;
+    var re = /\b([1-3])\.(\d{1,2})(?:\.\d{1,2})?\b/g;
+    while ((m = re.exec(body))) {
+      var cap = m[1] + "." + m[2];
+      if (CAP_DOMAIN[cap]) caps[cap] = 1;
+    }
+    var found = Object.keys(caps).sort();
+    var domains = DOMAINS.filter(function (d) {
+      return d.caps.some(function (c) { return caps[c]; });
+    }).map(function (d) { return d.id; });
+    return { caps: found, domains: domains };
+  }
+
   /* the same plan as a flat list of {cap, domain, n} targets, zeros dropped */
-  function planTargets(count) {
+  function planTargets(count, coverage) {
     var out = [];
-    planFor(count).forEach(function (d) {
+    planFor(count, coverage).forEach(function (d) {
       d.perCap.forEach(function (c) {
         if (c.n > 0) out.push({ cap: c.cap, domain: d.domain, n: c.n });
       });
@@ -383,6 +409,6 @@ window.Engine = (function () {
     domainOf: domainOf, domainMeta: domainMeta, domainName: domainName, domainColor: domainColor,
     capName: capName, fmtClock: fmtClock, shuffle: shuffle, shuffled: shuffled,
     canonicalOids: canonicalOids, variantMap: variantMap, relabel: relabel, setExamLang: setExamLang,
-    buildExam: buildExam, score: score, planFor: planFor, planTargets: planTargets, recommendations: recommendations, coverage: coverage
+    buildExam: buildExam, score: score, planFor: planFor, planTargets: planTargets, coverageOf: coverageOf, recommendations: recommendations, coverage: coverage
   };
 })();

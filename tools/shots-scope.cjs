@@ -33,22 +33,21 @@ const getJson = (path) => new Promise((res, rej) => {
   await send("Page.navigate", { url: "http://127.0.0.1:8765/index.html?lang=en" }); await sleep(1600);
 
   // Settings: a scope with one closed part and one open part
-  await evalJs("localStorage.setItem('aptd.scope.v1','PART ONE => PART TWO\\nPART THREE'); App.go('settings')");
+  await evalJs("localStorage.removeItem('aptd.scope.v1'); App.go('settings')");
   await sleep(500);
+  await shot("scope-settings-optional-1280-en.png");
+  await evalJs("localStorage.setItem('aptd.scope.v1','PART ONE => PART TWO\\nPART THREE'); App.go('settings')");
+  await sleep(400);
   await shot("scope-settings-warn-1280-en.png");
 
   // the whole-curriculum mode with no scope: Start disabled, plain message
-  await evalJs("localStorage.removeItem('aptd.scope.v1'); App.s.one.scope='curriculum'; App.s.one.phase='setup'; App.s.one.message=''; App.s.one.files=[new File(['PART ONE\\nTraining needs analysis.\\nPART TWO\\nEvaluation.'],'book.txt',{type:'text/plain'})]; Gemini.setKey('k'); App.go('builder')");
-  await sleep(400);
-  await evalJs("App.oneStart()");
-  await sleep(700);
-  await shot("scope-refusal-1280-en.png");
+  await evalJs("localStorage.removeItem('aptd.scope.v1'); App.s.one.scope='curriculum'; App.s.one.phase='setup'; App.s.one.message=''; App.s.one.files=[new File(['1.1.1 Needs analysis.\\n2.1.1 Closing the gap.\\n3.1.1 Strategy.'],'assigned.pdf',{type:'text/plain'})]; Gemini.setKey('k'); App.go('builder')");
+  await sleep(500);
+  await shot("scope-wholefile-1280-en.png");
 
   await evalJs("App.setLang('ar'); App.go('builder')");
   await sleep(600);
-  await evalJs("App.oneStart()");
-  await sleep(700);
-  await shot("scope-refusal-1280-ar.png");
+  await shot("scope-wholefile-1280-ar.png");
   await evalJs("App.go('settings')");
   await sleep(500);
   await shot("scope-settings-warn-1280-ar.png");
