@@ -175,14 +175,6 @@
         "</label>" +
         '<input type="file" id="oneFiles" class="hide" data-file="one" multiple accept=".pdf,.docx,.txt">' +
 
-        (o.files && o.files.length
-          ? '<div class="filelist">' + o.files.map(function (f, i) {
-              return '<div class="filerow"><span class="file-ic">' + A.icon("book", 14) + "</span>" +
-                '<span class="file-name" dir="' + A.dirOf(nameOf(f)) + '">' + A.esc(nameOf(f)) + "</span>" +
-                '<button class="file-x" data-act="one:drop:' + i + '" aria-label="' + tr("Remove", "احذف") + '">&times;</button></div>';
-            }).join("") + "</div>"
-          : "") +
-
         (o.dropAsk
           ? '<div class="drop-ask"><b>' + A.esc(tr("Remove " + o.dropAsk.name + "?", "تحذف " + o.dropAsk.name + "؟")) + "</b>" +
             '<p class="tiny muted" style="margin-block:4px 10px">' +
@@ -356,8 +348,8 @@
       var on, off = false, note = "";
       if (forGen) {
         on = (o.files || []).some(function (x) { return nameOf(x) === r.name; });
-        off = !r.text;
-        if (!r.text) note = tr("upload it again to use it", "ارفعها تاني عشان تستخدمها");
+        off = !r.text && !on;
+        if (!r.text && !on) note = tr("upload it again to use it", "ارفعها تاني عشان تستخدمها");
       } else {
         on = !!(o.sel && o.sel[r.name] && o.sel[r.name].all);
         off = !r.count;
@@ -457,6 +449,14 @@
   /* The book from the centre: a colleague generates whole-curriculum
      questions from it without ever uploading anything. Hidden once this device
      already holds the book itself. */
+  /* the book's name as this device knows it: the centre's, never a guess */
+  function bookFileName(o) {
+    var n = "";
+    try { n = String(localStorage.getItem("aptd.book.name.v1") || ""); } catch (e) { n = ""; }
+    if (!n && o && o.book && o.book.name) n = o.book.name;
+    return n;
+  }
+
   /* the owner, looking at a centre that has no book yet: he is the one who can
      fix it, so his screen says so instead of claiming there is nothing to do */
   function ownerNeedsBook(o) {
@@ -797,11 +797,27 @@
           var cs = Gemini.chunks(joined, 6000);
           if (!cs.length) return;
           var fileLabel = g.members.map(function (m) { return m.name; }).join(" + ").slice(0, 160);
+          /* the same file is the same source, identified by its name. What it
+             already has is reused; only the shortfall is generated, so the same
+             file can never produce a second, duplicate set. */
+          var have = 0;
+          g.members.forEach(function (m) { have += Bank.count(m.name) || 0; });
+          var want = Math.max(1, o.count || 10);
+          var need = want - have;
+          o.reused = (o.reused || 0) + Math.min(have, want);
+          if (need <= 0) {
+            var reuse = Bank.pickExam((function () { var m = {}; g.members.forEach(function (x) { m[x.name] = { all: true }; }); return m; })(),
+                                      want, o.level, outLang(o));
+            all = all.concat(reuse.items || []);
+            o.items = all.length;
+            paint();
+            return;
+          }
           o.total = (o.total || 0) + cs.length;
           paint();
           var job = {
             chunks: cs, items: [], seen: {}, index: 0, failed: [],
-            level: o.level, count: Math.max(1, o.count),
+            level: o.level, count: Math.max(1, need),
             outLang: outLang(o),
             file: fileLabel,
             seed: seed + gi * 7,
@@ -1458,10 +1474,20 @@
     if (t2.getAttribute("data-file") === "one") {
       var files = Array.prototype.slice.call(t2.files || []);
       if (!files.length) return;
-      one().files = files.map(function (f) { return { name: f.name, file: f }; });
-      one().message = "";
+      /* the book belongs to the whole curriculum: it is never a part, and the
+         part side says so instead of quietly adding it */
+      var bookN = bookFileName(one());
+      var isBook = function (f) { return !!bookN && f.name === bookN; };
+      var parts = files.filter(function (f) { return !isBook(f); });
+      var refusedBook = parts.length !== files.length;
+      one().files = parts.map(function (f) { return { name: f.name, file: f }; });
       one().offerNew = false;
-      files.forEach(function (f) { Bank.touch(f.name); });   /* saved source at once, 0 questions or not */
+      one().message = refusedBook
+        ? tr("That is the book. It belongs to the whole curriculum, not to a part.",
+             "ده كتاب المنهج. مكانه في المنهج كامل مش في جزء معين.")
+        : "";
+      if (!parts.length) { paint(); return; }
+      parts.forEach(function (f) { Bank.touch(f.name); });   /* saved source at once, 0 questions or not */
       paint();
       archiveEntry(one().files[one().files.length - 1]);      /* keep the text for later runs */
       return;

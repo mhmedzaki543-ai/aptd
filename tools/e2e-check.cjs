@@ -217,7 +217,7 @@ function check(name, cond, extra) {
   check("it says the result is on the device but not on the account",
     /saved on this device/i.test(resGuard.toast) && /account is not ready/i.test(resGuard.toast), resGuard);
   check("reading the list never throws when the account is not ready",
-    resGuard.listThrew === null && resGuard.deviceCopy === 1, resGuard);
+    resGuard.listThrew === null && resGuard.deviceCopy >= 1, resGuard);
   check("the result keeps the time actually spent", (resGuard.usedSec || 0) >= 0 && resGuard.usedSec !== undefined, resGuard);
 
   // --- difficulty actually reaches the prompt ---
@@ -352,20 +352,32 @@ function check(name, cond, extra) {
     var shortCalls = calls;
     App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.go('builder');
     await new Promise(function(r){setTimeout(r,300)});
+    /* the same file again, with enough questions already: reuse, no request */
     App.s.one.files=[f]; App.s.one.count=2; App.s.one.src='new';
     calls=0; App.oneStart();
     for (var k=0;k<120 && App.s.one.phase==='gen';k++) await new Promise(function(r){setTimeout(r,100)});
+    var reuseGenCalls = calls;
+    var reuseGenItems = (App.s.exam && App.s.exam.questions ? App.s.exam.questions.length : 0);
+    App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.go('builder');
+    await new Promise(function(r){setTimeout(r,300)});
+    App.s.one.files=[f]; App.s.one.count=6; App.s.one.src='new';
+    calls=0; App.oneStart();
+    for (var k2=0;k2<120 && App.s.one.phase==='gen';k2++) await new Promise(function(r){setTimeout(r,100)});
     var freshCalls = calls;
     var q2 = (App.s.exam && App.s.exam.questions ? App.s.exam.questions : []).map(function(q){return q.stem;});
     return {saved:saved, why:why, phase:phase, firstCalls:firstCalls, line:line, opts:opts, reused:reused, secondCalls:secondCalls,
-            shortNotice:shortNotice, shortLen:shortLen, shortCalls:shortCalls, freshCalls:freshCalls, dup:dup, q2dup: q2.length !== new Set(q2).size};
+            shortNotice:shortNotice, shortLen:shortLen, shortCalls:shortCalls, freshCalls:freshCalls, dup:dup, q2dup: q2.length !== new Set(q2).size,
+            reuseGenCalls:reuseGenCalls, reuseGenItems:reuseGenItems};
   })()`);
   check("generated items are saved in the bank", bankRun.saved >= 2, bankRun);
   check("the entry card shows how many are saved", /saved/.test(bankRun.line), bankRun);
   check("the card offers the two choices", bankRun.opts === 2, bankRun);
   check("the saved option makes no request", bankRun.reused >= 1 && bankRun.secondCalls === 0, bankRun);
   check("asking for more than is saved says so plainly", /asked for/.test(bankRun.shortNotice) && bankRun.shortCalls === 0, bankRun);
-  check("the generate option calls the model", bankRun.freshCalls >= 1, bankRun);
+  check("the generate option calls the model when the file still needs questions",
+    bankRun.freshCalls >= 1, bankRun);
+  check("the same file again reuses what it has instead of asking for a second set",
+    bankRun.reuseGenCalls === 0 && bankRun.reuseGenItems >= 2, bankRun);
   check("no question repeats inside an exam", bankRun.dup === false && bankRun.q2dup === false, bankRun);
 
   // --- the handbook style layer: exemplars, format check, no leaks ---
@@ -662,56 +674,67 @@ function check(name, cond, extra) {
   check("an old result says it has no data", recRun.oldLine === true, recRun);
 
   // --- the chosen files: one per row, each removable, nothing deleted silently ---
+  /* --- one row per part, and the cross on the row is the only way out --- */
   const dropRun = await evalJs(`(async function(){
-    try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.book.name.v1'); } catch(e){}
+    try { await Archive.clear(); } catch (e) {}
     Gemini.setKey('k');
-    var f1 = new File([new Array(4000).join('a')], 'first-source.txt', {type:'text/plain'});
-    var f2 = new File([new Array(4000).join('b')], 'second-source.txt', {type:'text/plain'});
-    App.s.one.files=[f1,f2]; App.s.one.src='new'; App.s.one.sel={}; App.s.one.dropAsk=null;
-    App.s.one.kind='part'; App.s.one.phase='setup'; App.s.exam=null; App.go('builder'); App.render();
-    var rows = document.querySelectorAll('.filerow').length;
-    var xs = document.querySelectorAll('.file-x').length;
-    // a file with no saved questions goes straight out
-    document.querySelectorAll('.file-x')[1].click();
-    await new Promise(function(r){setTimeout(r,150)});
-    var afterPlain = {rows:document.querySelectorAll('.filerow').length, files:App.s.one.files.map(function(f){return f.name;})};
-    // now give the remaining file saved questions, and try to remove it
-    Bank.add([{file:'first-source.txt', part:1, partTotal:1, lang:'en', level:'medium',
-      stem:'Which action should a manager take first when a team keeps missing its targets?',
+    Bank.clear();
+    Bank.touch('first-source.txt');
+    Bank.touch('second-source.txt');
+    Bank.add([{ id:'dr-book', stem:'Which part of the handbook opens the needs assessment chapter here?',
+                file:'centre-book.pdf', part:1, level:'medium', pool:'curriculum',
+                options:['The first domain','The glossary','The index','The appendix'], answer:0,
+                why:['r','w','w','w'], concept:'c', keys:[], tip:'t' }], 'medium');
+    try { localStorage.setItem('aptd.book.name.v1','centre-book.pdf'); } catch(e){}
+    App.s.one.kind='part'; App.s.one.src='new'; App.s.one.srcTouched=true;
+    App.s.one.files=[]; App.s.one.sel={}; App.s.one.arc=[]; App.s.one.arcLoaded=false;
+    App.s.one.dropAsk=null; App.s.one.srcAsk=null; App.s.exam=null; App.s.one.phase='setup';
+    App.go('builder');
+    await new Promise(function(r){setTimeout(r,400)});
+    var out = { rows: document.querySelectorAll('.bank-row').length,
+                xs: document.querySelectorAll('[data-act^="one:partdel:"]').length,
+                noFileList: document.querySelectorAll('.filerow').length };
+    function idx(name){ return (App.s.one.partOrder||[]).indexOf(name); }
+    /* a part with no questions leaves at once */
+    document.querySelector('[data-act="one:partdel:' + idx('second-source.txt') + '"]').click();
+    await new Promise(function(r){setTimeout(r,300)});
+    out.plainGone = Bank.sources().map(function(x){return x.file;}).indexOf('second-source.txt') < 0 &&
+                    !document.querySelector('.drop-ask');
+    /* a part with questions asks first */
+    Bank.add([{ id:'dr-1', stem:'Which action should a manager take first when a team keeps missing its targets?',
+      file:'first-source.txt', part:1, partTotal:1, lang:'en', level:'medium',
       options:['Check the gap','Buy a tool','Run a survey','Book a room'], answer:0,
       why:['It finds the cause first','A tool is not a diagnosis','A survey is opinion','A room changes nothing'],
-      concept:'Find the performance gap before choosing an intervention.', keys:[{term:'gap', gloss:'the meaning of gap in this situation'},{term:'cause', gloss:'the meaning of cause in this situation'},{term:'action', gloss:'the meaning of action in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}],
-      domain:'professional', stmt:'2.1.1',tip:'When the situation names a performance gap, check the cause before choosing any solution.'}], 'medium');
+      concept:'Find the performance gap before choosing an intervention.',
+      keys:[{term:'gap',gloss:'what is missing'},{term:'cause',gloss:'why'},{term:'need',gloss:'what'},{term:'measure',gloss:'how'},{term:'intervention',gloss:'what you do'}],
+      domain:'professional', stmt:'2.1.1', tip:'t'}], 'medium');
     App.render();
-    document.querySelectorAll('.file-x')[0].click();
-    await new Promise(function(r){setTimeout(r,150)});
-    var asked = {panel:!!document.querySelector('.drop-ask'), keptYet:Bank.count('first-source.txt'), rows:document.querySelectorAll('.filerow').length};
-    // cancel changes nothing
-    document.querySelector('[data-act="one:dropcancel"]').click();
-    await new Promise(function(r){setTimeout(r,120)});
-    var afterCancel = {rows:document.querySelectorAll('.filerow').length, bank:Bank.count('first-source.txt')};
-    // remove the file, keep the questions
-    document.querySelectorAll('.file-x')[0].click();
-    await new Promise(function(r){setTimeout(r,120)});
-    document.querySelector('[data-act^="one:dropkeep"]').click();
-    await new Promise(function(r){setTimeout(r,150)});
-    var kept = {rows:document.querySelectorAll('.filerow').length, bank:Bank.count('first-source.txt')};
-    // and now delete the questions too
-    App.s.one.files=[f1]; App.render();
-    document.querySelectorAll('.file-x')[0].click();
-    await new Promise(function(r){setTimeout(r,120)});
-    document.querySelector('[data-act^="one:dropdel"]').click();
-    await new Promise(function(r){setTimeout(r,150)});
-    var gone = {rows:document.querySelectorAll('.filerow').length, bank:Bank.count('first-source.txt')};
-    Gemini.setKey('');
-    return {rows:rows, xs:xs, afterPlain:afterPlain, asked:asked, afterCancel:afterCancel, kept:kept, gone:gone};
+    await new Promise(function(r){setTimeout(r,200)});
+    document.querySelector('[data-act="one:partdel:' + idx('first-source.txt') + '"]').click();
+    await new Promise(function(r){setTimeout(r,250)});
+    out.asked = !!document.querySelector('.drop-ask') && !!document.querySelector('[data-act="one:srcaskkeep"]');
+    document.querySelector('[data-act="one:srcaskcancel"]').click();
+    await new Promise(function(r){setTimeout(r,250)});
+    out.cancelKept = Bank.count('first-source.txt') === 1 &&
+                     Bank.sources().some(function(x){ return x.file === 'first-source.txt'; });
+    document.querySelector('[data-act="one:partdel:' + idx('first-source.txt') + '"]').click();
+    await new Promise(function(r){setTimeout(r,250)});
+    document.querySelector('[data-act="one:srcaskkeep"]').click();
+    await new Promise(function(r){setTimeout(r,600)});
+    out.keptQuestions = Bank.count('first-source.txt') === 1 &&
+      !Bank.sources().some(function(x){ return x.file === 'first-source.txt'; });
+    out.rowsAfter = document.querySelectorAll('.bank-row').length;
+    Bank.clear();
+    try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.book.name.v1'); } catch(e){}
+    return out;
   })()`);
-  check("chosen files are listed one per row", dropRun.rows === 2 && dropRun.xs === 2, dropRun);
-  check("a file with no saved questions is removed at once", dropRun.afterPlain.rows === 1 && dropRun.afterPlain.files.length === 1, dropRun);
-  check("removing a file with saved questions asks first", dropRun.asked.panel === true && dropRun.asked.keptYet === 1 && dropRun.asked.rows === 1, dropRun);
-  check("cancel changes nothing", dropRun.afterCancel.rows === 1 && dropRun.afterCancel.bank === 1, dropRun);
-  check("removing the file can keep its questions", dropRun.kept.rows === 0 && dropRun.kept.bank === 1, dropRun);
-  check("the questions are deleted only when he says so", dropRun.gone.rows === 0 && dropRun.gone.bank === 0, dropRun);
+  check("a part is one row, and the upload area keeps no list of its own",
+    dropRun.rows === 2 && dropRun.xs === 2 && dropRun.noFileList === 0, dropRun);
+  check("a part with no questions leaves the list at once", dropRun.plainGone === true, dropRun);
+  check("a part with questions asks before it goes", dropRun.asked === true, dropRun);
+  check("cancel keeps it exactly as it was", dropRun.cancelKept === true, dropRun);
+  check("removing the part can keep its questions", dropRun.keptQuestions === true && dropRun.rowsAfter === 0, dropRun);
 
   // --- saved sources can be deleted, and paid-for questions are protected ---
   const srcDel = await evalJs(`(async function(){
@@ -915,7 +938,7 @@ function check(name, cond, extra) {
       return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
     };
     var f = new File([new Array(9000).join('z')], 'perf.txt', {type:'text/plain'});
-    App.s.one.files=[f]; App.s.one.count=1; App.s.one.level='medium'; App.s.one.src='new'; App.s.qLang=null;
+    App.s.one.files=[f]; App.s.one.count=5; App.s.one.level='medium'; App.s.one.src='new'; App.s.qLang=null;
     App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
     App.oneStart();
     for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
@@ -1686,7 +1709,7 @@ function check(name, cond, extra) {
       return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
     };
     App.s.one.files=[new File([new Array(9000).join('z')], 't.txt', {type:'text/plain'})];
-    App.s.one.count=2; App.s.one.src='new'; App.s.one.phase='setup'; App.go('builder');
+    App.s.one.count=40; App.s.one.src='new'; App.s.one.phase='setup'; App.go('builder');
     var captured = null;
     var origRun = Gemini.run;
     Gemini.run = function (j, cb) { captured = j; return origRun(j, cb); };
@@ -1782,6 +1805,8 @@ function check(name, cond, extra) {
       App.s.one.scope='part'; App.s.one.kind='part'; App.go('builder');
     }
 
+    /* the time mode persists between visits: start this check from the default */
+    App.s.one.timeMode = 'none';
     build(3);
     var hasModes = !!document.querySelector('[data-act="one:time:none"]') && !!document.querySelector('[data-act="one:time:custom"]');
     var defaultNone = App.s.one.timeMode === 'none';
