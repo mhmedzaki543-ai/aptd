@@ -752,6 +752,11 @@
     var local = Store.mode() === "local";
     return '<div class="page-head"><div><h1>' + t("settings.title") + "</h1></div></div>" +
       '<div class="stack">' +
+        ((A.isAdmin && A.isAdmin())
+          ? '<div class="card"><div class="card-title">' + t("admin.title") + '</div>' +
+            '<div class="card-sub">' + t("admin.sub") + '</div>' +
+            '<div style="margin-block-start:12px"><button class="btn btn-primary" data-act="nav:admin">' + t("admin.title") + '</button></div></div>'
+          : "") +
         A.geminiCard() +
         (A.backupCard ? A.backupCard() : "") + (A.syncCard ? A.syncCard() : "") + (A.coachCard ? A.coachCard() : "") + (A.tokenCard ? A.tokenCard() : "") + (A.instrCard ? A.instrCard() : "") + (A.scopeCard ? A.scopeCard() : "") +
         '<div class="card"><div class="card-title">' + t("settings.profile") + "</div>" +
