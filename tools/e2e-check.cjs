@@ -1331,6 +1331,186 @@ function check(name, cond, extra) {
   check("balanced options still pass, and short-option items are not punished",
     distRun.balancedPasses === true && distRun.shortAnswerPasses === true && distRun.goodStillClean === true, distRun);
 
+  // --- small runs ask for real batches, requests time out, quota is remembered ---
+  const callRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    try { Bank.clear(); } catch(e){}
+    Gemini.setKey('k');
+    Gemini.resetQuota();
+
+    function uniq(n) {
+      var w = [];
+      for (var j=0;j<11;j++) w.push('callrun' + n + 'x' + j);
+      return w.join(' ') + ' which action comes first?';
+    }
+    function item(n) {
+      return {stem: uniq(n), options:['Confirm the requirement first','Buy a tool for the team','Run a survey of the staff','Book a meeting room now'],
+        answer:0, why:['It finds the cause before acting','It buys a tool with no diagnosis','A survey measures opinion only','A room changes nothing at all'],
+        concept:'A concept sentence long enough to pass the format check here.',
+        keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'};
+    }
+    function chunks(n) { var out=[]; for (var i=0;i<n;i++) out.push(new Array(6000).join(String.fromCharCode(97 + (i % 26)))); return out; }
+    function job(count, chunkCount) {
+      return {chunks:chunks(chunkCount), items:[], seen:{}, index:0, failed:[], level:'medium', count:count,
+        outLang:'en', file:'c.txt', seed:3, capPlan:'- 2.1 (x): ' + count, domainTarget:'professional',
+        avoid:[], stmtSlice:[], sourceId:'c', sourceName:'c.txt'};
+    }
+
+    var calls = 0, n = 0;
+    window.fetch = function (url, opts) {
+      calls++;
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var m = body.match(/Write (\d+) items/);
+      var want = m ? parseInt(m[1], 10) : 6;
+      var items = []; for (var i=0;i<want;i++) items.push(item(n++));
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+
+    try { Bank.clear(); } catch(e){}
+    calls = 0; n = 0;
+    var small = await Gemini.run(job(5, 70), function(){});
+    var smallCalls = calls, smallItems = small.items.length;
+
+    try { Bank.clear(); } catch(e){}
+    calls = 0; n = 0;
+    var mid = await Gemini.run(job(50, 70), function(){});
+    var midCalls = calls, midItems = mid.items.length;
+
+    calls = 0; n = 0;
+    var aborted = 0, sawSignal = false;
+    window.fetch = function (url, opts) {
+      calls++;
+      sawSignal = !!(opts && opts.signal);
+      return new Promise(function (resolve, reject) {
+        if (opts && opts.signal) {
+          opts.signal.addEventListener('abort', function () {
+            aborted++;
+            var e = new Error('aborted'); e.name = 'AbortError'; reject(e);
+          });
+        }
+      });
+    };
+    var t0 = Date.now();
+    var hungJob = job(5, 2); hungJob.timeoutMs = 400;   /* the real default is minutes */
+    var hung = await Gemini.run(hungJob, function(){});
+    var hungMs = Date.now() - t0;
+
+    Gemini.resetQuota();
+    calls = 0;
+    window.fetch = function (url) {
+      calls++;
+      return Promise.resolve({ok:false, status:429, text:function(){ return Promise.resolve(JSON.stringify({error:{message:'quota'}})); }});
+    };
+    try { await Gemini.run(job(5, 1), function(){}); } catch (e) {}
+    var firstRunCalls = calls;
+    calls = 0;
+    try { await Gemini.run(job(5, 1), function(){}); } catch (e) {}
+    var secondRunCalls = calls;
+    var skipped = Gemini.quotaDead();
+    Gemini.resetQuota();
+
+    return {smallCalls:smallCalls, smallItems:smallItems, midCalls:midCalls, midItems:midItems,
+      aborted:aborted, sawSignal:sawSignal, hungMs:hungMs, hungItems:(hung.items||[]).length,
+      firstRunCalls:firstRunCalls, secondRunCalls:secondRunCalls, skipped:skipped.length,
+      t5:Gemini.timeoutFor(5), t12:Gemini.timeoutFor(12)};
+  })()`);
+  check("a 5-question run asks for a real batch, not one item at a time",
+    callRun.smallCalls <= 3 && callRun.smallItems >= 5, callRun);
+  check("a 50-question run stays within a handful of calls", callRun.midCalls <= 12 && callRun.midItems >= 45, callRun);
+  check("a stalled request aborts on its own timeout instead of hanging",
+    callRun.sawSignal === true && callRun.aborted >= 1 && callRun.hungMs < 15000, callRun);
+  check("the per-request timeout scales with the batch", callRun.t5 > 0 && callRun.t12 > callRun.t5, callRun);
+  check("a quota model is remembered and skipped on the next batch",
+    callRun.skipped >= 1 && callRun.secondRunCalls <= callRun.firstRunCalls, callRun);
+
+  // --- token guard, full-bank dedupe, shuffled chunks and output ---
+  const guardRun2 = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    try { Bank.clear(); } catch(e){}
+    Gemini.setKey('k'); Gemini.resetQuota(); Gemini.resetUsage();
+    Gemini.setDailyLimit(100000);
+
+    window.fetch = function () {
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: []})}]}}],
+        usageMetadata:{promptTokenCount:1000, candidatesTokenCount:200, totalTokenCount:1200}});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    function chunks(n){ var out=[]; for (var i=0;i<n;i++) out.push('chunk-' + i + ' ' + new Array(60).join('w')); return out; }
+    var job = {chunks:chunks(4), items:[], seen:{}, index:0, failed:[], level:'medium', count:4, outLang:'en',
+      file:'t.txt', seed:11, capPlan:'- 2.1 (x): 4', domainTarget:'professional', avoid:[], stmtSlice:[],
+      sourceId:'t', sourceName:'t.txt'};
+    await Gemini.run(job, function(){});
+    var after = Gemini.usageState();
+    var runTokens = job.stats.tokens.total;
+
+    Gemini.resetUsage();
+    Gemini.setDailyLimit(1000);
+    Gemini.recordUsage({usageMetadata:{promptTokenCount:820, candidatesTokenCount:0, totalTokenCount:820}});
+    var at82 = Gemini.usageState();
+    Gemini.recordUsage({usageMetadata:{promptTokenCount:150, candidatesTokenCount:0, totalTokenCount:150}});
+    var at97 = Gemini.usageState();
+
+    var saved = [];
+    for (var i=0;i<30;i++) saved.push({id:'old-'+i, file:'t.txt', lang:'en', level:'medium', src:'generated',
+      stem:'An older saved item number '+i+' asks which action a talent development professional should take first when a team misses its targets?',
+      options:['Confirm the performance gap','Buy a tool for the team','Run a survey of the staff','Book a meeting room now'],
+      answer:0, why:['It finds the cause before acting','It buys a tool with no diagnosis','A survey measures opinion only','A room changes nothing at all'],
+      concept:'A concept sentence long enough to pass the format check here.',
+      keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+      tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'});
+    Bank.add(saved, 'medium');
+    var oldStem = saved[0].stem;
+    window.fetch = function (url, opts) {
+      var items = [{stem: oldStem,
+        options:['Confirm the performance gap','Buy a tool for the team','Run a survey of the staff','Book a meeting room now'],
+        answer:0, why:['It finds the cause before acting','It buys a tool with no diagnosis','A survey measures opinion only','A room changes nothing at all'],
+        concept:'A concept sentence long enough to pass the format check here.',
+        keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'}];
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    App.s.one.files=[new File([new Array(9000).join('z')], 't.txt', {type:'text/plain'})];
+    App.s.one.count=2; App.s.one.src='new'; App.s.one.phase='setup'; App.go('builder');
+    var captured = null;
+    var origRun = Gemini.run;
+    Gemini.run = function (j, cb) { captured = j; return origRun(j, cb); };
+    App.oneStart();
+    for (var w=0;w<40 && App.s.one.phase==='gen';w++) await new Promise(function(r){setTimeout(r,100)});
+    Gemini.run = origRun;
+    var jobHasAll = !!(captured && captured.avoidAll && captured.avoidAll.length >= 30);
+    var promptCapped = captured && captured.avoid ? captured.avoid.length : -1;
+    var keptOld = captured ? captured.items.filter(function (q) { return q.stem === oldStem; }).length : 0;
+
+    var order1 = [];
+    window.fetch = function (url, opts) {
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var m = body.match(/MATERIAL \\(excerpt (\\d+) of/);
+      if (m) order1.push(m[1]);
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: []})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    var j2 = {chunks:chunks(6), items:[], seen:{}, index:0, failed:[], level:'medium', count:2, outLang:'en',
+      file:'u.txt', seed:99, capPlan:'- 2.1 (x): 2', domainTarget:'professional', avoid:[], stmtSlice:[], sourceId:'u', sourceName:'u.txt'};
+    await Gemini.run(j2, function(){});
+    var shuffledParts = order1.slice();
+
+    return {spent:after.spent, limit:after.limit, pct:after.pct, runTokens:runTokens, requests:job.stats.tokens.requests,
+      at82:at82.level, at82pct:at82.pct, at97:at97.level, at97pct:at97.pct,
+      jobHasAll:jobHasAll, promptCapped:promptCapped, keptOld:keptOld,
+      shuffledParts:shuffledParts, shuffleDefault:App.s.one.shuffle};
+  })()`);
+  check("usage is counted from the response usageMetadata", guardRun2.spent >= 1200 && guardRun2.runTokens >= 1200 && guardRun2.requests >= 1, guardRun2);
+  check("the guard warns at 80% and turns red at 95%", guardRun2.at82 === "warn" && guardRun2.at97 === "over", guardRun2);
+  check("the prompt list stays capped while the local gate gets the whole bank",
+    guardRun2.jobHasAll === true && guardRun2.promptCapped >= 0 && guardRun2.promptCapped <= 40, guardRun2);
+  check("an older saved item is refused by the full-bank gate", guardRun2.keptOld === 0, guardRun2);
+  check("excerpt order is shuffled, not fixed file order",
+    guardRun2.shuffledParts.length > 0 && guardRun2.shuffledParts.join(",") !== "1,2", guardRun2.shuffledParts);
+  check("output order is mixed by default", guardRun2.shuffleDefault === true, guardRun2);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();
   chrome.kill();

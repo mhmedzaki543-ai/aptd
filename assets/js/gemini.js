@@ -36,15 +36,40 @@ window.Gemini = (function () {
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function setModel(m) { try { localStorage.setItem(LS_MODEL, m); } catch (e) {} }
 
-  /* one request to generateContent, against a named model */
-  function callModel(body, modelId) {
+  /* One request to generateContent, against a named model, with its own
+     deadline. A stalled request is aborted and reported as a failure of that
+     model, so a run can never sit on a dead connection. */
+  var TIMEOUT_BASE_MS = 40000;    /* enough for a small ask */
+  var TIMEOUT_PER_ITEM_MS = 7000; /* and more time for a bigger batch */
+  function timeoutFor(want) {
+    var n = Math.max(1, parseInt(want, 10) || 1);
+    return Math.min(180000, TIMEOUT_BASE_MS + TIMEOUT_PER_ITEM_MS * n);
+  }
+
+  function callModel(body, modelId, opts) {
     var k = key();
     if (!k) return Promise.reject(new Error("no-key"));
-    return fetch(BASE + modelId + ":generateContent", {
+    opts = opts || {};
+    var ms = opts.timeoutMs || timeoutFor(opts.want);
+    var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+    var timer = null;
+    var abortErr = null;
+    var init = {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": k },
       body: JSON.stringify(body)
-    }).then(function (r) {
+    };
+    if (ctrl) init.signal = ctrl.signal;
+    var req = fetch(BASE + modelId + ":generateContent", init);
+    var guard = new Promise(function (resolve, reject) {
+      timer = setTimeout(function () {
+        abortErr = new Error("timed out after " + Math.round(ms / 1000) + "s on " + modelId);
+        abortErr.status = "timeout";
+        if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+        reject(abortErr);
+      }, ms);
+    });
+    return Promise.race([req, guard]).then(function (r) {
       return r.text().then(function (t) {
         if (!r.ok) {
           var msg = "HTTP " + r.status;
@@ -55,30 +80,126 @@ window.Gemini = (function () {
         }
         return JSON.parse(t);
       });
+    }).catch(function (err) {
+      throw abortErr || err;
+    }).then(function (v) {
+      clearTimeout(timer);
+      return v;
+    }, function (e) {
+      clearTimeout(timer);
+      throw e;
     });
   }
 
-  /* Try each model in order. On 429/503 wait and try the same model again
-     (free-tier quotas and demand spikes are transient), then fall through.
-     The last real error is surfaced, never swallowed. */
-  function call(body) {
-    var order = modelOrder();
+  /* Models that said "quota" once are skipped for the rest of the page's work,
+     so an exhausted free tier costs one wait, not one wait per batch. */
+  var quotaDead = {};
+  function resetQuota() { quotaDead = {}; }
+  function quotaDeadList() { return Object.keys(quotaDead); }
+
+  /* Try each model in order, inside one deadline for the whole batch. On
+     429/503 wait briefly and try that model once more, then move on. The last
+     real error is surfaced, never swallowed, and nothing waits forever. */
+  var CALL_DEADLINE_MS = 150000;
+  function call(body, opts) {
+    opts = opts || {};
+    var order = modelOrder().filter(function (id) { return !quotaDead[id]; });
+    if (!order.length) {
+      var dead = new Error("every model is out of quota for now");
+      dead.status = 429;
+      return Promise.reject(dead);
+    }
+    var started = Date.now();
     var lastErr = null;
+    var onTry = opts.onTry || function () {};
     function attempt(mi, tries) {
-      if (mi >= order.length) return Promise.reject(lastErr || new Error("no model answered"));
+      if (Date.now() - started > CALL_DEADLINE_MS) {
+        var late = lastErr || new Error("no model answered within " + Math.round(CALL_DEADLINE_MS / 1000) + "s");
+        late.status = late.status || "deadline";
+        return Promise.reject(late);
+      }
+      if (mi >= order.length) {
+        var out = lastErr || new Error("no model answered");
+        if (out && out.status === 429) {
+          var st = usageState();
+          out.message = "Gemini quota reached for today. About " + st.spent.toLocaleString() + " tokens used today " +
+            "(our own count, not Google's), and the quota resets tomorrow. What was generated so far is saved.";
+          out.quota = st;
+        }
+        return Promise.reject(out);
+      }
       var id = order[mi];
-      return callModel(body, id).then(function (res) {
+      onTry(id, tries);
+      return callModel(body, id, opts).then(function (res) {
         res.__model = id;
+        recordUsage(res, opts.run);
         return res;
       }).catch(function (err) {
         lastErr = err;
+        if (err && err.status === 429) quotaDead[id] = Date.now();
         var transient = err.status === 429 || err.status === 503 || err.status === 500;
         if (!transient) return Promise.reject(err);
-        if (tries < 2) return wait(tries === 0 ? 1500 : 5000).then(function () { return attempt(mi, tries + 1); });
+        if (tries < 1) return wait(tries === 0 ? 1200 : 3000).then(function () { return attempt(mi, tries + 1); });
         return attempt(mi + 1, 0);
       });
     }
     return attempt(0, 0);
+  }
+
+  /* ---------------------------------------------------------------- token budget
+     Google reports usage per response, never the remaining allowance, so this is
+     our own count of what we actually spent today plus the 429 signal. It is a
+     guard rail, not an official figure, and the UI says so. */
+  var LS_TOKENS = "aptd.tokens.v1";
+  var LS_LIMIT = "aptd.tokenlimit.v1";
+  var DEFAULT_LIMIT = 500000;
+
+  function todayKey() {
+    var d = new Date();
+    return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  }
+  function usageRaw() {
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem(LS_TOKENS) || "null"); } catch (e) { o = null; }
+    if (!o || o.day !== todayKey()) o = { day: todayKey(), prompt: 0, candidates: 0, total: 0, runs: 0, lastRun: 0 };
+    return o;
+  }
+  function usageToday() { return usageRaw(); }
+  function dailyLimit() {
+    var n = 0;
+    try { n = parseInt(localStorage.getItem(LS_LIMIT), 10); } catch (e) { n = 0; }
+    return n > 0 ? n : DEFAULT_LIMIT;
+  }
+  function setDailyLimit(n) {
+    var v = Math.max(0, parseInt(n, 10) || 0);
+    try { localStorage.setItem(LS_LIMIT, String(v || DEFAULT_LIMIT)); } catch (e) {}
+    return dailyLimit();
+  }
+  function usageState() {
+    var u = usageRaw(), lim = dailyLimit();
+    var pct = lim ? Math.min(999, Math.round(u.total / lim * 100)) : 0;
+    return { day: u.day, spent: u.total, prompt: u.prompt, candidates: u.candidates, limit: lim, pct: pct,
+      level: pct >= 95 ? "over" : (pct >= 80 ? "warn" : "ok") };
+  }
+  /* one response's real usage, added to today and to the run */
+  function recordUsage(res, run) {
+    var u = (res && res.usageMetadata) || null;
+    if (!u) return null;
+    var add = {
+      prompt: u.promptTokenCount || 0,
+      candidates: u.candidatesTokenCount || 0,
+      total: u.totalTokenCount || ((u.promptTokenCount || 0) + (u.candidatesTokenCount || 0))
+    };
+    var day = usageRaw();
+    day.prompt += add.prompt; day.candidates += add.candidates; day.total += add.total;
+    try { localStorage.setItem(LS_TOKENS, JSON.stringify(day)); } catch (e) {}
+    if (run) {
+      run.prompt += add.prompt; run.candidates += add.candidates; run.total += add.total; run.requests++;
+    }
+    return add;
+  }
+  function resetUsage() {
+    try { localStorage.removeItem(LS_TOKENS); } catch (e) {}
   }
 
   function textOf(res) {
@@ -513,8 +634,24 @@ window.Gemini = (function () {
     var seen = job.seen || {};
     var items = job.items || [];
     var i = job.index || 0;
-    var total = job.chunks.length;
+    /* the excerpts are shuffled per run, so a small run samples the whole file
+       instead of always its opening pages. Each excerpt keeps its real part
+       number, so coverage stays honest. */
+    var chunks = job.chunks.slice();
+    var partOf = chunks.map(function (x, k) { return k; });
+    (function () {
+      if (job.shuffle === false) return;
+      var seed = (job.seed || 1) * 2654435761 % 4294967296;
+      function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+      for (var k = chunks.length - 1; k > 0; k--) {
+        var j2 = Math.floor(rnd() * (k + 1));
+        var tc = chunks[k]; chunks[k] = chunks[j2]; chunks[j2] = tc;
+        var tp = partOf[k]; partOf[k] = partOf[j2]; partOf[j2] = tp;
+      }
+    })();
+    var total = chunks.length;
     job.stats = job.stats || { kept: 0, rejected: 0, retried: 0, dupes: 0, repaired: 0, reasons: {} };
+    if (!job.stats.tokens) job.stats.tokens = { prompt: 0, candidates: 0, total: 0, requests: 0 };
     if (!job.stats.reasons) job.stats.reasons = {};
     var tally = job.stats.reasons;
     var inFlight = job.inFlight || IN_FLIGHT;
@@ -530,24 +667,49 @@ window.Gemini = (function () {
       return Object.keys(tally).sort(function (a, b) { return tally[b] - tally[a]; }).slice(0, 2)
         .map(function (k) { return { reason: k, count: tally[k] }; });
     }
+    var tryState = { model: "", attempt: 0, at: Date.now() };
+    function onTry(id, tries) {
+      tryState = { model: id, attempt: tries, at: Date.now() };
+      emit({ phase: "trying" });
+    }
+
     function emit(extra) {
       var e = {
-        index: i, total: total, items: items.length, failed: (job.failed || []).length,
+        index: i, total: slots.length, chunks: total, items: items.length, failed: (job.failed || []).length,
         kept: job.stats.kept, rejected: job.stats.rejected, retried: job.stats.retried,
-        dupes: job.stats.dupes, repaired: job.stats.repaired, reasons: topReasons(), inFlight: inFlight
+        dupes: job.stats.dupes, repaired: job.stats.repaired, reasons: topReasons(), inFlight: inFlight,
+        model: tryState.model, attempt: tryState.attempt, sinceTry: Math.round((Date.now() - tryState.at) / 1000),
+        elapsed: Math.round((Date.now() - (job.startedAt || Date.now())) / 1000),
+        quotaSkipped: quotaDeadList(), tokens: job.stats.tokens, usage: usageState()
       };
       for (var k in extra) e[k] = extra[k];
       onEvent(e);
     }
 
     var target = Math.max(1, job.count || 10);
+    if (!job.startedAt) job.startedAt = Date.now();
 
-    function wantFor(idx) {
+    /* Only as many excerpts as the count actually needs, spread evenly across
+       the whole material so coverage stays honest. Asking for one item from
+       every excerpt was five calls and five full prompts for a five-item run. */
+    var slots = (function () {
+      var need = Math.max(1, Math.ceil(target / BATCH_WANT_MAX));
+      var use = Math.min(total, need);
+      var out = [];
+      for (var k = 0; k < use; k++) {
+        out.push(use === 1 ? 0 : Math.round(k * (total - 1) / (use - 1)));
+      }
+      return out;
+    })();
+
+    function wantFor(pos) {
       var remaining = Math.max(1, target - items.length);
-      var left = Math.max(1, total - idx);
-      var w = Math.max(1, Math.min(BATCH_WANT_MAX, Math.ceil(remaining / left)));
-      if (job.topUps) w = Math.max(1, Math.min(BATCH_WANT_MAX, remaining));
-      return w;
+      var left = Math.max(1, slots.length - pos);
+      var w = Math.ceil(remaining / left);
+      if (job.topUps) w = remaining;
+      /* never ask for one or two: a small ask still pays the whole prompt */
+      if (remaining >= 4) w = Math.max(4, w);
+      return Math.max(1, Math.min(BATCH_WANT_MAX, w, remaining));
     }
 
     /* one gate for every item, wherever it came from: a fresh batch or a repair */
@@ -556,7 +718,10 @@ window.Gemini = (function () {
       var bad = formatCheck(q);
       var h = norm(q.stem);
       if (seen[h] || isExemplar(q.stem)) { job.stats.dupes++; return { kind: "dup" }; }
-      var near = (job.avoid || []).concat(job.keptStems || []).some(function (x) {
+      /* job.avoid is only what fits in the prompt (capped for tokens);
+         job.avoidAll is every saved stem for this file, which costs nothing
+         because the comparison happens here, not in the model */
+      var near = (job.avoidAll || job.avoid || []).concat(job.keptStems || []).some(function (x) {
         return similarity(x, q.stem) >= SIMILAR;
       });
       if (near) { job.stats.dupes++; return { kind: "dup" }; }
@@ -565,7 +730,7 @@ window.Gemini = (function () {
       seen[h] = 1;
       q.src = "generated";
       q.file = job.file || "unnamed";
-      q.part = idx + 1;
+      q.part = (partOf[idx] || 0) + 1;
       q.partTotal = total;
       q.lang = job.outLang === "ar" ? "ar" : "en";
       q.id = "gen-" + Date.now().toString(36) + "-" + items.length;
@@ -585,7 +750,7 @@ window.Gemini = (function () {
 
     function promptFor(idx, want, tail) {
       return guide(idx,
-        "\n\nMATERIAL (excerpt " + (idx + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[idx] + "\n\"\"\"\n\n" +
+        "\n\nMATERIAL (excerpt " + (idx + 1) + " of " + total + "):\n\"\"\"\n" + chunks[idx] + "\n\"\"\"\n\n" +
         "Write " + want + " items from this excerpt only, at the difficulty stated above.\n" +
         (job.outLang === "ar" ? "Every word you write must be Arabic (Modern Standard, professional): stem, options, why lines, concept, key words.\n" : "Every word you write must be English.\n") +
         "Return JSON." + (tail ? "\n" + tail : ""));
@@ -609,7 +774,7 @@ window.Gemini = (function () {
     function repairBatch(list, idx) {
       job.stats.retried++;
       emit({ phase: "repairing", repairing: list.length });
-      return call(bodyOf(repairPrompt(list), 0.4)).then(function (res) {
+      return call(bodyOf(repairPrompt(list), 0.4), { onTry: onTry, want: list.length, timeoutMs: job.timeoutMs, run: job.stats.tokens }).then(function (res) {
         var fixed = (JSON.parse(textOf(res) || "{}").items) || [];
         fixed.forEach(function (q) {
           var r = accept(q, idx);
@@ -623,15 +788,15 @@ window.Gemini = (function () {
       job.stats.retried++;
       var tail = "Your last set repeated questions that already exist. Write " + want +
         " items on ground this material has not been tested on yet: different statements, different situations, a different angle.";
-      return call(bodyOf(promptFor(idx, want, tail), 0.5)).then(function (res) {
+      return call(bodyOf(promptFor(idx, want, tail), 0.5), { onTry: onTry, want: want, timeoutMs: job.timeoutMs, run: job.stats.tokens }).then(function (res) {
         var got = (JSON.parse(textOf(res) || "{}").items) || [];
         got.forEach(function (q) { accept(q, idx); });
       }).catch(function () { /* best effort */ });
     }
 
-    function batch(idx) {
-      var want = wantFor(idx);
-      return call(bodyOf(promptFor(idx, want), 0.7)).then(function (res) {
+    function batch(idx, pos) {
+      var want = wantFor(pos);
+      return call(bodyOf(promptFor(idx, want), 0.7), { onTry: onTry, want: want, timeoutMs: job.timeoutMs, run: job.stats.tokens }).then(function (res) {
         if (res.__model && res.__model !== model()) { try { localStorage.setItem("aptd.gemini.lastmodel", res.__model); } catch (e) {} }
         var got = (JSON.parse(textOf(res) || "{}").items) || [];
         var repair = [], kept = 0;
@@ -653,11 +818,11 @@ window.Gemini = (function () {
     }
 
     function step() {
-      while (i < total && items.length >= target) i++;
-      if (i >= total) {
+      while (i < slots.length && items.length >= target) i++;
+      if (i >= slots.length) {
         var short = target - items.length;
         var rounds = job.topUps || 0;
-        if (short > 0 && rounds < Math.ceil(target / BATCH_WANT_MAX) + 2 && total > 0) {
+        if (short > 0 && rounds < 3 && total > 0) {
           job.topUps = rounds + 1;
           i = 0;
         } else {
@@ -666,13 +831,13 @@ window.Gemini = (function () {
         }
       }
       emit({ phase: "working" });
-      var first = i;
-      var second = (inFlight > 1 && first + 1 < total) ? first + 1 : -1;
-      i = second >= 0 ? second + 1 : first + 1;
-      var a = batch(first);
+      var firstPos = i;
+      var secondPos = (inFlight > 1 && i + 1 < slots.length) ? i + 1 : -1;
+      i = secondPos >= 0 ? i + 2 : i + 1;
+      var a = batch(slots[firstPos], firstPos);
       /* the second request goes out a beat later, while the first is still in
          flight, so a slow answer overlaps with the next ask */
-      var b = second >= 0 ? wait(STAGGER_MS).then(function () { return batch(second); }) : Promise.resolve(null);
+      var b = secondPos >= 0 ? wait(STAGGER_MS).then(function () { return batch(slots[secondPos], secondPos); }) : Promise.resolve(null);
       return Promise.all([a, b]).then(function () {
         job.index = i; job.items = items; job.seen = seen;
         emit({ phase: "batch-done" });
@@ -696,6 +861,9 @@ window.Gemini = (function () {
     test: test, extract: extract, chunks: chunks,
     styleGuide: styleGuide, valid: valid, formatCheck: formatCheck, isExemplar: isExemplar, run: run,
     similarity: similarity, focusFor: focusFor, savedInstr: savedInstr,
+    timeoutFor: timeoutFor, quotaDead: quotaDeadList, resetQuota: resetQuota,
+    usageToday: usageToday, usageState: usageState, dailyLimit: dailyLimit, setDailyLimit: setDailyLimit,
+    resetUsage: resetUsage, recordUsage: recordUsage, DEFAULT_LIMIT: DEFAULT_LIMIT,
     batchWant: function () { return BATCH_WANT_MAX; },
     inFlight: function () { return IN_FLIGHT; },
     translate: translate,

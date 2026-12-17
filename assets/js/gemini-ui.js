@@ -13,6 +13,26 @@
   /* His own standing instructions for generation. The site's fixed rules are
      sent first and win on any conflict; these follow them. Saved on this
      device only, and the card says whether they are active. */
+  /* his own daily token limit. Google never reports what is left, so this is a
+     guard rail built on our own count of each response, and the card says so. */
+  A.tokenCard = function () {
+    var u = window.Gemini && Gemini.usageState ? Gemini.usageState() : { spent: 0, limit: 500000, pct: 0, level: "ok" };
+    var tone = u.level === "over" ? "var(--bad)" : (u.level === "warn" ? "var(--warn)" : "var(--muted)");
+    return '<div class="card"><div class="card-title">' + tr("Daily token guard", "حد التوكنز اليومي") + "</div>" +
+      '<div class="card-sub">' + tr("A warning line appears near the generator at 80% and turns red at 95%. It never stops a run on its own. Google does not report your remaining quota, so this is our own count from each response plus the quota error, not an official figure.",
+                                    "بيظهر تحذير جنب زر البدء عند 80% وبيبقى أحمر عند 95%. مش بيوقف أي اختبار لوحده. جوجل مش بتقول الحصة الفاضلة، فالرقم ده عددنا إحنا من كل رد ومعاه خطأ الحصة، مش رقم رسمي.") + "</div>" +
+      '<div class="row-wrap" style="gap:10px;align-items:end;margin-block-start:12px">' +
+        '<div class="field" style="flex:0 0 180px"><label for="tokLimit">' + tr("Limit per day", "الحد في اليوم") + "</label>" +
+          '<input class="input" id="tokLimit" type="text" inputmode="numeric" pattern="[0-9]*" dir="ltr" value="' + u.limit + '"></div>' +
+        '<button class="btn" data-act="tok:save">' + tr("Save", "حفظ") + "</button>" +
+        '<button class="btn btn-ghost" data-act="tok:reset">' + tr("Reset today's count", "صفّر عدّاد النهاردة") + "</button>" +
+      "</div>" +
+      '<div class="tiny" style="margin-block-start:8px;color:' + tone + '">' +
+        A.esc(tr("Used today: " + u.spent.toLocaleString() + " of " + u.limit.toLocaleString() + " (" + u.pct + "%).",
+                 "المستخدم النهاردة: " + u.spent.toLocaleString() + " من " + u.limit.toLocaleString() + " (" + u.pct + "%).")) +
+      "</div></div>";
+  };
+
   A.instrCard = function () {
     var raw = "";
     try { raw = localStorage.getItem("aptd.instr.v1") || ""; } catch (e) { raw = ""; }
@@ -197,6 +217,19 @@
       if (p[1] === "clear") {
         try { localStorage.removeItem("aptd.scope.v1"); } catch (e) {}
         A.toast(tr("Scope cleared.", "الأجزاء اتمسحت.")); A.render();
+      }
+      return;
+    }
+    if (p[0] === "tok") {
+      if (p[1] === "save") {
+        var tb = document.getElementById("tokLimit");
+        var v = parseInt(String((tb || {}).value || "").replace(/[^0-9]/g, ""), 10);
+        Gemini.setDailyLimit(v || Gemini.DEFAULT_LIMIT);
+        A.toast(tr("Daily limit saved.", "الحد اليومي اتحفظ.")); A.render();
+      }
+      if (p[1] === "reset") {
+        Gemini.resetUsage();
+        A.toast(tr("Today's count is back to zero.", "عدّاد النهاردة رجع صفر.")); A.render();
       }
       return;
     }

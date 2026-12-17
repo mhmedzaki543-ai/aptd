@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "part", plan: null, bankKey: "", savedUsed: 0 };
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "part", plan: null, bankKey: "", savedUsed: 0, shuffle: true };
 
   function tr(en, ar) { return s.lang === "ar" ? ar : en; }
   /* the generation language: his pick, defaulting to the interface language */
@@ -118,6 +118,12 @@
           '<button data-act="one:out:ar" aria-pressed="' + (outLang(o) === "ar") + '">' + tr("Arabic", "عربي") + "</button>" +
         "</div></div>" +
 
+      '<div class="one-field"><label>' + tr("Order", "الترتيب") + "</label>" +
+        '<div class="seg seg-wide">' +
+          '<button data-act="one:shuffle:on" aria-pressed="' + (o.shuffle !== false) + '">' + tr("Mixed", "مخلوط") + "</button>" +
+          '<button data-act="one:shuffle:off" aria-pressed="' + (o.shuffle === false) + '">' + tr("As generated", "زي ما اتولد") + "</button>" +
+        "</div></div>" +
+
       '<div class="one-field"><label>' + tr("Feedback", "تصحيح الإجابات") + "</label>" +
         '<div class="seg seg-wide">' +
           '<button data-act="one:mode:immediate" aria-pressed="' + (o.mode !== "end") + '">' + tr("After each question", "بعد كل سؤال") + "</button>" +
@@ -129,6 +135,23 @@
           tr("Paste your Gemini API key once. It stays in this browser.", "الصق مفتاح Gemini مرة واحدة. بيفضل في المتصفح ده.") + "</div>" +
           '<div class="row" style="gap:8px"><input class="input" id="gk" type="password" placeholder="AIza..." dir="ltr" style="flex:1 1 auto">' +
           '<button class="btn" data-act="gem:save">' + tr("Save", "حفظ") + "</button></div></div>") +
+
+      (function () {
+        /* our own count of what we spent today, from Google's own usage numbers.
+           It is not an official allowance, and the line says so. */
+        if (!window.Gemini || !Gemini.usageState) return "";
+        var u = Gemini.usageState();
+        var tone = u.level === "over" ? "color:var(--bad)" : (u.level === "warn" ? "color:var(--warn)" : "color:var(--muted)");
+        return '<div class="tiny" style="margin-block:10px 2px;' + tone + '">' +
+          A.esc(tr("Tokens today: " + u.spent.toLocaleString() + " of " + u.limit.toLocaleString() + " (" + u.pct + "%)",
+                   "توكنز النهاردة: " + u.spent.toLocaleString() + " من " + u.limit.toLocaleString() + " (" + u.pct + "%)")) +
+          (u.level === "warn" ? A.esc(tr(" · getting close to your daily limit", " · قربت من حدك اليومي")) : "") +
+          (u.level === "over" ? A.esc(tr(" · almost at your daily limit", " · خلاص على حدك اليومي")) : "") +
+          "</div>" +
+          '<div class="tiny muted" style="margin-block-end:10px">' +
+          A.esc(tr("Our own count from each response, not an official Google figure: Google does not report what is left.",
+                   "ده عددنا إحنا من كل رد، مش رقم رسمي من جوجل: جوجل مش بتقول اللي فاضل.")) + "</div>";
+      })() +
 
       '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' +
         (((o.src === "saved") ? Object.keys(o.sel || {}).length : (o.files && o.files.length)) ? "" : " disabled") + ">" +
@@ -227,13 +250,30 @@
       '<p class="sub">' + tr("This runs on the material you uploaded.", "بيشتغل على المادة اللي رفعتها.") + "</p>" +
       '<div class="bar" style="margin-block-start:16px"><span style="width:' + pct + '%"></span></div>' +
       '<div class="row-wrap" style="justify-content:space-between;margin-block-start:8px">' +
-        '<span class="tiny muted">' + (o.total ? tr("part " + Math.min(o.index, o.total) + " of " + o.total, "جزء " + Math.min(o.index, o.total) + " من " + o.total) : tr("reading the files…", "بيقرأ الملفات…")) + "</span>" +
+        '<span class="tiny muted">' + (o.total ? tr("part " + Math.min(o.index, o.total) + " of " + o.total, "جزء " + Math.min(o.index, o.total) + " من " + o.total) : tr("reading the files…", "بيقرأ الملفات…")) +
+          (o.elapsed ? ' · ' + tr(o.elapsed + "s", o.elapsed + " ثانية") : "") +
+          (o.model ? ' · ' + A.esc(String(o.model).replace(/-/g, " ")) + (o.attempt ? tr(" (retry)", " (إعادة)") : "") : "") + "</span>" +
         '<span class="tiny"><b>' + (o.items || 0) + "</b> " + tr("questions", "سؤال") +
           (o.repaired ? ' <span class="muted">· ' + tr(o.repaired + " repaired", o.repaired + " اتصلحوا") + "</span>" : "") +
           (o.rejected ? ' <span class="muted">· ' + tr(o.rejected + " rejected", o.rejected + " مرفوض") +
             (o.reasons && o.reasons.length
               ? " (" + o.reasons.map(function (x) { return A.esc(x.reason) + " ×" + x.count; }).join(", ") + ")"
               : "") + "</span>" : "") + "</span></div>" +
+      (function () {
+        if (!window.Gemini || !Gemini.usageState) return "";
+        var u = Gemini.usageState();
+        var tone = u.level === "over" ? "color:var(--bad)" : (u.level === "warn" ? "color:var(--warn)" : "color:var(--muted)");
+        var run = o.tokens ? o.tokens.total : 0;
+        return '<div class="tiny" style="margin-block-start:8px;' + tone + '">' +
+          A.esc(tr("Tokens today: " + u.spent.toLocaleString() + " of " + u.limit.toLocaleString() + " (" + u.pct + "%)",
+                   "توكنز النهاردة: " + u.spent.toLocaleString() + " من " + u.limit.toLocaleString() + " (" + u.pct + "%)")) +
+          (run ? A.esc(tr(" · this run: " + run.toLocaleString(), " · الاختبار ده: " + run.toLocaleString())) : "") + "</div>";
+      })() +
+      (o.quotaSkipped && o.quotaSkipped.length
+        ? '<div class="tiny muted" style="margin-block-start:6px">' + A.esc(tr(
+            "Out of quota on " + o.quotaSkipped.length + " model(s), so they are skipped for now: " + o.quotaSkipped.join(", ") + ". It carries on with the next one.",
+            "الحصة خلصت على " + o.quotaSkipped.length + " موديل، فبيتخطاهم دلوقتي: " + o.quotaSkipped.join(", ") + ". بيكمل باللي بعده.")) + "</div>"
+        : "") +
       (o.failed && o.failed.length
         ? '<div class="one-msg">' + A.esc(tr(o.failed.length + " part(s) failed: " + (o.failed[0].message || ""),
                                               "فشل " + o.failed.length + " جزء: " + (o.failed[0].message || ""))) + "</div>" +
@@ -384,6 +424,12 @@
         paint(); return;
       }
       var got = Bank.pickExam(o.sel, o.count, o.level, outLang(o));
+      if (o.shuffle !== false && got.items && got.items.length) {
+        for (var gk = got.items.length - 1; gk > 0; gk--) {
+          var gj = Math.floor(Math.random() * (gk + 1));
+          var gt = got.items[gk]; got.items[gk] = got.items[gj]; got.items[gj] = gt;
+        }
+      }
       if (!got.items.length) {
         o.offerNew = true;
         o.message = tr("That choice has no saved questions yet. Generate new questions from the file, or pick another source.",
@@ -465,6 +511,7 @@
             seed: seed + gi * 7,
             pairTerms: !!g.pair,
             avoid: recentStems(fileLabel),
+            avoidAll: allStems(fileLabel),
             note: o.note || "",
             stmtSlice: stmtSlice(seed + gi * 7),
             sourceId: "gen-" + Date.now().toString(36) + "-" + gi,
@@ -474,6 +521,8 @@
             o.index = e.index; o.items = all.length + e.items;
             o.rejected = e.rejected || 0; o.dupes = e.dupes || 0;
             o.repaired = e.repaired || 0; o.reasons = e.reasons || [];
+            o.elapsed = e.elapsed || 0; o.model = e.model || ""; o.attempt = e.attempt || 0;
+            o.quotaSkipped = e.quotaSkipped || []; o.tokens = e.tokens || null;
             if (e.reasons && e.reasons.length && window.console) {
               console.log("[generation] dropped so far: " + e.rejected + " · top reasons: " +
                 e.reasons.map(function (x) { return x.reason + " (" + x.count + ")"; }).join(" · "));
@@ -529,6 +578,10 @@
       if (o.dupes) {
         add(o.dupes + " were dropped as repeats of questions you already have.",
             o.dupes + " اتشالوا لأنهم مكررين لأسئلة عندك بالفعل.");
+      }
+      if (o.tokens && o.tokens.total) {
+        add("This run used about " + o.tokens.total.toLocaleString() + " tokens (" + o.tokens.requests + " requests).",
+            "الاختبار ده استخدم حوالي " + o.tokens.total.toLocaleString() + " توكن (" + o.tokens.requests + " طلب).");
       }
       o.noticeBoth = (nb.en || nb.ar) ? nb : null;
       A.oneBegin(merged, notice);
@@ -650,6 +703,7 @@
           file: fileLabel, seed: seed + di * 11,
           capPlan: capPlan, domainTarget: dom.domain,
           avoid: recentStems(fileLabel),
+          avoidAll: allStems(fileLabel),
           note: o.note || "",
           stmtSlice: stmtSlice(seed + di * 11),
           sourceId: "gen-cur-" + dom.domain,
@@ -709,7 +763,9 @@
 
   /* the most recent stems already saved for this material, so the model can
      be told exactly what not to write again */
-  function recentStems(fileLabel, n) {
+  /* every saved stem for this file: the local similarity gate gets all of it,
+     which costs no tokens because the comparison runs here */
+  function allStems(fileLabel) {
     var out = [];
     try {
       var srcs = Bank.sources();
@@ -719,7 +775,22 @@
         out = out.concat(src.stems || []);
       });
     } catch (e) { return []; }
-    return out.slice(-(n || 25));   /* the similarity filter catches the older ones */
+    return out;
+  }
+
+  /* the prompt list stays small for token cost: the most recent stems plus a
+     random sample of the older ones, because the full list is tested in JS */
+  function recentStems(fileLabel, n) {
+    var all = allStems(fileLabel);
+    var cap = n || 40;
+    if (all.length <= cap) return all;
+    var keep = Math.ceil(cap / 2);
+    var older = all.slice(0, all.length - keep).slice();
+    for (var k = older.length - 1; k > 0; k--) {
+      var j = Math.floor(Math.random() * (k + 1));
+      var t = older[k]; older[k] = older[j]; older[j] = t;
+    }
+    return older.slice(0, cap - keep).concat(all.slice(-keep));
   }
 
   /* a different slice of the statement list on every run, so a second run
@@ -797,7 +868,14 @@
     });
     /* the exam is the app's own exam view: feedback, key words, language
        switch and the optional timer all live there already */
-    var pool = items.slice(0, Math.max(1, Math.min(o.count || 10, items.length))).map(function (q, i) {
+    var chosen = items.slice();
+    if (o.shuffle !== false) {
+      for (var sk = chosen.length - 1; sk > 0; sk--) {
+        var sj = Math.floor(Math.random() * (sk + 1));
+        var st = chosen[sk]; chosen[sk] = chosen[sj]; chosen[sj] = st;
+      }
+    }
+    var pool = chosen.slice(0, Math.max(1, Math.min(o.count || 10, chosen.length))).map(function (q, i) {
       return {
         id: q.id || ("one-" + i), pair: q.pair || q.id || ("one-" + i), lang: q.lang || "en",
         domain: q.domain, cap: (q.stmt || "").split(".").slice(0, 2).join(".") || q.cap || "2.2",
@@ -874,6 +952,7 @@
 
     if (p[1] === "count") { setCount(parseInt(p[2], 10) || 10); return; }
     if (p[1] === "level") { o.level = p[2]; paint(); return; }
+    if (p[1] === "shuffle") { o.shuffle = p[2] !== "off"; paint(); return; }
     if (p[1] === "mode") { o.mode = p[2]; paint(); return; }
     if (p[1] === "out") { o.outLang = p[2]; o.message = ""; paint(); return; }
     if (p[1] === "src") { o.src = p[2]; o.message = ""; o.offerNew = false; paint(); return; }
