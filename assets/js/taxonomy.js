@@ -59,8 +59,33 @@ window.TAXONOMY = (function () {
     byLetter[r.letter] = r;
     (byArea[r.area] = byArea[r.area] || []).push(r);
   });
+  /* Named lists the book states in full, kept with the book's own wording and
+     the section they come from. An item that asks "which category" must be
+     anchored to one of these, never to a list the model invents. */
+  var lists = [
+    {
+      id: "3.5.3.1",
+      statement: "3.5.3",
+      title: "Categories affecting an employee's ability to perform as expected",
+      source: "TDBoK 3.5.3.1",
+      items: [
+        "Workplace and structure",
+        "Work processes",
+        "Management and organizational support",
+        "Technology and resources",
+        "Human resources and selection",
+        "Learning and development",
+        "Personal motivation"
+      ]
+    }
+  ];
+  var byListId = {};
+  lists.forEach(function (l) { byListId[l.id] = l; });
+
   return {
     statements: rows,
+    lists: lists,
+    byListId: byListId,
     byCode: byCode,
     byLetter: byLetter,
     byArea: byArea,

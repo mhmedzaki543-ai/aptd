@@ -1511,6 +1511,35 @@ function check(name, cond, extra) {
     guardRun2.shuffledParts.length > 0 && guardRun2.shuffledParts.join(",") !== "1,2", guardRun2.shuffledParts);
   check("output order is mixed by default", guardRun2.shuffleDefault === true, guardRun2);
 
+  // --- the book's own seven categories, and classification items keyed to them ---
+  const listRun = await evalJs(`(function(){
+    var L = (window.TAXONOMY && window.TAXONOMY.lists) || [];
+    var seven = L.filter(function (l) { return l.id === '3.5.3.1'; })[0] || null;
+    var on = Gemini.styleGuide('medium','en',{ capPlan:'- 3.5 (x): 2', stmtSlice:['3.5.3 = about work environments'] });
+    var off = Gemini.styleGuide('medium','en',{ capPlan:'- 2.1 (x): 2', stmtSlice:['2.1.1 = needs analysis'] });
+    return {
+      hasList: !!seven,
+      count: seven ? seven.items.length : 0,
+      wording: seven ? seven.items.join('|') : '',
+      source: seven ? seven.source : '',
+      statement: seven ? seven.statement : '',
+      ruleInPrompt: on.indexOf('CLASSIFICATION ITEMS') >= 0,
+      listInPrompt: on.indexOf("THE BOOK'S OWN LIST") >= 0 && on.indexOf('Technology and resources') >= 0,
+      keyRule: on.indexOf("keyed to the entry whose definition the stem describes") >= 0,
+      whyNamesCategory: on.indexOf('category it belongs to instead') >= 0,
+      notSentWhenUnrelated: off.indexOf("THE BOOK'S OWN LIST") < 0
+    };
+  })()`);
+  check("the book's seven performance categories are in the taxonomy, with the section reference",
+    listRun.hasList === true && listRun.count === 7 && listRun.statement === "3.5.3" && /3\.5\.3\.1/.test(listRun.source), listRun);
+  check("the seven categories use the book's own wording",
+    listRun.wording === "Workplace and structure|Work processes|Management and organizational support|Technology and resources|Human resources and selection|Learning and development|Personal motivation", listRun.wording);
+  check("the list is sent only when the run is about that statement",
+    listRun.listInPrompt === true && listRun.notSentWhenUnrelated === true, listRun);
+  check("a classification item must be keyed to the category the stem describes",
+    listRun.ruleInPrompt === true && listRun.keyRule === true, listRun);
+  check("the why lines name the category each distractor belongs to", listRun.whyNamesCategory === true, listRun);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();
   chrome.kill();

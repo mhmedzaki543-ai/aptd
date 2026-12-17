@@ -379,9 +379,21 @@ window.Gemini = (function () {
     return String(raw || "").trim();
   }
 
+  /* the book's named lists, sent only when this run's material is about that
+     statement: nothing invented, and nothing paid for when it is not needed */
+  function listsFor(opts) {
+    var all = (window.TAXONOMY && window.TAXONOMY.lists) || [];
+    if (!all.length) return [];
+    var hay = String(opts.capPlan || "") + " " + (opts.stmtSlice || []).join(" ") + " " + String(opts.capTarget || "");
+    return all.filter(function (l) {
+      return hay.indexOf(l.statement) >= 0 || hay.indexOf(l.id) >= 0;
+    });
+  }
+
   function styleGuide(level, outLang, opts) {
     opts = opts || {};
     if (opts.instr == null) opts.instr = savedInstr();
+    if (opts.lists == null) opts.lists = listsFor(opts);
     var T = window.TAXONOMY || { statements: [] };
     var stmts = (T.statements || []).map(function (s) { return s.code + " = " + (s.en || ""); }).join("\n");
     return [
@@ -408,6 +420,10 @@ window.Gemini = (function () {
       "  4. one is clearly weaker, though still a thing a practitioner might do.",
       "- The correct option is the most specific and most actionable one, never the longest and never the",
       "  most general. At least one distractor is as long as it or longer.",
+      "- CLASSIFICATION ITEMS: when a stem asks which category, type or step something belongs to, the",
+      "  correct option must be the one whose definition the stem's content actually describes. The wrong",
+      "  options are other real entries from the same list, and each wrong option's why line names the",
+      "  category it belongs to instead.",
       "- Rotate which letter carries which role. The correct option must not stay in one position.",
       "- Never 'all of the above' or 'none of the above'.",
       "- One lead-in only: 'most likely', 'best', 'first' or 'primary'.",
@@ -439,6 +455,13 @@ window.Gemini = (function () {
       "",
       exemplarBlock(),
       "",
+      (opts.lists && opts.lists.length
+        ? "THE BOOK'S OWN LIST, word for word (use these entries and no others; a classification item is\n" +
+          "keyed to the entry whose definition the stem describes):\n" +
+          opts.lists.map(function (l) {
+            return l.source + " — " + l.title + ":\n" + l.items.map(function (x, i) { return "  " + (i + 1) + ". " + x; }).join("\n");
+          }).join("\n")
+        : ""),
       (opts.capPlan
         ? "THIS RUN COVERS ONE DOMAIN. Write exactly the count listed per capability, no more and no fewer,\n" +
           "and label every item with the capability it was written for:\n" + opts.capPlan
