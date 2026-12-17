@@ -100,6 +100,14 @@
         '<p>' + tr("Your own key, and the sources you brought. Questions from everyone land in one shared bank.",
                     "مفتاحك، والمصادر اللي جبتها. أسئلة الكل بتتجمع في بنك واحد مشترك.") + "</p></div></div>" +
       '<div class="stack">' +
+        (window.Shared && Shared.state && Shared.state() && Shared.state().ok === false && Shared.state().error
+          ? '<div class="card" style="border-color:var(--danger,#dc2626)"><div class="card-title">' +
+              tr("The coach's setup did not load", "إعدادات المدرب ماجتش") + "</div>" +
+              '<div class="card-sub">' + A.esc(tr("Your questions from everyone are missing until this works. The reason the site got: ",
+                                                  "أسئلة الجميع ناقصة لحد ما ده يشتغل. السبب اللي الموقع جاله: ") + Shared.state().error) + "</div>" +
+              '<div class="row" style="margin-block-start:10px"><button class="btn btn-sm" data-act="acct:retry">' +
+                tr("Try again", "جرّب تاني") + "</button></div></div>"
+          : "") +
         A.geminiCard() +
         '<div class="card"><div class="card-title">' + tr("Your sources", "مصادرك") + "</div>" +
           '<div class="card-sub">' + tr("The coach's published book is fixed: it cannot be removed or replaced. Anything you upload is yours to remove.",
@@ -352,6 +360,11 @@
         try { localStorage.removeItem("aptd.scope.v1"); } catch (e) {}
         A.toast(tr("Scope cleared.", "الأجزاء اتمسحت.")); A.render();
       }
+      return;
+    }
+    if (p[0] === "acct" && p[1] === "retry" && window.Shared) {
+      A.toast(tr("Trying again...", "بنجرب تاني..."));
+      Shared.onLoad().then(function () { A.render(); });
       return;
     }
     if (p[0] === "acct" && p[1] === "delsrc") {

@@ -100,6 +100,14 @@
       '<div class="tiny" style="margin-block-start:10px">' + A.esc(t("admin.pubWillSend")) + "</div>" +
       '<div class="tiny muted" style="margin-block-start:4px">' + A.esc(line) + "</div>" +
       (when ? '<div class="tiny muted" style="margin-block-start:4px">' + A.esc(t("admin.pubLast") + " " + when) + "</div>" : "") +
+      (function () {
+        var ps = (window.Shared && Shared.pubState) ? Shared.pubState() : null;
+        if (!ps) return "";
+        var at = ps.at ? new Date(ps.at).toLocaleString(s.lang === "ar" ? "ar" : "en") : "";
+        return ps.ok
+          ? '<div class="tiny" style="margin-block-start:8px;color:var(--ok,#15803d)">' + A.esc(t("admin.pubOkLine") + " " + at) + "</div>"
+          : '<div class="tiny" style="margin-block-start:8px;color:var(--danger,#dc2626)">' + A.esc(t("admin.pubFailLine") + " " + at + ": " + ps.error) + "</div>";
+      })() +
       '<div class="row" style="margin-block-start:12px"><button class="btn btn-primary btn-sm" data-act="admin:publish">' + t("admin.pubBtn") + "</button></div></div>";
   };
 
@@ -117,10 +125,14 @@
               ". " + t("admin.pubConfirmBody"),
         ok: t("admin.pubBtn"),
         onOk: function () {
-          Shared.publish().then(function (doc) {
+          Shared.publish().then(function () {
             A.toast(t("admin.pubDone"));
             A.render();
-          }).catch(function (err) { A.toast(err.message || String(err)); });
+          }).catch(function (err) {
+            if (Shared.publishFail) Shared.publishFail(err);
+            A.toast(err.message || String(err));
+            A.render();
+          });
         }
       };
       A.render();

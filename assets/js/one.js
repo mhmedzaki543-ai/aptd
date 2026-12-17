@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "part", plan: null, bankKey: "", savedUsed: 0, shuffle: true,
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, sel: {}, outLang: null, dropAsk: null, srcAsk: null, scope: "part", plan: null, bankKey: "", savedUsed: 0, shuffle: true,
     timeMode: "none", timeMin: 60 };
   /* the last time setting is remembered on the device, like the other controls */
   try {
@@ -28,6 +28,7 @@
 
   /* ---------------------------------------------------------------- setup */
   A.oneSetup = function () {
+    A.oneAutoSrc();
     var o = one();
     var hasKey = window.Gemini && Gemini.hasKey();
     var names = (o.files || []).map(function (f) { return A.esc(f.name); }).join(" · ");
@@ -413,7 +414,18 @@
       "</div>";
   };
 
+  /* Open on the saved pools whenever there is anything to practise from, until
+     the person chooses otherwise. A member who just adopted the coach's bank
+     should not land on an empty "generate" card. */
+  A.oneAutoSrc = function () {
+    var o = one();
+    if (!o || o.srcTouched) return;
+    var n = (window.Bank && Bank.total) ? Bank.total() : 0;
+    if (n > 0) o.src = "saved";
+  };
+
   A.oneBody = function () {
+    A.oneAutoSrc();
     var phase = one().phase;
     if (phase === "gen") return A.oneGen();
     if (phase === "exam") return A.oneExam();
@@ -1027,7 +1039,7 @@
     if (p[1] === "tpreset") { setTimeMin(parseInt(p[2], 10) || 60); return; }
     if (p[1] === "mode") { o.mode = p[2]; paint(); return; }
     if (p[1] === "out") { o.outLang = p[2]; o.message = ""; paint(); return; }
-    if (p[1] === "src") { o.src = p[2]; o.message = ""; o.offerNew = false; paint(); return; }
+    if (p[1] === "src") { o.src = p[2]; o.srcTouched = true; o.message = ""; o.offerNew = false; paint(); return; }
     if (p[1] === "drop") {
       var di = parseInt(p[2], 10);
       var df = (o.files || [])[di];

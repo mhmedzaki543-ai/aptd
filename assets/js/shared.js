@@ -16,6 +16,8 @@ window.Shared = (function () {
   var SCOPE_KEY = "aptd.scope.shared.v1";   /* the inherited scope, kept for the card */
   var META_KEY = "aptd.shared.meta.v1";     /* who published, when, what we adopted */
   var DEF_KEY = "aptd.shared.defaults.v1";  /* the published non-personal settings */
+  var STATE_KEY = "aptd.shared.state.v1";    /* the last adoption attempt, kept so it can be shown */
+  var PUB_KEY = "aptd.shared.pubstate.v1";   /* the last publish attempt, kept so it stays on screen */
 
   function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function write(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
@@ -119,10 +121,25 @@ window.Shared = (function () {
 
   /* one entry point from sign-in: the shared bank for everyone, the inherited
      instructions and scope for members */
+  function noteState(v) { write(STATE_KEY, JSON.stringify(v || {})); }
+  function state() { return json(STATE_KEY) || null; }
+  function pubState() { return json(PUB_KEY) || null; }
+
   function onLoad() {
     if (!canUseShared()) return Promise.resolve({ skipped: true });
     return syncBank().then(function (bank) {
-      return adopt().then(function (rest) { return { bank: bank, adopt: rest }; });
+      return adopt().then(function (rest) {
+        noteState({
+          at: Date.now(),
+          ok: !rest.error && !rest.skipped,
+          error: rest.error || "",
+          none: !!rest.none,
+          bankAdded: rest.bankAdded || 0,
+          bankFromOthers: (bank && bank.added) || 0,
+          instr: rest.instr || "none"
+        });
+        return { bank: bank, adopt: rest };
+      });
     });
   }
 
@@ -165,8 +182,14 @@ window.Shared = (function () {
     };
   }
 
+  function publishFail(e) {
+    var sum = summary();
+    write(PUB_KEY, JSON.stringify({ at: Date.now(), ok: false, error: (e && e.message) || String(e), questions: sum.questions, sources: sum.sources }));
+  }
+
   function publish() {
     var p = payload();
+    var sum = summary();
     return Store.publishShared(p).then(function (doc) {
       var m = meta() || {};
       m.publishedAt = doc.publishedAt;
@@ -174,6 +197,7 @@ window.Shared = (function () {
       m.publishedName = doc.publishedName;
       m.locked = (doc.sources || []).map(function (x) { return x && x.file; }).filter(Boolean);
       saveMeta(m);
+      write(PUB_KEY, JSON.stringify({ at: Date.now(), ok: true, error: "", questions: sum.questions, sources: sum.sources }));
       return doc;
     });
   }
@@ -279,6 +303,9 @@ window.Shared = (function () {
     summary: summary,
     payload: payload,
     publish: publish,
+    publishFail: publishFail,
+    state: state,
+    pubState: pubState,
     adopt: adopt,
     onLoad: onLoad,
     syncBank: syncBank,
@@ -290,7 +317,7 @@ window.Shared = (function () {
     canAdopt: canAdopt,
     /* tests only */
     _clear: function () {
-      [INSTR_KEY, SCOPE_KEY, META_KEY, DEF_KEY, "aptd.shared.bankcache.v1"].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+      [INSTR_KEY, SCOPE_KEY, META_KEY, DEF_KEY, "aptd.shared.bankcache.v1", STATE_KEY, PUB_KEY].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
     }
   };
 })();

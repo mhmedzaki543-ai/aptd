@@ -58,7 +58,13 @@ function check(name, cond, extra) {
     if (r.result && r.result.exceptionDetails) return { __err: r.result.exceptionDetails.text + " " + JSON.stringify(r.result.exceptionDetails.exception && r.result.exceptionDetails.exception.description || "") };
     return r.result && r.result.result ? r.result.result.value : undefined;
   }
-  const goto = async (url) => { await send("Page.navigate", { url }); await sleep(1400); };
+  const goto = async (url) => {
+    await send("Page.navigate", { url });
+    await sleep(1400);
+    /* the app now opens New exam on the saved pools whenever the bank has
+       anything; the generation tests below drive the other mode on purpose */
+    await evalJs("(function(){ try { if (window.App && App.s && App.s.one) { App.s.one.srcTouched = true; App.s.one.src = 'new'; } } catch (e) {} return true; })()");
+  };
 
   await send("Page.enable");
   await send("Runtime.enable");
@@ -2289,6 +2295,56 @@ function check(name, cond, extra) {
     sampleRun.planTotal === 115 &&
     Math.abs(sampleRun.plan[0].n - 23) <= 1 && Math.abs(sampleRun.plan[1].n - 57.5) <= 1 &&
     Math.abs(sampleRun.plan[2].n - 34.5) <= 1, sampleRun.plan);
+
+  /* an adoption failure must be visible, and the publish result must stay on
+     the card: both were silent before, which is why a rules problem looked
+     like "the questions are not there" */
+  const visibleRun = await evalJs(`(async function(){
+    var out = {};
+    Shared._clear();
+    try { localStorage.removeItem('aptd.shared.state.v1'); localStorage.removeItem('aptd.shared.pubstate.v1'); } catch (e) {}
+
+    localStorage.setItem('aptd.shared.state.v1', JSON.stringify({ at: Date.now(), ok: false, error: 'Missing or insufficient permissions.', bankAdded: 0 }));
+    Store._testSession('firebase', { id: 'u-vis', name: 'V', login: 'v@example.com' }, null, null);
+    var realUser = App.s.user;
+    App.s.user = { name: 'V', login: 'v@example.com' };
+    var acc = App.viewAccount();
+    out.showsError = acc.indexOf('did not load') >= 0 || acc.indexOf('\u0645\u0627\u062c\u062a\u0634') >= 0;
+    out.showsReason = acc.indexOf('Missing or insufficient permissions') >= 0;
+    out.hasRetry = acc.indexOf('acct:retry') >= 0;
+
+    localStorage.setItem('aptd.shared.state.v1', JSON.stringify({ at: Date.now(), ok: true, error: '', bankAdded: 5 }));
+    out.quietWhenFine = App.viewAccount().indexOf('acct:retry') < 0;
+
+    App.isAdmin = function () { return true; };
+    localStorage.setItem('aptd.shared.pubstate.v1', JSON.stringify({ at: Date.now(), ok: false, error: 'Missing or insufficient permissions.' }));
+    var cardFail = App.adminPublishCard();
+    out.cardShowsFail = cardFail.indexOf('Missing or insufficient permissions') >= 0;
+    localStorage.setItem('aptd.shared.pubstate.v1', JSON.stringify({ at: Date.now(), ok: true, error: '' }));
+    var cardOk = App.adminPublishCard();
+    out.cardShowsOk = cardOk.indexOf('admin:publish') >= 0 && cardOk.indexOf('insufficient') < 0;
+
+    try { localStorage.setItem('aptd.bank.v2', JSON.stringify({ 'x.pdf': { items: [{ id: 'x1', stem: 'A saved question that must make the saved mode the default.', file: 'x.pdf', part: 1, options: [], answer: 'A' }], seen: {}, addedAt: 1 } })); } catch (e) {}
+    if (App.s.one) { App.s.one.src = 'new'; App.s.one.srcTouched = false; }
+    App.s.view = 'builder';
+    App.render();
+    out.savedByDefault = App.s.one && App.s.one.src === 'saved';
+    out.poolsVisible = document.body.innerHTML.indexOf('Whole curriculum - everyone') >= 0 || document.body.innerHTML.indexOf('\u0627\u0644\u0645\u0646\u0647\u062c \u0643\u0627\u0645\u0644 \u2014 \u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u062c\u0645\u064a\u0639') >= 0;
+
+    App.s.user = realUser;
+    Store._testSession('local', null);
+    Shared._clear();
+    try { localStorage.removeItem('aptd.bank.v2'); } catch (e) {}
+    if (App.s.one) { App.s.one.src = 'new'; App.s.one.srcTouched = false; }
+    return out;
+  })()`);
+  check("a failed adoption is stated on the account screen, with its reason and a retry",
+    visibleRun.showsError === true && visibleRun.showsReason === true && visibleRun.hasRetry === true, visibleRun);
+  check("a good adoption raises nothing", visibleRun.quietWhenFine === true, visibleRun);
+  check("the publish card keeps its last result on screen, failure and success",
+    visibleRun.cardShowsFail === true && visibleRun.cardShowsOk === true, visibleRun);
+  check("the New exam screen opens on the saved pools whenever the bank has questions",
+    visibleRun.savedByDefault === true && visibleRun.poolsVisible === true, visibleRun);
 
   /* ------------------------------------------------- the real cloud path
      No stub adapter here: a fake Firestore is handed to Store, and the calls go
