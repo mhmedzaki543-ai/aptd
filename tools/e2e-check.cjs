@@ -110,7 +110,7 @@ function check(name, cond, extra) {
     return {body: bodies[0]||'', phase: App.s.one.phase};
   })()`);
   check("the hard difficulty is in the prompt", typeof lvl.body === "string" && /DIFFICULTY: hard/i.test(lvl.body), lvl);
-  check("the style rules are in the prompt", typeof lvl.body === "string" && /12 to 45 words/i.test(lvl.body) && /STATEMENT CODES/i.test(lvl.body), lvl);
+  check("the style rules are in the prompt", typeof lvl.body === "string" && /10 to 50 words/i.test(lvl.body) && /STATEMENT CODES/i.test(lvl.body), lvl);
   /* Zaki asked for the handbook's own items as few-shot style reference, so the
      four labelled exemplars are the only handbook item text that may be sent.
      Anything beyond them, and any of them shown as a question, is a failure. */
@@ -252,7 +252,7 @@ function check(name, cond, extra) {
       hasExemplars: guide.indexOf('STYLE EXEMPLARS') >= 0,
       hasRealItem: !!ex.stem && guide.indexOf(ex.stem.slice(0, 60)) >= 0,
       hasCalibration: guide.indexOf('CALIBRATED') >= 0,
-      bandRule: guide.indexOf('12 to 45') >= 0,
+      bandRule: guide.indexOf('10 to 50') >= 0,
       badRejected: Gemini.formatCheck(bad).length >= 2,
       goodPasses: Gemini.formatCheck(good).length === 0,
       exemplarRefusedByBank: added === 0 && Bank.count('probe.txt') === 0
@@ -854,6 +854,7 @@ function check(name, cond, extra) {
     calls = 0; prompts = [];
     App.oneStart();
     for (var w=0;w<80 && App.s.one.phase==='gen';w++) await new Promise(function(r){setTimeout(r,100)});
+    await new Promise(function(r){setTimeout(r,600)});
     var noScope = {phase:App.s.one.phase, calls:calls, msg:App.s.one.message||'', built:(App.s.exam&&App.s.exam.questions.length)||0,
                    wholeFile: prompts.some(function(p){ return p.indexOf('ASSIGNED PART ONE') >= 0 && p.indexOf('OUTSIDE SCOPE PASSAGE') >= 0; })};
     App.s.exam=null; App.s.one.phase='setup';
@@ -1166,6 +1167,110 @@ function check(name, cond, extra) {
   check("the steppers are thumb-sized on a phone",
     parseFloat(bigRun.stepSize) >= 44 && parseFloat(bigRun.inputHeight) >= 44, {stepSize:bigRun.stepSize, inputHeight:bigRun.inputHeight});
   check("the batching note shows above 200 and not at 50", bigRun.bigLine === true && bigRun.noLine === true, bigRun);
+
+  // --- speed: bigger batches, two in flight, reasons tallied, repair instead of discard ---
+  const speedRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    try { Bank.clear(); } catch(e){}
+    Gemini.setKey('k');
+
+    /* every stem is mostly made of its own unique tokens, so the similarity
+       filter does not treat them as the same question */
+    function uniq(n, k) {
+      var w = [];
+      for (var j=0;j<11;j++) w.push('tok' + n + 'x' + k + 'x' + j);
+      return w.join(' ') + ' which action comes first?';
+    }
+    function item(n, k, stemOverride) {
+      return {stem: stemOverride || uniq(n, k),
+        options:['Confirm the requirement first','Buy a tool','Run a survey','Book a room'], answer:0,
+        why:['It finds the cause first','Not a diagnosis','Measures opinion','Changes nothing at all'],
+        concept:'A concept sentence long enough to pass the format check here.',
+        keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'};
+    }
+
+    /* A: a batch where two items break the stem band, then the repair pass */
+    var seq = [], repairBody = '', active = 0, maxActive = 0, count = 0;
+    window.fetch = function (url, opts) {
+      count++;
+      active++; maxActive = Math.max(maxActive, active);
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var isRepair = body.indexOf('These items broke') >= 0;
+      seq.push(isRepair ? 'repair' : 'normal');
+      if (isRepair) repairBody = body;
+      var out;
+      if (isRepair) {
+        out = {items: [item(3,3), item(4,4)]};   /* the corrected versions come back clean */
+      } else {
+        out = {items: [item(0,0), item(1,1,'Too short to pass.'), item(2,2,'Also too short here.')]};
+      }
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify(out)}]}}]});
+      return new Promise(function (res) {
+        setTimeout(function () {
+          active--;
+          res({ok:true, text:function(){ return Promise.resolve(text); }});
+        }, 400);
+      });
+    };
+    var jobA = {chunks:[new Array(6000).join('a')], items:[], seen:{}, index:0, failed:[],
+      level:'medium', count:3, outLang:'en', file:'a.txt', seed:1, capPlan:'- 2.1 (x): 3',
+      domainTarget:'professional', avoid:[], stmtSlice:[], sourceId:'a', sourceName:'a.txt'};
+    var resA = await Gemini.run(jobA, function(){});
+    var reasonsA = Object.keys(resA.stats.reasons || {});
+
+    /* B: 100 questions across four excerpts, measured */
+    count = 0; maxActive = 0; seq = [];
+    var n = 0;
+    window.fetch = function (url, opts) {
+      count++;
+      active++; maxActive = Math.max(maxActive, active);
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var m = body.match(/Write (\d+) items/);
+      var want = m ? parseInt(m[1], 10) : 6;
+      var items = [];
+      for (var i=0;i<want;i++) items.push(item(n++, i));
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return new Promise(function (res) {
+        setTimeout(function () { active--; res({ok:true, text:function(){ return Promise.resolve(text); }}); }, 400);
+      });
+    };
+    var jobB = {chunks:[new Array(6000).join('a'), new Array(6000).join('b'), new Array(6000).join('c'), new Array(6000).join('d'),
+      new Array(6000).join('e'), new Array(6000).join('f'), new Array(6000).join('g'), new Array(6000).join('h'), new Array(6000).join('i')],
+      items:[], seen:{}, index:0, failed:[], level:'medium', count:100, outLang:'en', file:'b.txt', seed:2,
+      capPlan:'- 2.1 (x): 100', domainTarget:'professional', avoid:[], stmtSlice:[], sourceId:'b', sourceName:'b.txt'};
+    var t0 = Date.now();
+    var resB = await Gemini.run(jobB, function(){});
+    var ms = Date.now() - t0;
+
+    return {batchWant:Gemini.batchWant(), inFlight:Gemini.inFlight(),
+      aSeq: seq.slice(0,6),
+      reasons: reasonsA, repaired: resA.stats.repaired, keptA: resA.items.length,
+      repairHasFailedItem: repairBody.indexOf('Too short to pass.') >= 0,
+      repairHasMaterial: repairBody.indexOf('MATERIAL (excerpt') >= 0,
+      repairHasReasons: /band 10-50/.test(repairBody),
+      hundred: {items: resB.items.length, requests: count, maxActive: maxActive, ms: ms, dupes: resB.stats.dupes}};
+  })()`);
+  check("a batch asks for 12 items", speedRun.batchWant === 12, speedRun);
+  check("two requests are allowed in flight", speedRun.inFlight === 2, speedRun);
+  check("the repair pass sends only the failed items, not the material",
+    speedRun.repairHasFailedItem === true && speedRun.repairHasMaterial === false && speedRun.repairHasReasons === true, speedRun);
+  check("repaired items are accepted, not discarded", speedRun.repaired === 2 && speedRun.keptA === 3, speedRun);
+  const shown2 = await evalJs(`(function(){
+    App.s.one.reasons = [{reason:'stem is N words (band N-N)', count:12},{reason:'option B is N words (1-20)', count:4}];
+    App.s.one.rejected = 16; App.s.one.repaired = 5; App.s.one.phase = 'gen'; App.s.one.total = 4; App.s.one.index = 1;
+    App.render();
+    var txt = document.body.textContent;
+    App.s.one.phase = 'setup'; App.s.one.reasons = []; App.s.one.rejected = 0; App.s.one.repaired = 0; App.render();
+    return {hasTop: txt.indexOf('stem is N words') >= 0 && txt.indexOf('×12') >= 0, hasRepaired: txt.indexOf('5 repaired') >= 0};
+  })()`);
+  check("the card shows the top rejection reasons and the repair count", shown2.hasTop === true && shown2.hasRepaired === true, shown2);
+  check("the rejection reasons are tallied by rule", speedRun.reasons.some(function (r) { return /stem is N words/.test(r); }), speedRun.reasons);
+  check("100 questions really run two at a time", speedRun.hundred.maxActive === 2, speedRun.hundred);
+  check("100 questions keep their items and finish", speedRun.hundred.items >= 90, speedRun.hundred);
+  check("100 questions overlap requests instead of queueing them",
+    speedRun.hundred.ms < speedRun.hundred.requests * 400, speedRun.hundred);
+  check("100 questions stay within a sane number of requests", speedRun.hundred.requests <= 20, speedRun.hundred);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

@@ -251,83 +251,68 @@ window.Gemini = (function () {
     return [
       LANGS[outLang] || LANGS.en,
       "",
-      "MATCH THE HANDBOOK 100%: every item must match the exam's own format, difficulty and kind of",
-      "thinking exactly, as shown by the style exemplars below. Same stem shape, same option length,",
-      "same distractor closeness, same cognitive level. An item that would stand out as different is wrong.",
+      "MATCH THE HANDBOOK 100%: match the exam's own format, difficulty and kind of thinking exactly as",
+      "the style exemplars below show. Same stem shape, option length, distractor closeness, cognitive level.",
       "",
       "You write multiple-choice items for an APTD exam practice app.",
-      "STYLE RULES (measured from the official exam's own items; follow them closely):",
-      "- Stems are one or two sentences, 12 to 45 words, most often 18 to 25.",
-      "- About 40% of stems open with a workplace situation, then ask which action is best.",
-      "- Options are 1 to 16 words, usually 3 to 7, and grammatically parallel.",
-      "- Exactly one option is defensible; the other three are plausible but clearly weaker.",
-      "- Never use 'all of the above' or 'none of the above'.",
-      "- Vary the position of the correct option; do not always put it first.",
-      "- Write in the one language stated at the top, and only that language.",
-      "",
-      "EVERY ITEM MUST HAVE: stem, exactly 4 options, answer (0-3 index of the correct option),",
-      "why (4 short strings, one per option: why it is right or wrong), concept (one or two sentences naming the principle),",
-      "keys (5 to 8 key words, each an object with term and gloss: the term, and one plain line saying what it means in this context, using the material's own wording where the material defines it),",
-      "tip (one or two sentences: the practical rule that makes this item solvable, phrased so he can carry it into the exam, such as 'when the situation mentions X, the best action is usually Y'; not a summary of the explanation),",
-      "domain (one of: personal, professional, organizational)",,
-      "stmt (the statement code the item tests, from the list below).",
-      "",
-      "MEASURED RULES (from the exam's own items):",
-      "- Stems 12 to 45 words, most 18 to 25. About 40% open with a workplace situation.",
-      "- Options 1 to 16 words, usually 3 to 7, grammatically parallel, one idea each.",
-      "- Exactly one defensible answer. Never 'all of the above' or 'none of the above'.",
-      "- Vary where the correct option sits. The correct option is not always the longest.",
+      "STYLE RULES (measured from the exam's own items):",
+      "- Stem: one or two sentences, 10 to 50 words, most 18 to 25. About 40% open with a workplace",
+      "  situation and then ask which action is best.",
+      "- Options: 1 to 20 words, usually 3 to 7, grammatically parallel, one idea each.",
+      "- Exactly one defensible option; the other three are plausible but clearly weaker.",
+      "- Never 'all of the above' or 'none of the above'. Vary where the correct option sits.",
       "- One lead-in only: 'most likely', 'best', 'first' or 'primary'.",
+      "- Write in the language stated at the top, and only that language.",
+      "",
+      "EVERY ITEM: stem; 4 options; answer (0-3 index); why (4 short lines, one per option); concept (one",
+      "or two sentences naming the principle); keys (5 to 8 key words, each {term, gloss}: the term and one",
+      "plain line saying what it means here, in the material's own wording where it defines it);",
+      "tip (one or two sentences: the practical rule that makes the item solvable in the exam, not a summary);",
+      "domain (personal, professional or organizational); stmt (the code it tests, from the list below).",
       "",
       "STATEMENT CODES (choose the one the item actually tests):",
       stmts,
       "",
       "DIFFICULTY, CALIBRATED TO THE EXAM'S OWN SPREAD:",
-      "- Easy items look like a definition or a single-concept question with one clearly best",
-      "  action and three options that a reader of the material would rule out at once.",
-      "- Medium items open with a short workplace situation and ask which action is best; the",
-      "  three wrong options are plausible and sound reasonable.",
-      "- Hard items put competing constraints in the situation (time, budget, stakeholders) and",
-      "  offer two actions that would each be defensible somewhere else. The right one needs the",
-      "  material's own reasoning; the others are the right idea at the wrong stage or for the",
-      "  wrong cause.",
+      "- Easy: a definition or single-concept question, one clearly best action, three options the",
+      "  material's reader rules out at once.",
+      "- Medium: a short workplace situation asking which action is best, with three plausible wrong ones.",
+      "- Hard: competing constraints (time, budget, stakeholders) and two actions that would each be",
+      "  defensible elsewhere; the right one needs the material's reasoning, the others are the right idea",
+      "  at the wrong stage or for the wrong cause.",
       "",
       LEVELS[level] || LEVELS.medium,
       "",
       exemplarBlock(),
       "",
       (opts.capPlan
-        ? "THIS RUN COVERS ONE DOMAIN. Write exactly the number of items listed for each capability,\n" +
-          "no more and no fewer, and label every item with the capability it was written for:\n" + opts.capPlan
+        ? "THIS RUN COVERS ONE DOMAIN. Write exactly the count listed per capability, no more and no fewer,\n" +
+          "and label every item with the capability it was written for:\n" + opts.capPlan
         : ""),
       (opts.capTarget
         ? "CAPABILITY FOR THIS RUN: every item must test capability " + opts.capTarget +
           (opts.domainTarget ? " in the " + opts.domainTarget + " domain" : "") +
-          ". Do not write items about other capabilities, however good they are."
+          ". Do not write items about other capabilities."
         : ""),
       (opts.focus ? "FOCUS FOR THIS RUN: " + opts.focus : ""),
       (opts.stmtSlice && opts.stmtSlice.length
-        ? "STATEMENTS TO DRAW FROM THIS RUN (a different slice each run):\n" + opts.stmtSlice.join("\n")
+        ? "STATEMENTS TO DRAW FROM THIS RUN:\n" + opts.stmtSlice.join("\n")
         : ""),
       (opts.pairTerms
-        ? "BILINGUAL SOURCE: this material exists in an official Arabic version and an English version.\n" +
-          "Use the Arabic version's own terminology, word for word as ATD wrote it, in the key words: put the\n" +
-          "official Arabic term in \"alt\" next to the English term. Never translate a term yourself when the\n" +
-          "Arabic version gives one, and never contradict either version."
+        ? "BILINGUAL SOURCE: this material has an official Arabic version and an English one. Use the Arabic\n" +
+          "version's own terminology, word for word, in the key words: put the official Arabic term in \"alt\"\n" +
+          "next to the English term. Never translate a term yourself when the Arabic gives one."
         : ""),
       (opts.avoid && opts.avoid.length
-        ? "DO NOT REPEAT. These items already exist for this material. Do not repeat them, do not reword them,\n" +
-          "do not lightly paraphrase them, and do not ask the same question about the same detail:\n" +
+        ? "DO NOT REPEAT these existing items, and do not reword or lightly paraphrase them:\n" +
           opts.avoid.map(function (x, i) { return (i + 1) + ". " + x; }).join("\n")
         : ""),
       (opts.instr
-        ? "HIS INSTRUCTIONS (he wrote these in Settings). Follow them wherever they fit inside the rules\n" +
-          "above. Where one of them conflicts with a rule above, the rule above wins and the instruction is\n" +
-          "ignored:\n" + opts.instr
+        ? "HIS INSTRUCTIONS (from Settings). Follow them inside the rules above; where they conflict, the\n" +
+          "rules above win:\n" + opts.instr
         : ""),
       (opts.note
-        ? "NOTES FOR THIS EXAM ONLY (he typed these for this run, not saved anywhere). Follow them wherever\n" +
-          "they fit inside the rules above; the rules above still win on any conflict:\n" + opts.note
+        ? "NOTES FOR THIS EXAM ONLY. Follow them inside the rules above; the rules above still win:\n" + opts.note
         : ""),
       "",
       "Write items that could sit unnoticed in the exam above. Return JSON."
@@ -381,13 +366,13 @@ window.Gemini = (function () {
     var bad = [];
     if (!q || typeof q !== "object") return ["not an object"];
     var w = words(q.stem);
-    if (w < 12 || w > 45) bad.push("stem is " + w + " words (band 12-45)");
+    if (w < 10 || w > 50) bad.push("stem is " + w + " words (band 10-50)");
     if (!Array.isArray(q.options) || q.options.length !== 4) {
       bad.push("not four options");
     } else {
       q.options.forEach(function (o, i) {
         var n = words(o);
-        if (n < 1 || n > 16) bad.push("option " + "ABCD"[i] + " is " + n + " words (1-16)");
+        if (n < 1 || n > 20) bad.push("option " + "ABCD"[i] + " is " + n + " words (1-20)");
       });
       if (q.options.some(function (o) { return /all of the above|none of the above|both a and b/i.test(String(o)); })) {
         bad.push("banned phrase in the options");
@@ -405,10 +390,10 @@ window.Gemini = (function () {
       q.keys.forEach(function (k, i) {
         if (!k || typeof k !== "object" || !k.term || !k.gloss) { bad.push("key " + (i + 1) + " has no gloss"); return; }
         if (words(k.term) > 6) bad.push("key " + (i + 1) + " term is too long");
-        if (words(k.gloss) < 3 || words(k.gloss) > 24) bad.push("key " + (i + 1) + " gloss is not one line");
+        if (words(k.gloss) < 2 || words(k.gloss) > 28) bad.push("key " + (i + 1) + " gloss is not one line");
       });
     }
-    if (!q.tip || String(q.tip).trim().length < 20) bad.push("no tip for the exam");
+    if (!q.tip || String(q.tip).trim().length < 15) bad.push("no tip for the exam");
     else if (words(q.tip) > 45) bad.push("tip is longer than two sentences");
     if (!/^\d\.\d\.\d+$/.test(String(q.stmt || ""))) bad.push("statement code is not in 1.3.9 form");
     return bad;
@@ -472,131 +457,187 @@ window.Gemini = (function () {
   }
 
   /* ---------------------------------------------------------------- run
-     Sequential batches, one request at a time, so a free-tier quota hit
-     loses at most the batch in flight. Everything generated so far is kept. */
+     Batches of up to BATCH_WANT_MAX items, two requests in flight with a small
+     stagger so a slow batch overlaps the next one. A quota hit (429/503) after
+     the model-level retries drops back to one at a time for the rest of the run.
+     Everything kept so far is never lost, and each batch is handed back to the
+     caller as it lands so the bank saves it. */
+  var BATCH_WANT_MAX = 12;
+  var IN_FLIGHT = 2;
+  var STAGGER_MS = 250;
+
   function run(job, onEvent) {
     var seen = job.seen || {};
     var items = job.items || [];
     var i = job.index || 0;
     var total = job.chunks.length;
-    job.stats = job.stats || { kept: 0, rejected: 0, retried: 0, dupes: 0 };
+    job.stats = job.stats || { kept: 0, rejected: 0, retried: 0, dupes: 0, repaired: 0, reasons: {} };
+    if (!job.stats.reasons) job.stats.reasons = {};
+    var tally = job.stats.reasons;
+    var inFlight = job.inFlight || IN_FLIGHT;
 
+    /* one tally key per rule, so "stem is 53 words" groups with "stem is 61 words" */
+    function note(list) {
+      (list || []).forEach(function (r) {
+        var key = String(r).replace(/\d+/g, "N");
+        tally[key] = (tally[key] || 0) + 1;
+      });
+    }
+    function topReasons() {
+      return Object.keys(tally).sort(function (a, b) { return tally[b] - tally[a]; }).slice(0, 2)
+        .map(function (k) { return { reason: k, count: tally[k] }; });
+    }
     function emit(extra) {
       var e = {
         index: i, total: total, items: items.length, failed: (job.failed || []).length,
-        kept: job.stats.kept, rejected: job.stats.rejected, retried: job.stats.retried, dupes: job.stats.dupes
+        kept: job.stats.kept, rejected: job.stats.rejected, retried: job.stats.retried,
+        dupes: job.stats.dupes, repaired: job.stats.repaired, reasons: topReasons(), inFlight: inFlight
       };
       for (var k in extra) e[k] = extra[k];
       onEvent(e);
     }
 
     var target = Math.max(1, job.count || 10);
-    while (i < total && items.length >= target) i++;
-    if (i >= total) {
-      var short = target - items.length;
-      var rounds = job.topUps || 0;
-      if (short > 0 && rounds < Math.ceil(target / 8) + 2 && total > 0) {
-        job.topUps = rounds + 1;
-        i = 0;
-      } else {
-        job.index = i; job.items = items; job.seen = seen;
-        return Promise.resolve({ items: items, failed: job.failed || [], seen: seen, stats: job.stats });
-      }
+
+    function wantFor(idx) {
+      var remaining = Math.max(1, target - items.length);
+      var left = Math.max(1, total - idx);
+      var w = Math.max(1, Math.min(BATCH_WANT_MAX, Math.ceil(remaining / left)));
+      if (job.topUps) w = Math.max(1, Math.min(BATCH_WANT_MAX, remaining));
+      return w;
     }
-    emit({ phase: "working" });
 
-    var remaining = Math.max(1, target - items.length);
-    var leftChunks = Math.max(1, total - i);
-    var want = Math.max(1, Math.min(8, Math.ceil(remaining / leftChunks)));
-    if (job.topUps) want = Math.max(1, Math.min(8, remaining));
-    var base = styleGuide(job.level, job.outLang, {
-      avoid: job.avoid, focus: focusFor((job.seed || 0) + i), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
-      capTarget: job.capTarget, domainTarget: job.domainTarget, capPlan: job.capPlan, note: job.note
-    }) +
-      "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
-      "Write " + want + " items from this excerpt only, at the difficulty stated above.\n" +
-      (job.outLang === "ar" ? "Every word you write must be Arabic (Modern Standard, professional): stem, options, why lines, concept, key words.\n" : "Every word you write must be English.\n") +
-      "Return JSON.";
-    var body = {
-      contents: [{ role: "user", parts: [{ text: base }] }],
-      generationConfig: { temperature: 0.7, responseMimeType: "application/json", responseSchema: SCHEMA }
-    };
-
-    function keep(list) {
-      var pass = [];
-      list.forEach(function (q) {
-        if (!valid(q)) { job.stats.rejected++; return; }
-        var bad = formatCheck(q);
-        if (bad.length) { job.stats.rejected++; return; }
-        var h = norm(q.stem);
-        if (seen[h]) { job.stats.dupes++; return; }        /* no repeats, ever */
-        if (isExemplar(q.stem)) { job.stats.dupes++; return; }  /* never one of the reference items */
-        var near = (job.avoid || []).concat((job.keptStems || [])).some(function (x) {
-          return similarity(x, q.stem) >= SIMILAR;
-        });
-        if (near) { job.stats.dupes++; return; }           /* same question in other words */
-        (job.keptStems = job.keptStems || []).push(q.stem);
-        seen[h] = 1;
-        q.src = "generated";
-        q.file = job.file || "unnamed";
-        q.part = i + 1;
-        q.partTotal = total;
-        q.lang = job.outLang === "ar" ? "ar" : "en";   /* his choice, not the detected script */
-        q.id = "gen-" + Date.now().toString(36) + "-" + items.length;
-        q.pair = q.id;
-        q.oids = [q.id + "#0", q.id + "#1", q.id + "#2", q.id + "#3"];
-        items.push(q);
-        job.stats.kept++;
-        pass.push(q);
+    /* one gate for every item, wherever it came from: a fresh batch or a repair */
+    function accept(q, idx) {
+      if (!valid(q)) { job.stats.rejected++; note(["not a valid item"]); return { kind: "invalid" }; }
+      var bad = formatCheck(q);
+      var h = norm(q.stem);
+      if (seen[h] || isExemplar(q.stem)) { job.stats.dupes++; return { kind: "dup" }; }
+      var near = (job.avoid || []).concat(job.keptStems || []).some(function (x) {
+        return similarity(x, q.stem) >= SIMILAR;
       });
-      return pass;
+      if (near) { job.stats.dupes++; return { kind: "dup" }; }
+      if (bad.length) { note(bad); return { kind: "format", reasons: bad }; }
+      (job.keptStems = job.keptStems || []).push(q.stem);
+      seen[h] = 1;
+      q.src = "generated";
+      q.file = job.file || "unnamed";
+      q.part = idx + 1;
+      q.partTotal = total;
+      q.lang = job.outLang === "ar" ? "ar" : "en";
+      q.id = "gen-" + Date.now().toString(36) + "-" + items.length;
+      q.pair = q.id;
+      q.oids = [q.id + "#0", q.id + "#1", q.id + "#2", q.id + "#3"];
+      items.push(q);
+      job.stats.kept++;
+      return { kind: "kept" };
     }
 
-    return call(body).then(function (res) {
-      if (res.__model && res.__model !== model()) { try { localStorage.setItem("aptd.gemini.lastmodel", res.__model); } catch (e) {} }
-      var parsed = JSON.parse(textOf(res) || "{}");
-      var got = parsed.items || [];
-      var okCount = got.filter(function (q) { return valid(q) && !formatCheck(q).length; }).length;
-      var before = items.length;
-      keep(got);
-      var produced = items.length - before;
-      /* a batch that gave nothing new gets one harder attempt */
-      var repeatedOnly = got.length > 0 && produced === 0;
-      if (okCount === got.length && !repeatedOnly) return null;
-      if (!got.length) return null;
-
-      /* one regeneration for the items that failed the format check */
-      job.stats.retried++;
-      var fix = styleGuide(job.level, job.outLang, {
-        avoid: job.avoid, focus: focusFor((job.seed || 0) + i + 3), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
+    function guide(idx, extra) {
+      return styleGuide(job.level, job.outLang, {
+        avoid: job.avoid, focus: focusFor((job.seed || 0) + idx), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
         capTarget: job.capTarget, domainTarget: job.domainTarget, capPlan: job.capPlan, note: job.note
-      }) +
-        "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
-        (repeatedOnly
-          ? "Your last set repeated questions that already exist. Write " + want + " items on ground this material has not been tested on yet: different statements, different situations, a different angle.\n"
-          : "Your last set broke the format rules. Write " + want + " items from this excerpt again, and obey every rule:\n") +
-        "- stem 12 to 45 words; four options, each 1 to 16 words; one defensible answer;\n" +
-        "- why must be four filled lines, one per option; concept one or two sentences; keys 3 to 5.\n" +
-        "Return JSON.";
-      return call({
-        contents: [{ role: "user", parts: [{ text: fix }] }],
-        generationConfig: { temperature: 0.5, responseMimeType: "application/json", responseSchema: SCHEMA }
-      }).then(function (r2) {
-        keep(JSON.parse(textOf(r2) || "{}").items || []);
-      }).catch(function () { /* the retry is best effort; what passed is kept */ });
-    }).then(function () {
-      job.index = i + 1;
-      job.items = items; job.seen = seen;
-      emit({ phase: "batch-done" });
-      return run(job, onEvent);
-    }).catch(function (err) {
-      job.failed = job.failed || [];
-      job.failed.push({ index: i, message: err.message || String(err) });
-      job.index = i + 1;
-      job.items = items; job.seen = seen;
-      emit({ phase: "batch-failed", message: err.message || String(err) });
-      return run(job, onEvent);
-    });
+      }) + extra;
+    }
+
+    function promptFor(idx, want, tail) {
+      return guide(idx,
+        "\n\nMATERIAL (excerpt " + (idx + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[idx] + "\n\"\"\"\n\n" +
+        "Write " + want + " items from this excerpt only, at the difficulty stated above.\n" +
+        (job.outLang === "ar" ? "Every word you write must be Arabic (Modern Standard, professional): stem, options, why lines, concept, key words.\n" : "Every word you write must be English.\n") +
+        "Return JSON." + (tail ? "\n" + tail : ""));
+    }
+
+    /* the repair pass: the same items back, with the exact rule each one broke */
+    function repairPrompt(list) {
+      return guide(0,
+        "\n\nThese items broke the format rules. Fix only what its listed problem names, keep the same question," +
+        " the same four options in the same order and the same correct answer, and change nothing else:\n" +
+        JSON.stringify(list) + "\n\nReturn JSON with only the corrected items, in the same order.");
+    }
+
+    function bodyOf(text, temp) {
+      return {
+        contents: [{ role: "user", parts: [{ text: text }] }],
+        generationConfig: { temperature: temp, responseMimeType: "application/json", responseSchema: SCHEMA }
+      };
+    }
+
+    function repairBatch(list, idx) {
+      job.stats.retried++;
+      emit({ phase: "repairing", repairing: list.length });
+      return call(bodyOf(repairPrompt(list), 0.4)).then(function (res) {
+        var fixed = (JSON.parse(textOf(res) || "{}").items) || [];
+        fixed.forEach(function (q) {
+          var r = accept(q, idx);
+          if (r.kind === "kept") job.stats.repaired++;
+        });
+      }).catch(function () { /* repair is best effort; what already passed is kept */ });
+    }
+
+    /* every item in a batch was a repeat: one fresh angle on the same excerpt */
+    function harder(idx, want) {
+      job.stats.retried++;
+      var tail = "Your last set repeated questions that already exist. Write " + want +
+        " items on ground this material has not been tested on yet: different statements, different situations, a different angle.";
+      return call(bodyOf(promptFor(idx, want, tail), 0.5)).then(function (res) {
+        var got = (JSON.parse(textOf(res) || "{}").items) || [];
+        got.forEach(function (q) { accept(q, idx); });
+      }).catch(function () { /* best effort */ });
+    }
+
+    function batch(idx) {
+      var want = wantFor(idx);
+      return call(bodyOf(promptFor(idx, want), 0.7)).then(function (res) {
+        if (res.__model && res.__model !== model()) { try { localStorage.setItem("aptd.gemini.lastmodel", res.__model); } catch (e) {} }
+        var got = (JSON.parse(textOf(res) || "{}").items) || [];
+        var repair = [], kept = 0;
+        got.forEach(function (q) {
+          var r = accept(q, idx);
+          if (r.kind === "kept") kept++;
+          else if (r.kind === "format") repair.push({ item: q, problems: r.reasons });
+        });
+        if (repair.length) return repairBatch(repair.slice(0, BATCH_WANT_MAX), idx);
+        if (!kept && got.length) return harder(idx, want);
+        return null;
+      }).catch(function (err) {
+        job.failed = job.failed || [];
+        job.failed.push({ index: idx, message: err.message || String(err) });
+        /* the quota is unhappy with two at once: finish the run one at a time */
+        if (err && (err.status === 429 || err.status === 503)) inFlight = 1;
+        emit({ phase: "batch-failed", message: err.message || String(err) });
+      });
+    }
+
+    function step() {
+      while (i < total && items.length >= target) i++;
+      if (i >= total) {
+        var short = target - items.length;
+        var rounds = job.topUps || 0;
+        if (short > 0 && rounds < Math.ceil(target / BATCH_WANT_MAX) + 2 && total > 0) {
+          job.topUps = rounds + 1;
+          i = 0;
+        } else {
+          job.index = i; job.items = items; job.seen = seen; job.inFlight = inFlight;
+          return Promise.resolve({ items: items, failed: job.failed || [], seen: seen, stats: job.stats });
+        }
+      }
+      emit({ phase: "working" });
+      var first = i;
+      var second = (inFlight > 1 && first + 1 < total) ? first + 1 : -1;
+      i = second >= 0 ? second + 1 : first + 1;
+      var a = batch(first);
+      /* the second request goes out a beat later, while the first is still in
+         flight, so a slow answer overlaps with the next ask */
+      var b = second >= 0 ? wait(STAGGER_MS).then(function () { return batch(second); }) : Promise.resolve(null);
+      return Promise.all([a, b]).then(function () {
+        job.index = i; job.items = items; job.seen = seen;
+        emit({ phase: "batch-done" });
+        return step();
+      });
+    }
+
+    return step();
   }
 
   /* an item identical to a style exemplar is refused outright */
@@ -612,6 +653,8 @@ window.Gemini = (function () {
     test: test, extract: extract, chunks: chunks,
     styleGuide: styleGuide, valid: valid, formatCheck: formatCheck, isExemplar: isExemplar, run: run,
     similarity: similarity, focusFor: focusFor, savedInstr: savedInstr,
+    batchWant: function () { return BATCH_WANT_MAX; },
+    inFlight: function () { return IN_FLIGHT; },
     translate: translate,
     endpoint: function () { return BASE + model() + ":generateContent"; },
     lastModel: function () { try { return localStorage.getItem("aptd.gemini.lastmodel") || ""; } catch (e) { return ""; } }

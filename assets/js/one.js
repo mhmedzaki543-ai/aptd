@@ -229,7 +229,11 @@
       '<div class="row-wrap" style="justify-content:space-between;margin-block-start:8px">' +
         '<span class="tiny muted">' + (o.total ? tr("part " + Math.min(o.index, o.total) + " of " + o.total, "جزء " + Math.min(o.index, o.total) + " من " + o.total) : tr("reading the files…", "بيقرأ الملفات…")) + "</span>" +
         '<span class="tiny"><b>' + (o.items || 0) + "</b> " + tr("questions", "سؤال") +
-          (o.rejected ? ' <span class="muted">· ' + tr(o.rejected + " rejected by the format check", o.rejected + " مرفوض في فحص الصيغة") + "</span>" : "") + "</span></div>" +
+          (o.repaired ? ' <span class="muted">· ' + tr(o.repaired + " repaired", o.repaired + " اتصلحوا") + "</span>" : "") +
+          (o.rejected ? ' <span class="muted">· ' + tr(o.rejected + " rejected", o.rejected + " مرفوض") +
+            (o.reasons && o.reasons.length
+              ? " (" + o.reasons.map(function (x) { return A.esc(x.reason) + " ×" + x.count; }).join(", ") + ")"
+              : "") + "</span>" : "") + "</span></div>" +
       (o.failed && o.failed.length
         ? '<div class="one-msg">' + A.esc(tr(o.failed.length + " part(s) failed: " + (o.failed[0].message || ""),
                                               "فشل " + o.failed.length + " جزء: " + (o.failed[0].message || ""))) + "</div>" +
@@ -469,6 +473,11 @@
           return Gemini.run(job, function (e) {
             o.index = e.index; o.items = all.length + e.items;
             o.rejected = e.rejected || 0; o.dupes = e.dupes || 0;
+            o.repaired = e.repaired || 0; o.reasons = e.reasons || [];
+            if (e.reasons && e.reasons.length && window.console) {
+              console.log("[generation] dropped so far: " + e.rejected + " · top reasons: " +
+                e.reasons.map(function (x) { return x.reason + " (" + x.count + ")"; }).join(" · "));
+            }
             paint();
           }).then(function (out) {
             Bank.add(out.items, o.level);
@@ -710,7 +719,7 @@
         out = out.concat(src.stems || []);
       });
     } catch (e) { return []; }
-    return out.slice(-(n || 60));
+    return out.slice(-(n || 25));   /* the similarity filter catches the older ones */
   }
 
   /* a different slice of the statement list on every run, so a second run
