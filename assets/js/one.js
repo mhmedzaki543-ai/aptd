@@ -369,15 +369,22 @@
       var ok = picked === q.answer;
       fb = '<div class="fb ' + (ok ? "ok" : "bad") + '">' +
         '<div class="fb-head">' + A.icon(ok ? "check" : "x", 18) + (ok ? tr("Correct", "صح") : tr("Not quite", "مش دقيق")) + "</div>" +
-        '<div class="fb-why"><b>' + tr("Why the answer is right", "ليه الإجابة صح") + ":</b> " + A.esc(q.why[q.answer]) + "</div>" +
-        (picked != null && !ok ? '<div class="fb-why"><b>' + tr("Why yours is not", "ليه اختيارك مش الأفضل") + ":</b> " + A.esc(q.why[picked]) + "</div>" : "") +
+        '<div class="fb-why"><b>' + tr("Why the answer is right", "ليه الإجابة صح") + ":</b> " +
+          '<span dir="' + A.dirOf(q.why[q.answer]) + '">' + A.esc(q.why[q.answer]) + "</span></div>" +
+        (picked != null && !ok ? '<div class="fb-why"><b>' + tr("Why yours is not", "ليه اختيارك مش الأفضل") + ":</b> " +
+          '<span dir="' + A.dirOf(q.why[picked]) + '">' + A.esc(q.why[picked]) + "</span></div>" : "") +
         '<div class="fb-why"><b>' + tr("The other options", "الاختيارات التانية") + ":</b>" +
           [0, 1, 2, 3].filter(function (i) { return i !== q.answer && i !== picked; }).map(function (i) {
-            return '<div class="fb-other"><span class="k">' + "ABCD"[i] + "</span><span>" + A.esc(q.why[i]) + "</span></div>";
+            return '<div class="fb-other"><span class="k">' + "ABCD"[i] + '</span><span dir="' + A.dirOf(q.why[i]) + '">' + A.esc(q.why[i]) + "</span></div>";
           }).join("") + "</div>" +
-        (q.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + tr("The idea behind it", "الفكرة من السؤال") + "</div>" + A.esc(q.concept) + "</div>" : "") +
+        (q.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + tr("The idea behind it", "الفكرة من السؤال") + '</div><span dir="' + A.dirOf(q.concept) + '">' + A.esc(q.concept) + "</span></div>" : "") +
         (q.keys && q.keys.length ? '<div class="keys"><div class="keys-label">' + A.icon("spark", 12) + " " + tr("Key words", "كلمات مفتاحية") + '</div><div class="keys-row">' +
-          q.keys.map(function (k) { return '<span class="key">' + A.esc(k) + "</span>"; }).join("") + "</div></div>" : "") +
+          q.keys.map(function (k) {
+            var term = typeof k === "string" ? k : ((k && k.term) || "");
+            var gloss = (k && k.gloss) || "";
+            return '<span class="key" dir="' + A.dirOf(term) + '">' + A.esc(term) +
+              (gloss ? ' <i class="gloss" dir="' + A.dirOf(gloss) + '">' + A.esc(gloss) + "</i>" : "") + "</span>";
+          }).join("") + "</div></div>" : "") +
         "</div>";
     }
 
@@ -419,7 +426,7 @@
             return '<div class="' + cls + '"><span class="mk">' + "ABCD"[oi] + '</span><span class="tx" dir="' + A.dirOf(text) + '">' + A.esc(text) +
               '<span class="why" dir="' + A.dirOf((a.whys && a.whys[oi]) || "") + '">' + A.esc((a.whys && a.whys[oi]) || "") + "</span></span></div>";
           }).join("") +
-          (a.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + tr("The idea behind it", "الفكرة من السؤال") + "</div>" + A.esc(a.concept) + "</div>" : "") +
+          (a.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + tr("The idea behind it", "الفكرة من السؤال") + '</div><span dir="' + A.dirOf(a.concept) + '">' + A.esc(a.concept) + "</span></div>" : "") +
         "</div></details>";
     }).join("");
 
@@ -443,17 +450,37 @@
      is. Nothing here is published or shared; it is his own bank, grouped. */
   function setRows() {
     var bookFile = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
+    var mine = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-mine") : [];
+    var everyone = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all") : [];
     var by = {}, order = [];
     (window.Bank ? Bank.items() : []).forEach(function (q) {
-      var f = String((q && (q.file || q.sourceName)) || "");
-      if (!f) return;
-      if (!by[f]) { by[f] = { file: f, count: 0, book: f === bookFile }; order.push(f); }
+      var f = String((q && (q.file || q.sourceName)) || "").trim();
+      /* the book is not a part: the whole curriculum has its own two cards */
+      if (!f || f === bookFile) return;
+      if (!by[f]) { by[f] = { key: f, kind: "file", file: f, count: 0 }; order.push(f); }
       by[f].count++;
     });
-    return order.map(function (f) { return by[f]; }).sort(function (a, b) {
-      if (a.book !== b.book) return a.book ? -1 : 1;
-      return b.count - a.count;
-    });
+    var rows = [];
+    /* his own whole-curriculum questions, then everyone's, then his parts */
+    if (mine.length) rows.push({ key: "__mine", kind: "mine", file: "", count: mine.length });
+    if (everyone.length) rows.push({ key: "__shared", kind: "shared", file: "", count: everyone.length });
+    order.map(function (f) { return by[f]; })
+      .sort(function (a, b) { return b.count - a.count; })
+      .forEach(function (r) { rows.push(r); });
+    return rows;
+  }
+
+  /* the name on the card, and what its buttons mean */
+  function setName(r) {
+    if (r.kind === "mine") return tr("My questions", "أسئلتي");
+    if (r.kind === "shared") return tr("Everyone's questions", "أسئلة الجميع");
+    return r.file;
+  }
+  function rowItems(r) {
+    if (!window.Bank) return [];
+    if (r.kind === "mine") return Bank.poolItems("curriculum-mine");
+    if (r.kind === "shared") return Bank.poolItems("curriculum-all");
+    return Bank.items().filter(function (q) { return String((q && (q.file || q.sourceName)) || "") === r.file; });
   }
 
   /* The card's own start panel: how many questions, and how long. It opens in
@@ -501,32 +528,46 @@
   }
 
   A.viewSets = function () {
-    var rows = setRows();
     var o = one();
+    /* the library is its own screen now, so it fetches the bank and the pool
+       itself: without this a device whose questions arrive after the first
+       paint showed an empty library until he left the page and came back */
+    if (!o.setsLoaded && window.Shared && Shared.onLoad && window.Store &&
+        Store.mode && Store.mode() === "firebase") {
+      o.setsLoaded = true;
+      try {
+        var pending = Shared.onLoad();
+        if (pending && pending.then) pending.then(function () { repaintQuiet(); }).catch(function () {});
+      } catch (e) {}
+    }
+    var rows = setRows();
     /* the delete inside the pool is the owner's, and only his: a member never
        sees the list at all, even on a device the owner has used */
     var owner = !!(window.Shared && Shared.isAdmin && Shared.isAdmin());
-    o.setOrder = rows.map(function (r) { return r.file; });
+    o.setOrder = rows.map(function (r) { return r.key; });
     var cards = rows.map(function (r, i) {
-      var name = r.book ? tr("Whole curriculum", "المنهج كامل") : r.file;
-      return '<div class="card set-card">' +
+      var name = setName(r);
+      var whole = r.kind === "mine" || r.kind === "shared";
+      return '<div class="card set-card set-card-' + r.kind + '">' +
         '<div class="set-line">' +
-          '<div class="set-name" dir="' + (r.book ? "auto" : A.dirOf(r.file)) + '">' + A.esc(name) + "</div>" +
+          '<div class="set-name" dir="' + A.dirOf(name) + '">' + A.esc(name) + "</div>" +
           '<div class="set-count">' + A.esc(r.count + " " + tr(r.count === 1 ? "question" : "questions", "سؤال")) + "</div>" +
         "</div>" +
         '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
           '<button class="btn btn-primary btn-sm" data-act="sets:open:' + i + '" aria-expanded="' + (o.setOpen === i) + '">' + tr("Test me", "اختبرني") + "</button>" +
-          (r.book && owner
+          (r.kind === "shared" && owner
             ? '<button class="btn btn-sm btn-ghost" data-act="sets:q" aria-expanded="' + (o.poolOpen ? "true" : "false") + '">' +
               (o.poolOpen ? tr("Hide questions", "اخفي الأسئلة") : tr("Show questions", "اعرض الأسئلة")) + "</button>"
             : "") +
           '<button class="btn btn-sm" data-act="sets:more:' + i + '">' +
-              (r.book ? tr("Generate more for the whole curriculum", "ولّد أسئلة أكتر للمنهج كامل")
-                      : tr("Generate more for this part", "ولّد أسئلة أكتر للجزء ده")) + "</button>" +
-          '<button class="btn btn-sm btn-ghost" data-act="sets:del:' + i + '" aria-label="' + tr("Delete this set", "احذف المجموعة دي") + '">' + A.icon("trash", 15) + "</button>" +
+              (whole ? tr("Generate more for the whole curriculum", "ولّد أسئلة أكتر للمنهج كامل")
+                     : tr("Generate more for this part", "ولّد أسئلة أكتر للجزء ده")) + "</button>" +
+          (r.kind === "file"
+            ? '<button class="btn btn-sm btn-ghost" data-act="sets:del:' + i + '" aria-label="' + tr("Delete this set", "احذف المجموعة دي") + '">' + A.icon("trash", 15) + "</button>"
+            : "") +
         "</div>" +
         (o.setOpen === i ? setPanel(o, r, i) : "") +
-        (r.book && owner && o.poolOpen ? poolQuestions(o) : "") +
+        (r.kind === "shared" && owner && o.poolOpen ? poolQuestions(o) : "") +
         "</div>";
     }).join("");
     return '<div class="page-head"><div><h1>' + tr("Library", "المكتبة") + "</h1>" +
@@ -1234,19 +1275,21 @@
     var o = one();
     /* the pool toggle sits on the book's own card and needs no set index */
     if (p[1] === "q") { o.poolOpen = !o.poolOpen; o.poolAsk = null; A.render(); return; }
-    var file = (o.setOrder || [])[parseInt(p[2], 10)];
-    if (!file) return;
-    var bookFile = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
-    var isBook = file === bookFile;
+    var row = setRows()[parseInt(p[2], 10)];
+    if (!row) return;
+    var file = row.file;
+    var isBook = row.kind === "mine" || row.kind === "shared";
     /* sit what is there, as it is: no model, no regeneration */
     function beginSet(wantN) {
       var want = Math.max(1, wantN || 1);
-      var got = Bank.pickExam((function () { var m = {}; m[file] = { all: true }; return m; })(), want, o.level, outLang(o));
+      var got = row.kind === "file"
+        ? Bank.pickExam((function () { var m = {}; m[file] = { all: true }; return m; })(), want, o.level, outLang(o))
+        : { items: [] };
       var items = (got && got.items) || [];
       /* the set is his own bank: if the picker's own filters come back empty,
-         sit the file's questions as they are rather than refusing */
+         sit the questions the card counts, as they are, rather than refusing */
       if (!items.length) {
-        items = Bank.items().filter(function (q) { return String((q && (q.file || q.sourceName)) || "") === file; }).slice(0, want);
+        items = rowItems(row).slice(0, want);
       }
       if (!items.length) { A.toast(tr("That set has no questions yet.", "المجموعة دي مفيش فيها أسئلة لسه.")); return; }
       got.items = items;

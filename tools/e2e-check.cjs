@@ -2673,6 +2673,59 @@ function check(name, cond, extra) {
     poolDel.memberView === "sets" && poolDel.memberPool === 4 && poolDel.memberToggle === false &&
     poolDel.memberDeletes === 0, poolDel);
 
+  /* --- the whole curriculum has two cards and nothing mixes: his own questions
+     in أسئلتي, every account's in أسئلة الجميع, and part questions in neither --- */
+  const poolSplit = await evalJs(`(async function(){
+    var out = {};
+    function fakeFire(){ var docs={}; function path(a){return Array.prototype.slice.call(a,1).join('/');}
+      var mod={doc:function(){return {path:path(arguments)};},collection:function(){return {path:path(arguments)};},
+        setDoc:function(r,d){docs[r.path]=d;return Promise.resolve(true);},
+        getDoc:function(r){var d=docs[r.path];return Promise.resolve({exists:function(){return d!==undefined;},data:function(){return d;}});},
+        getDocs:function(c){var rows=[];Object.keys(docs).forEach(function(p){if(p.indexOf(c.path+'/')===0&&p.slice(c.path.length+1).indexOf('/')<0)rows.push({id:p.split('/').pop(),data:function(){return docs[p];}});});return Promise.resolve({forEach:function(cb){rows.forEach(cb);}});},
+        deleteDoc:function(r){delete docs[r.path];return Promise.resolve(true);}};
+      return {mod:mod,docs:docs}; }
+    function q(id, file, by){ return { id:id, file:file, part:1, partTotal:1, lang:'en', level:'medium', by:by,
+      stem:'A question about ' + id + ' in practice for the whole team here.',
+      options:['RIGHT one','wrong two','wrong three','wrong four'], answer:0,
+      why:['because it is right','because two','because three','because four'],
+      concept:'A concept sentence long enough to pass the format check.',
+      keys:[{term:'a',gloss:'x'},{term:'b',gloss:'x'},{term:'c',gloss:'x'},{term:'d',gloss:'x'},{term:'e',gloss:'x'}],
+      domain:'professional', stmt:'2.1.1', tip:'t' }; }
+    async function look(user) {
+      var f = fakeFire();
+      Store._testSession('firebase', user, f.mod, {});
+      App.s.user = { name: user.name, login: user.login };
+      Bank.clear();
+      try { await Archive.clear(); } catch (e) {}
+      try { localStorage.setItem('aptd.book.name.v1','TDBoK-assigned.pdf'); } catch (e) {}
+      Bank.add([q('bk1','TDBoK-assigned.pdf', user.id), q('bk2','TDBoK-assigned.pdf', user.id)], 'medium');
+      Bank.add([q('oth1','TDBoK-assigned.pdf', 'u-other')], 'medium');
+      Bank.add([q('p1','my-part.pdf', user.id), q('p2','my-part.pdf', user.id)], 'medium');
+      App.s.one.setOpen = null; App.go('sets'); App.render();
+      var names = Array.prototype.map.call(document.querySelectorAll('.set-name'), function (n) { return n.textContent.trim(); });
+      var counts = Array.prototype.map.call(document.querySelectorAll('.set-count'), function (n) { return n.textContent.trim(); });
+      return { names: names, counts: counts,
+               mine: Bank.poolItems('curriculum-mine').length, all: Bank.poolItems('curriculum-all').length,
+               partInMine: Bank.poolItems('curriculum-mine').filter(function (x) { return /my-part/.test(x.file || ''); }).length,
+               partInAll: Bank.poolItems('curriculum-all').filter(function (x) { return /my-part/.test(x.file || ''); }).length };
+    }
+    out.owner = await look({ id: 'u-owner', name: 'Zaki', login: 'mhmedzaki543@gmail.com' });
+    out.member = await look({ id: 'u-m', name: 'M', login: 'm@example.com' });
+    Store._testSession('local', null);
+    Bank.clear();
+    try { localStorage.removeItem('aptd.book.name.v1'); } catch (e) {}
+    return out;
+  })()`);
+  check("the whole curriculum has its own two cards, on the owner's account and a member's",
+    poolSplit.owner.names[0] === "My questions" && poolSplit.owner.names[1] === "Everyone's questions" &&
+    poolSplit.member.names[0] === "My questions" && poolSplit.member.names[1] === "Everyone's questions", poolSplit);
+  check("his own card counts only his, and the shared card counts everyone's",
+    poolSplit.owner.mine === 2 && poolSplit.owner.all === 3 &&
+    poolSplit.member.mine === 2 && poolSplit.member.all === 3, poolSplit);
+  check("a part question never enters either whole-curriculum card",
+    poolSplit.owner.partInMine === 0 && poolSplit.owner.partInAll === 0 &&
+    poolSplit.member.partInMine === 0 && poolSplit.member.partInAll === 0, poolSplit);
+
   /* --- the card's start panel and the option shuffle, on the owner's account
      and on a member's, because both of them sit exams the same way --- */
   const bothRun = await evalJs(`(async function(){

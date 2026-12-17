@@ -227,7 +227,7 @@
       var others = [0, 1, 2, 3].filter(function (i) { return i !== q.answer && i !== picked; });
       function sec(label, text) {
         if (!text) return "";
-        return '<div class="fb-why"><b>' + label + ":</b> " + A.esc(text) + "</div>";
+        return '<div class="fb-why"><b>' + label + ":</b> " + '<span dir="' + A.dirOf(text) + '">' + A.esc(text) + "</span></div>";
       }
       fb = '<div class="fb ' + (ok ? "ok" : "bad") + '">' +
         '<div class="fb-head">' + A.icon(ok ? "check" : "x", 18) + (ok ? t("exam.correct") : t("exam.incorrect")) + "</div>" +
@@ -235,9 +235,9 @@
         sec(t("exam.whyRight", { x: "ABCD"[q.answer] }), q.why[q.answer]) +
         (others.length ? '<div class="fb-why"><b>' + t("exam.others") + ":</b>" +
           others.map(function (i) {
-            return '<div class="fb-other"><span class="k">' + "ABCD"[i] + "</span><span><b>" + A.esc(q.options[i]) + "</b> " + A.esc(q.why[i]) + "</span></div>";
+            return '<div class="fb-other"><span class="k">' + "ABCD"[i] + '</span><span dir="' + A.dirOf(q.why[i] || "") + '"><b dir="' + A.dirOf(q.options[i] || "") + '">' + A.esc(q.options[i]) + "</b> " + A.esc(q.why[i]) + "</span></div>";
           }).join("") + "</div>" : "") +
-        (q.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + t("exam.idea") + "</div>" + A.esc(q.concept) + "</div>" : "") +
+        (q.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + t("exam.idea") + '</div><span dir="' + A.dirOf(q.concept) + '">' + A.esc(q.concept) + "</span></div>" : "") +
         A.stmtLine(q.stmt, "exam.stmt") +
         A.keysBlock(q.keys) +
         A.tipBlock(q.tip) +
@@ -579,7 +579,7 @@
         "</span></span>" +
         '<span class="row nowrap" style="gap:4px;flex:0 0 auto">' + letters + "</span></summary>" +
         '<div class="review-body">' + opts +
-        (a.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + t("exam.idea") + "</div>" + A.esc(a.concept) + "</div>" : "") +
+        (a.concept ? '<div class="fb-idea"><div class="fb-idea-label">' + t("exam.idea") + '</div><span dir="' + A.dirOf(a.concept) + '">' + A.esc(a.concept) + "</span></div>" : "") +
         A.stmtLine(a.stmt || a.cap, "exam.stmt") +
         (A.deepButton ? A.deepButton(a) : "") +
         A.keysBlock(a.keys) + A.tipBlock(a.tip) +
