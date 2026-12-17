@@ -65,20 +65,25 @@
 
       (o.src === "saved" ? savedList(o) : "") +
 
-      (o.src === "saved" || o.scope !== "curriculum" ? "" :
-        '<div class="one-saved">' + A.esc((function () {
-          var sc = scopeParts();
-          return sc.parts.length
-            ? tr("Exam scope: " + sc.parts.length + " assigned part(s) of the book.", "المجال: " + sc.parts.length + " جزء محدد من الكتاب.")
-            : tr("No assigned parts set yet, so the whole file is used.", "مفيش أجزاء محددة لسه، فبيستخدم الملف كله.");
-        })()) + "</div>") +
-
       (o.src === "saved" ? "" :
         '<div class="one-field"><label>' + tr("Scope", "المجال") + "</label>" +
           '<div class="seg seg-wide">' +
             '<button data-act="one:scope:part" aria-pressed="' + (o.scope !== "curriculum") + '">' + tr("This file", "الملف ده") + "</button>" +
             '<button data-act="one:scope:curriculum" aria-pressed="' + (o.scope === "curriculum") + '">' + tr("المنهج كله", "المنهج كله") + "</button>" +
-          "</div></div>") +
+          "</div>" +
+          (o.scope !== "curriculum" ? "" :
+            '<div class="tiny muted" style="margin-block:6px 12px">' + A.esc((function () {
+              var sc = scopeParts();
+              if (!sc.parts.length) return tr("Assigned parts are not set, so this mode cannot run yet. Set them in Settings.", "الأجزاء مش محددة، فالوضع ده مش هيشتغل لسه. حددها في الإعدادات.");
+              return tr("Exam scope: " + sc.parts.length + " assigned part(s) of the book.", "المجال: " + sc.parts.length + " جزء محدد من الكتاب.") +
+                (scopeOpenEnd(sc.parts) ? tr(" " + scopeOpenEnd(sc.parts) + " have no end marker, so they run on to the next assigned part.", " " + scopeOpenEnd(sc.parts) + " ملهمش علامة نهاية، فبيمتدوا للجزء المحدد اللي بعدهم.") : "");
+            })()) + "</div>") +
+        "</div>") +
+
+      '<div class="one-field"><label for="oneNote">' + tr("Notes for this exam only", "ملاحظات للامتحان ده") +
+        ' <span class="tiny muted">' + tr("(optional, not saved)", "(اختياري، مش بيتحفظ)") + "</span></label>" +
+        '<textarea class="input" id="oneNote" rows="2" dir="auto" style="min-height:58px" data-bind="oneNote" placeholder="' +
+          tr("Anything you want this exam to do, like focus on one area.", "أي حاجة عايز الاختبار ده يعملها، زي التركيز على مجال معين.") + '">' + A.esc(o.note || "") + "</textarea></div>" +
 
       '<div class="one-row">' +
         '<div class="one-field"><label for="oneCount">' + tr("Questions", "عدد الأسئلة") + "</label>" +
@@ -112,7 +117,8 @@
           '<button class="btn" data-act="gem:save">' + tr("Save", "حفظ") + "</button></div></div>") +
 
       '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' +
-        (((o.src === "saved") ? Object.keys(o.sel || {}).length : (o.files && o.files.length)) ? "" : " disabled") + ">" +
+        (((o.src === "saved") ? Object.keys(o.sel || {}).length
+          : (o.scope === "curriculum" ? (o.files && o.files.length && scopeParts().parts.length) : (o.files && o.files.length))) ? "" : " disabled") + ">" +
         tr("Start", "ابدأ") + "</button>" +
 
       '<div class="one-foot">' +
@@ -355,9 +361,11 @@
         paint(); return;
       }
       var notice = "";
+      var noticeBoth = null;
+      function note(en, ar) { noticeBoth = noticeBoth || { en: "", ar: "" }; noticeBoth.en += en; noticeBoth.ar += ar; return tr(en, ar); }
       if (got.items.length < o.count) {
-        notice = tr("You asked for " + o.count + " questions and " + got.items.length + " are saved for that choice.",
-                    "طلبت " + o.count + " سؤال والمحفوظ للاختيار ده " + got.items.length + ".");
+        notice = note("You asked for " + o.count + " questions and " + got.items.length + " are saved for that choice.",
+                      "طلبت " + o.count + " سؤال والمحفوظ للاختيار ده " + got.items.length + ".");
       }
       if (got.repeated) {
         notice += (notice ? " " : "") + tr(got.repeated + " of them you have answered before, because the unseen ones ran out.",
@@ -371,6 +379,7 @@
         notice += (notice ? " " : "") + tr(got.offLang + " are in the other language, because this source has none in this one yet.",
                                           got.offLang + " بلغة تانية، لأن المصدر ده مفيش فيه أسئلة باللغة دي لسه.");
       }
+      o.noticeBoth = noticeBoth;
       A.oneBegin(got.items, notice);
       return;
     }
@@ -384,6 +393,7 @@
 
     var files = o.files.slice();
     var seed = Date.now();
+    var refused = false;
     var all = [], failed = [];
     var texts = [];
 
@@ -399,6 +409,7 @@
     chain = chain.then(function () {
       if (o.scope === "curriculum") {
         return curriculumRun(o, texts, seed).then(function (res) {
+          if (res && res.refused) { refused = true; return; }
           all = res.items; failed = res.failed; o.failed = failed;
         });
       }
@@ -424,6 +435,7 @@
             seed: seed + gi * 7,
             pairTerms: !!g.pair,
             avoid: recentStems(fileLabel),
+            note: o.note || "",
             stmtSlice: stmtSlice(seed + gi * 7),
             sourceId: "gen-" + Date.now().toString(36) + "-" + gi,
             sourceName: fileLabel
@@ -446,6 +458,8 @@
 
     chain.then(function () {
       o.items = all.length;
+      /* a scope refusal already set its own message; leave it alone */
+      if (refused) { o.refused = false; o.phase = "setup"; paint(); return; }
       if (!all.length) {
         o.phase = "setup";
         o.message = failed.length
@@ -461,21 +475,27 @@
         seenNow[h] = 1; return true;
       });
       var notice = "";
+      var nb = { en: "", ar: "" };
+      function add(en, ar) { notice += (notice ? " " : "") + tr(en, ar); nb.en += (nb.en ? " " : "") + en; nb.ar += (nb.ar ? " " : "") + ar; }
       if (merged.length < o.count) {
-        notice = tr("You asked for " + o.count + " new questions and " + merged.length + " came back that were not already saved.",
-                    "طلبت " + o.count + " سؤال جديد ورجع " + merged.length + " مش محفوظين قبل كده.");
+        add("You asked for " + o.count + " new questions and " + merged.length + " came back that were not already saved.",
+            "طلبت " + o.count + " سؤال جديد ورجع " + merged.length + " مش محفوظين قبل كده.");
       }
       if (o.plan && o.plan.length) {
         var bd = A.curriculumBreakdown(merged, o.plan);
-        notice += (notice ? " " : "") + bd.map(function (x) {
+        var line = bd.map(function (x) {
           return Engine.domainName(x.domain) + " " + x.got + "/" + x.want;
         }).join(" · ");
+        notice += (notice ? " " : "") + line;
+        nb.en += (nb.en ? " " : "") + line;
+        nb.ar += (nb.ar ? " " : "") + line;
         o.plan = null;
       }
       if (o.dupes) {
-        notice += (notice ? " " : "") + tr(o.dupes + " were dropped as repeats of questions you already have.",
-                                          o.dupes + " اتشالوا لأنهم مكررين لأسئلة عندك بالفعل.");
+        add(o.dupes + " were dropped as repeats of questions you already have.",
+            o.dupes + " اتشالوا لأنهم مكررين لأسئلة عندك بالفعل.");
       }
+      o.noticeBoth = (nb.en || nb.ar) ? nb : null;
       A.oneBegin(merged, notice);
     }).catch(function (err) {
       o.phase = "setup";
@@ -502,21 +522,43 @@
     return { parts: parts, label: "", source: "settings" };
   }
 
-  /* keep only the assigned parts of the merged book, in the order they appear */
+  /* keep only the assigned parts of the merged book, in the order they appear.
+     A part with no end marker stops at the next part's start, so material
+     between two assigned parts cannot ride along. Only the very last part can
+     stay open, and the Settings card says so. */
   function applyScope(text, parts) {
     var body = String(text || "");
-    var out = [];
+    var found = [];
     (parts || []).forEach(function (pt) {
       var i = body.indexOf(pt.start);
-      if (i < 0) return;
-      var j = pt.end ? body.indexOf(pt.end, i + pt.start.length) : -1;
-      out.push(body.slice(i, j > i ? j : body.length));
+      if (i >= 0) found.push({ pt: pt, i: i });
+    });
+    var out = [];
+    found.forEach(function (f) {
+      var j = -1;
+      if (f.pt.end) {
+        var e = body.indexOf(f.pt.end, f.i + f.pt.start.length);
+        if (e > f.i) j = e;
+      }
+      if (j < 0) {
+        found.forEach(function (g) {
+          if (g.i > f.i && (j < 0 || g.i < j)) j = g.i;
+        });
+      }
+      out.push(body.slice(f.i, j > f.i ? j : body.length));
     });
     return out.join("\n\n");
   }
 
+  /* parts with no end marker run on to the next assigned part, so anything
+     sitting between two of them comes along. The card says how many are open. */
+  function scopeOpenEnd(parts) {
+    return (parts || []).filter(function (x) { return x && x.start && !x.end; }).length;
+  }
+
   A.applyScope = applyScope;
   A.scopeParts = scopeParts;
+  A.scopeOpenEnd = scopeOpenEnd;
 
   /* The whole curriculum: the handbook's own domain weights, an even spread
      across the areas inside each domain, generated to that plan and then
@@ -525,18 +567,28 @@
     var all = [], failed = [];
     var whole = (texts || []).map(function (t) { return t.text || ""; }).join("\n\n");
     var sc = scopeParts();
-    var scoped = sc.parts.length ? applyScope(whole, sc.parts) : "";
-    var outside = sc.parts.length && !scoped;
-    var joined = outside
-      ? whole
-      : (scoped || whole);
-    o.scopeState = outside
-      ? tr("The assigned parts were not found in this file, so the whole file is used. Check the scope markers.",
-           "أجزاء المنهج مش موجودة في الملف ده، فبيستخدم الملف كله. راجع علامات الأجزاء.")
-      : (scoped
-        ? tr("Scope: " + sc.parts.length + " assigned part(s) only.", "المجال: " + sc.parts.length + " جزء محدد بس.")
-        : tr("No assigned parts set, so the whole file is used.", "مفيش أجزاء محددة، فبيستخدم الملف كله."));
-    var cs = Gemini.chunks(joined, 6000);
+    /* His scope is the only source. Without it there is no whole-curriculum
+       exam: no fallback to the whole file, ever. */
+    if (!sc.parts.length) {
+      o.phase = "setup";
+      o.message = tr("The whole-curriculum exam needs the assigned parts first. Set them in Settings under \"Assigned parts of the book\".",
+                     "اختبار المنهج كله محتاج أجزاء المنهج الأول. حددها في الإعدادات تحت \"أجزاء المنهج المطلوبة\".");
+      o.refused = true;
+      paint();
+      return Promise.resolve({ items: [], failed: [], refused: true });
+    }
+    var scoped = applyScope(whole, sc.parts);
+    if (!scoped) {
+      o.phase = "setup";
+      o.message = tr("None of the assigned parts were found in this file, so nothing is generated. Check the scope markers against the file you uploaded.",
+                     "مفيش جزء من الأجزاء المحددة موجود في الملف ده، فمفيش توليد. راجع علامات الأجزاء مع الملف اللي رفعته.");
+      o.refused = true;
+      paint();
+      return Promise.resolve({ items: [], failed: [], refused: true });
+    }
+    o.scopeState = tr("Scope: " + sc.parts.length + " assigned part(s) only.", "المجال: " + sc.parts.length + " جزء محدد بس.") +
+      (scopeOpenEnd(sc.parts) ? tr(" " + scopeOpenEnd(sc.parts) + " part(s) have no end marker.", " " + scopeOpenEnd(sc.parts) + " جزء ملهمش علامة نهاية.") : "");
+    var cs = Gemini.chunks(scoped, 6000);
     if (!cs.length) {
       o.phase = "setup";
       o.message = tr("No readable text in those files.", "مفيش نص مقروء في الملفات دي.");
@@ -562,6 +614,7 @@
           file: fileLabel, seed: seed + di * 11,
           capPlan: capPlan, domainTarget: dom.domain,
           avoid: recentStems(fileLabel),
+          note: o.note || "",
           stmtSlice: stmtSlice(seed + di * 11),
           sourceId: "gen-cur-" + dom.domain,
           sourceName: fileLabel
@@ -727,6 +780,7 @@
       startedAt: Date.now(), durationSec: o.timer ? Math.max(60, pool.length * 75) : 0,
       noTimer: !o.timer, mode: o.mode === "end" ? "end" : "immediate", lang: pool[0].lang,
       notice: notice || "",
+      noticeBoth: o.noticeBoth || null,
       domains: Engine.DOMAINS.map(function (d) { return d.id; }), caps: Engine.ALL_CAPS.slice()
     };
     o.phase = "exam";
@@ -848,11 +902,18 @@
     if (p[1] === "next") { if (st && st.idx < st.questions.length - 1) { st.idx++; paint(); } return; }
     if (p[1] === "prev") { if (st && st.idx > 0) { st.idx--; paint(); } return; }
     if (p[1] === "finish") { A.oneFinish(); return; }
-    if (p[1] === "again") { s.oneExam = null; s.oneResult = null; o.phase = "setup"; o.items = 0; o.failed = []; paint(); return; }
+    if (p[1] === "again") { s.oneExam = null; s.oneResult = null; o.phase = "setup"; o.items = 0; o.failed = []; o.note = ""; paint(); return; }
     if (p[1] === "quit") {
       if (!window.confirm(tr("Start over and lose this exam?", "تبدأ من جديد وتضيع الاختبار ده؟"))) return;
       clearInterval(A.oneTimerId);
-      s.oneExam = null; o.phase = "setup"; paint(); return;
+      s.oneExam = null; o.phase = "setup"; o.note = ""; paint(); return;
+    }
+  });
+
+  /* the note is typed freely, so keep it on every keystroke rather than on blur */
+  document.addEventListener("input", function (e) {
+    if (e.target && e.target.getAttribute && e.target.getAttribute("data-bind") === "oneNote") {
+      one().note = e.target.value || "";
     }
   });
 
@@ -874,5 +935,6 @@
       return;
     }
     if (t2.getAttribute("data-bind") === "oneTimer") { one().timer = !!t2.checked; return; }
+    if (t2.getAttribute("data-bind") === "oneNote") { one().note = t2.value || ""; return; }
   });
 })();

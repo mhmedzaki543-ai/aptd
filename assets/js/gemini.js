@@ -236,8 +236,16 @@ window.Gemini = (function () {
   ];
   function focusFor(seed) { return FOCUS[Math.abs(seed || 0) % FOCUS.length]; }
 
+  /* his own standing instructions, saved on this device in Settings */
+  function savedInstr() {
+    var raw = "";
+    try { raw = localStorage.getItem("aptd.instr.v1") || ""; } catch (e) { raw = ""; }
+    return String(raw || "").trim();
+  }
+
   function styleGuide(level, outLang, opts) {
     opts = opts || {};
+    if (opts.instr == null) opts.instr = savedInstr();
     var T = window.TAXONOMY || { statements: [] };
     var stmts = (T.statements || []).map(function (s) { return s.code + " = " + (s.en || ""); }).join("\n");
     return [
@@ -311,6 +319,15 @@ window.Gemini = (function () {
         ? "DO NOT REPEAT. These items already exist for this material. Do not repeat them, do not reword them,\n" +
           "do not lightly paraphrase them, and do not ask the same question about the same detail:\n" +
           opts.avoid.map(function (x, i) { return (i + 1) + ". " + x; }).join("\n")
+        : ""),
+      (opts.instr
+        ? "HIS INSTRUCTIONS (he wrote these in Settings). Follow them wherever they fit inside the rules\n" +
+          "above. Where one of them conflicts with a rule above, the rule above wins and the instruction is\n" +
+          "ignored:\n" + opts.instr
+        : ""),
+      (opts.note
+        ? "NOTES FOR THIS EXAM ONLY (he typed these for this run, not saved anywhere). Follow them wherever\n" +
+          "they fit inside the rules above; the rules above still win on any conflict:\n" + opts.note
         : ""),
       "",
       "Write items that could sit unnoticed in the exam above. Return JSON."
@@ -494,7 +511,7 @@ window.Gemini = (function () {
     if (job.topUps) want = Math.max(1, Math.min(8, remaining));
     var base = styleGuide(job.level, job.outLang, {
       avoid: job.avoid, focus: focusFor((job.seed || 0) + i), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
-      capTarget: job.capTarget, domainTarget: job.domainTarget, capPlan: job.capPlan
+      capTarget: job.capTarget, domainTarget: job.domainTarget, capPlan: job.capPlan, note: job.note
     }) +
       "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
       "Write " + want + " items from this excerpt only, at the difficulty stated above.\n" +
@@ -552,7 +569,7 @@ window.Gemini = (function () {
       job.stats.retried++;
       var fix = styleGuide(job.level, job.outLang, {
         avoid: job.avoid, focus: focusFor((job.seed || 0) + i + 3), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
-        capTarget: job.capTarget, domainTarget: job.domainTarget, capPlan: job.capPlan
+        capTarget: job.capTarget, domainTarget: job.domainTarget, capPlan: job.capPlan, note: job.note
       }) +
         "\n\nMATERIAL (excerpt " + (i + 1) + " of " + total + "):\n\"\"\"\n" + job.chunks[i] + "\n\"\"\"\n\n" +
         (repeatedOnly
@@ -594,7 +611,7 @@ window.Gemini = (function () {
     model: model, setModel: setModel,
     test: test, extract: extract, chunks: chunks,
     styleGuide: styleGuide, valid: valid, formatCheck: formatCheck, isExemplar: isExemplar, run: run,
-    similarity: similarity, focusFor: focusFor,
+    similarity: similarity, focusFor: focusFor, savedInstr: savedInstr,
     translate: translate,
     endpoint: function () { return BASE + model() + ":generateContent"; },
     lastModel: function () { try { return localStorage.getItem("aptd.gemini.lastmodel") || ""; } catch (e) { return ""; } }

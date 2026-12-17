@@ -64,13 +64,103 @@
     if (missing) A.toast(t("exam.noVariantN." + lang, { n: missing }));
   };
 
+  /* ---------------------------------------------------------------- flip all
+     One click on the AR/EN switch flips the whole site, including the words of
+     the exam and the review: stem, every option, his own answer, the correct
+     answer and the four why lines. Anything already translated is reused from
+     the device, so flipping back costs nothing and never calls the model twice. */
+  A.flipContent = function (lang) {
+    if (!lang) return Promise.resolve({ done: 0, missing: 0 });
+    var st = A.s.exam;
+    var open = A.s.openResult;
+    var jobs = [];       /* {get, put, label} one per question to convert */
+
+    if (st && st.questions && st.questions.length) {
+      st.flip = { done: 0, total: st.questions.length, running: true };
+      st.questions.forEach(function (q) {
+        if ((q.lang || A.s.lang) === lang) return;
+        var cached = (q.versions && q.versions[lang]) || (q.id ? Bank.version(q.id, lang) : null);
+        if (cached) {
+          q.versions = q.versions || {};
+          q.versions[lang] = cached;
+          A.applyVersion(st, q, lang);
+          st.flip.done++;
+          return;
+        }
+        jobs.push({
+          q: q,
+          src: { stem: q.stem, options: q.options, why: q.why, concept: q.concept, keys: q.keys, tip: q.tip },
+          put: function (v) {
+            q.versions = q.versions || {};
+            q.versions[lang] = v;
+            if (q.id) Bank.saveVersion(q.id, lang, v);
+            A.applyVersion(st, q, lang);
+          }
+        });
+      });
+    }
+
+    /* the review rows of a finished exam are their own copies of the words */
+    var rows = (open && open.answers) || [];
+    rows.forEach(function (a) {
+      var nowLang = a.lang;
+      if (nowLang === lang) return;
+      var cachedRow = (a.versions && a.versions[lang]) || (a.pair ? Bank.version(a.pair, lang) : null);
+      if (cachedRow) {
+        a.versions = a.versions || {};
+        a.versions[lang] = cachedRow;
+        return;
+      }
+      jobs.push({
+        row: a,
+        src: { stem: a.stem, options: a.opts, why: a.whys, concept: a.concept, keys: a.keys, tip: a.tip },
+        put: function (v) {
+          a.versions = a.versions || {};
+          a.versions[lang] = v;
+          if (a.pair) Bank.saveVersion(a.pair, lang, v);
+        }
+      });
+    });
+
+    A.s.qLang = lang;
+    /* the exam's own notice was written once, so it carries both languages */
+    if (st && st.noticeBoth && st.noticeBoth[lang]) st.notice = st.noticeBoth[lang];
+    var missing = 0, done = 0;
+
+    function finish() {
+      if (st) { st.flip = { done: st.flip ? st.flip.done : done, total: (st.questions || []).length, running: false }; Store.saveExamState(st); }
+      A.render();
+      if (missing) A.toast(t("exam.noVariantN." + lang, { n: missing }));
+      return { done: done, missing: missing };
+    }
+
+    if (!jobs.length) return Promise.resolve(finish());
+    if (!window.Gemini || !Gemini.hasKey()) { missing = jobs.length; return Promise.resolve(finish()); }
+
+    var i = 0;
+    function step() {
+      if (i >= jobs.length) return Promise.resolve(finish());
+      var job = jobs[i++];
+      if (st && st.flip) { st.flip.done++; A.render(); }
+      return Gemini.translate(job.src, lang).then(function (v) {
+        job.put(v);
+        done++;
+        return step();
+      }).catch(function () {
+        missing++;
+        return step();
+      });
+    }
+    return step();
+  };
+
   /* one review row, in the language the person is reading the exam in */
   A.reviewAnswer = function (a) {
     var want = A.s.qLang;
     if (!want || want === a.lang) return a;
     var out = {};
     for (var k in a) if (Object.prototype.hasOwnProperty.call(a, k)) out[k] = a[k];
-    var other = (Engine.variantMap(A.s.bank)[a.pair] || {})[want];
+    var other = (a.versions && a.versions[want]) || (Engine.variantMap(A.s.bank)[a.pair] || {})[want];
     if (!other || !a.oids) { out.noVariant = true; out.wantLang = want; return out; }
     var canon = Engine.canonicalOids(other);
     var slots = a.oids.map(function (o) { return canon.indexOf(o); });
@@ -234,13 +324,14 @@
     if (!v) return false;
     q.versions[q.lang] = q.versions[q.lang] || {
       stem: q.stem, options: (q.options || []).slice(), why: (q.why || []).slice(),
-      concept: q.concept, keys: (q.keys || []).slice()
+      concept: q.concept, keys: (q.keys || []).slice(), tip: q.tip
     };
     q.stem = v.stem;
     q.options = v.options.slice();
     q.why = v.why.slice();
     q.concept = v.concept;
     q.keys = (v.keys || []).slice();
+    if (v.tip) q.tip = v.tip;     /* the tip is part of the item, not chrome */
     q.lang = lang;
     q.noVariant = false;
     return true;
@@ -628,7 +719,7 @@
     return '<div class="page-head"><div><h1>' + t("settings.title") + "</h1></div></div>" +
       '<div class="stack">' +
         A.geminiCard() +
-        (A.scopeCard ? A.scopeCard() : "") +
+        (A.instrCard ? A.instrCard() : "") + (A.scopeCard ? A.scopeCard() : "") +
         '<div class="card"><div class="card-title">' + t("settings.profile") + "</div>" +
           '<form class="stack" style="margin-block-start:12px;max-width:420px" data-form="profile">' +
             '<div class="field"><label for="s-name">' + t("settings.name") + "</label>" +

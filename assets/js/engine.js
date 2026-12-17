@@ -82,6 +82,18 @@ window.Engine = (function () {
       if (!k) return;
       var row = m[k] || (m[k] = {});
       if (q.lang) row[q.lang] = q;
+      /* a language this item was translated into earlier counts as a variant,
+         so flipping the whole site back and forth never pays for it twice */
+      var vs = q.versions || {};
+      for (var l in vs) {
+        if (!vs[l] || !vs[l].stem || row[l]) continue;
+        row[l] = {
+          id: q.id, pair: k, lang: l, domain: q.domain, cap: q.cap, stmt: q.stmt, ref: q.ref,
+          stem: vs[l].stem, options: (vs[l].options || []).slice(), why: (vs[l].why || []).slice(),
+          concept: vs[l].concept, keys: vs[l].keys || null, tip: vs[l].tip,
+          oids: canonicalOids(q), answer: q.answer, src: q.src
+        };
+      }
     });
     return m;
   }

@@ -10,20 +10,42 @@
   /* ---------------------------------------------------------------- settings */
   /* the assigned parts of the book: the whole-curriculum exam is generated
      from these and from nothing else */
+  /* His own standing instructions for generation. The site's fixed rules are
+     sent first and win on any conflict; these follow them. Saved on this
+     device only, and the card says whether they are active. */
+  A.instrCard = function () {
+    var raw = "";
+    try { raw = localStorage.getItem("aptd.instr.v1") || ""; } catch (e) { raw = ""; }
+    var lines = raw.split("\n").filter(function (x) { return x.trim(); }).length;
+    var state = lines
+      ? tr("Active: " + lines + " line(s) are sent with every generation, after the fixed rules.", lines + " سطر بيتنقلوا مع كل توليد، بعد القواعد الثابتة.")
+      : tr("Nothing set. Generation uses the fixed rules only.", "مفيش حاجة محددة. التوليد بيستخدم القواعد الثابتة بس.");
+    return '<div class="card"><div class="card-title">' + tr("Your instructions", "تعليماتك") + "</div>" +
+      '<div class="card-sub">' + tr("How you want your questions written: wording, focus, level of detail. They are sent after the fixed rules, and the fixed rules win wherever the two disagree. Kept in this browser only.",
+                                    "عايز أسئلتك تتكتب إزاي: الألفاظ، التركيز، مستوى التفصيل. بتتبعت بعد القواعد الثابتة، والقواعد الثابتة هي اللي تكسب لو حصل تعارض. بتتحفظ في المتصفح ده بس.") + "</div>" +
+      '<div class="field" style="margin-block-start:12px"><textarea class="input" id="instrBox" rows="4" dir="auto" style="width:100%;font-family:inherit">' + A.esc(raw) + "</textarea></div>" +
+      '<div class="row" style="gap:8px"><button class="btn btn-sm" data-act="instr:save">' + tr("Save", "حفظ") + "</button>" +
+      '<button class="btn btn-sm btn-ghost" data-act="instr:clear">' + tr("Clear", "مسح") + "</button>" +
+      '<span class="tiny muted">' + A.esc(state) + "</span></div></div>";
+  };
+
   A.scopeCard = function () {
     var raw = "";
     try { raw = localStorage.getItem("aptd.scope.v1") || ""; } catch (e) { raw = ""; }
     var parts = (window.EXAM_SCOPE && window.EXAM_SCOPE.parts) || [];
     var state = raw.trim()
       ? tr(raw.trim().split("\n").filter(function (x) { return x.trim(); }).length + " assigned part(s) set here.", "فيه أجزاء محددة هنا.")
-      : (parts.length ? tr(parts.length + " assigned part(s) come from the build.", "فيه أجزاء محددة من الملف.") : tr("Not set: the whole file is used.", "مش محدد: بيستخدم الملف كله."));
+      : (parts.length ? tr(parts.length + " assigned part(s) come from the build.", "فيه أجزاء محددة من الملف.") : tr("Not set: the whole-curriculum exam cannot start until you set them.", "مش محدد: اختبار المنهج كله مش هيبدأ غير لما تحددها."));
+    var openLines = raw.trim().split("\n").filter(function (x) { return x.trim() && x.indexOf("=>") < 0; }).length;
     return '<div class="card"><div class="card-title">' + tr("Assigned parts of the book", "أجزاء المنهج المطلوبة") + "</div>" +
       '<div class="card-sub">' + tr("One part per line, as: first words of the part => first words of the next part. The whole-curriculum exam is generated from these only.",
                                      "جزء في كل سطر: أول كلمات الجزء => أول كلمات الجزء اللي بعده. اختبار المنهج كله بيتولّد من دول بس.") + "</div>" +
       '<div class="field" style="margin-block-start:12px"><textarea class="input" id="scopeBox" rows="4" dir="auto" style="width:100%;font-family:inherit">' + A.esc(raw) + "</textarea></div>" +
       '<div class="row" style="gap:8px"><button class="btn btn-sm" data-act="scope:save">' + tr("Save", "حفظ") + "</button>" +
       '<button class="btn btn-sm btn-ghost" data-act="scope:clear">' + tr("Clear", "مسح") + "</button>" +
-      '<span class="tiny muted">' + A.esc(state) + "</span></div></div>";
+      '<span class="tiny muted">' + A.esc(state) + "</span></div>" +
+      (openLines ? '<div class="tiny" style="margin-block-start:6px;color:var(--warn,#b45309)">' + tr(openLines + " line(s) have no end marker, so they include everything up to the next assigned part. Add \"=> first words of the next part\" to stop each one exactly.",
+                                                                                            openLines + " سطر ملوش علامة نهاية، فبيدخل كل حاجة لحد الجزء المحدد اللي بعده. ضيف \"=> أول كلمات الجزء اللي بعده\" عشان تقفل كل واحد بالظبط.") + "</div>" : "") + "</div>";
   };
 
   A.geminiCard = function () {
@@ -166,6 +188,30 @@
     var node = e.target.closest("[data-act]");
     if (!node) return;
     var p = node.getAttribute("data-act").split(":");
+    if (p[0] === "scope") {
+      if (p[1] === "save") {
+        var sbox = document.getElementById("scopeBox");
+        try { localStorage.setItem("aptd.scope.v1", sbox ? sbox.value : ""); } catch (e) {}
+        A.toast(tr("Scope saved.", "الأجزاء اتحفظت.")); A.render();
+      }
+      if (p[1] === "clear") {
+        try { localStorage.removeItem("aptd.scope.v1"); } catch (e) {}
+        A.toast(tr("Scope cleared.", "الأجزاء اتمسحت.")); A.render();
+      }
+      return;
+    }
+    if (p[0] === "instr") {
+      if (p[1] === "save") {
+        var ibox = document.getElementById("instrBox");
+        try { localStorage.setItem("aptd.instr.v1", ibox ? ibox.value : ""); } catch (e) {}
+        A.toast(tr("Your instructions are saved.", "تعليماتك اتحفظت.")); A.render();
+      }
+      if (p[1] === "clear") {
+        try { localStorage.removeItem("aptd.instr.v1"); } catch (e) {}
+        A.toast(tr("Your instructions are cleared.", "تعليماتك اتمسحت.")); A.render();
+      }
+      return;
+    }
     if (p[0] !== "gem") return;
     if (p[1] === "save") {
       var k = (document.getElementById("gk") || {}).value || "";
@@ -186,15 +232,6 @@
       return;
     }
     if (p[1] === "retry") { A.genStart(); return; }
-    if (p[1] === "save") {
-      var box = document.getElementById("scopeBox");
-      try { localStorage.setItem("aptd.scope.v1", box ? box.value : ""); } catch (e) {}
-      A.toast(tr("Scope saved.", "الأجزاء اتحفظت.")); A.render(); return;
-    }
-    if (p[1] === "clear") {
-      try { localStorage.removeItem("aptd.scope.v1"); } catch (e) {}
-      A.toast(tr("Scope cleared.", "الأجزاء اتمسحت.")); A.render(); return;
-    }
     if (p[1] === "keep") { A.genKeep(); return; }
   });
 

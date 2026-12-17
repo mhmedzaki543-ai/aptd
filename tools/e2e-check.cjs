@@ -65,6 +65,16 @@ function check(name, cond, extra) {
   await goto(URL_BASE + "?lang=en");
   await sleep(600);
 
+  /* fail loudly if the page is not the app: without a local server on
+     127.0.0.1:8765 every eval below returns undefined and the run dies in a
+     confusing place instead of saying what is wrong */
+  const booted = await evalJs("typeof App !== 'undefined' && !!App.s");
+  if (!booted) {
+    console.log("FAIL  the app did not load from http://127.0.0.1:8765/index.html");
+    console.log("      start a server from the tree root first: python3 -m http.server 8765");
+    process.exit(1);
+  }
+
   // --- the exam entry card ---
   await evalJs("App.go('builder')");
   await sleep(400);
@@ -99,8 +109,8 @@ function check(name, cond, extra) {
     for (var i=0;i<60 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
     return {body: bodies[0]||'', phase: App.s.one.phase};
   })()`);
-  check("the hard difficulty is in the prompt", /DIFFICULTY: hard/i.test(lvl.body), lvl.body.slice(-160));
-  check("the style rules are in the prompt", /12 to 45 words/i.test(lvl.body) && /STATEMENT CODES/i.test(lvl.body));
+  check("the hard difficulty is in the prompt", typeof lvl.body === "string" && /DIFFICULTY: hard/i.test(lvl.body), lvl);
+  check("the style rules are in the prompt", typeof lvl.body === "string" && /12 to 45 words/i.test(lvl.body) && /STATEMENT CODES/i.test(lvl.body), lvl);
   /* Zaki asked for the handbook's own items as few-shot style reference, so the
      four labelled exemplars are the only handbook item text that may be sent.
      Anything beyond them, and any of them shown as a question, is a failure. */
@@ -774,6 +784,7 @@ function check(name, cond, extra) {
       return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
     };
     var f = new File([new Array(9000).join('z')], 'whole-book.txt', {type:'text/plain'});
+    try { localStorage.setItem('aptd.scope.v1', 'zzz'); } catch(e){}
     App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='curriculum';
     App.s.one.plan=null; App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
     App.oneStart();
@@ -781,6 +792,7 @@ function check(name, cond, extra) {
     var qs = (App.s.exam && App.s.exam.questions) || [];
     var notice = App.s.exam && App.s.exam.notice || '';
     App.s.one.scope='part';
+    try { localStorage.removeItem('aptd.scope.v1'); } catch(e){}
     return {phase:App.s.one.phase, asked:10, got:qs.length, notice:notice, hasBreakdown:/Professional capabilities/.test(notice) && /Personal capabilities/.test(notice), msg:App.s.one.message||'', items:App.s.one.items, calls:window.__calls||0};
   })()`);
   check("the curriculum mode generates to the plan", curRun.phase === "exam" && curRun.got >= 1 && curRun.calls >= 3, curRun);
@@ -811,6 +823,233 @@ function check(name, cond, extra) {
   check("markers that are not in the file match nothing", scopeRun.noneEmpty === true, scopeRun);
   check("the Settings box drives the scope", scopeRun.settingsParts === 1 && scopeRun.onlyTwoHasTwo === true, scopeRun);
   check("an empty scope means no scope set", scopeRun.emptyParts === 0, scopeRun);
+
+  // --- the scope guard: no scope, no exam, and nothing outside it can leak in ---
+  const guardRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    Gemini.setKey('k');
+    var NL = String.fromCharCode(10);
+    var inside = "ASSIGNED PART ONE" + NL + "Training needs analysis and closing the gap in a team." + NL;
+    var outside = "OUTSIDE SCOPE PASSAGE" + NL + "Compensation benchmarking and payroll cycles are not part of the assignment." + NL;
+    var body = inside + outside;
+    var calls = 0, prompts = [];
+    window.fetch = function(url, opts){
+      calls++; prompts.push(JSON.parse(opts.body).contents[0].parts[0].text);
+      var items = [{stem:'A team keeps missing its service targets after a system change and the manager asks what to check first?',
+        options:['Confirm the performance gap','Buy a platform','Run a survey','Book a room'], answer:0,
+        why:['It finds the cause first','A platform is not a diagnosis','A survey measures opinion','A room changes nothing'],
+        concept:'Confirm the gap before choosing an intervention here.', keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do about it'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'}];
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true, text:function(){ return Promise.resolve(text); }});
+    };
+    var f = new File([body], 'scoped-book.txt', {type:'text/plain'});
+
+    /* 1. no scope set at all: it must refuse and make no request */
+    App.s.one.files=[f]; App.s.one.count=5; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='curriculum';
+    App.s.exam=null; App.s.one.phase='setup'; App.s.one.message=''; App.go('builder');
+    App.oneStart();
+    await new Promise(function(r){setTimeout(r,400)});
+    var refused = {phase:App.s.one.phase, calls:calls, msg:App.s.one.message||'', exam:!!App.s.exam};
+    var startDisabled = document.querySelector('[data-act="one:start"]').disabled;
+
+    /* 2. a marker that is not in the file: refuse, still no request */
+    try { localStorage.setItem('aptd.scope.v1', 'NOT IN THIS FILE => ALSO NOT'); } catch(e){}
+    App.s.one.phase='setup'; App.s.one.message=''; App.go('builder');
+    App.oneStart();
+    await new Promise(function(r){setTimeout(r,400)});
+    var notFound = {phase:App.s.one.phase, calls:calls, msg:App.s.one.message||'', exam:!!App.s.exam};
+
+    /* 3. a real scope: it generates, and the out-of-scope passage never reaches the prompt */
+    try { localStorage.setItem('aptd.scope.v1', 'ASSIGNED PART ONE => OUTSIDE SCOPE PASSAGE'); } catch(e){}
+    calls = 0; prompts = [];
+    App.s.one.phase='setup'; App.s.one.message=''; App.go('builder');
+    App.oneStart();
+    for (var i=0;i<150 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var leaked = prompts.some(function(p){ return p.indexOf('OUTSIDE SCOPE PASSAGE') >= 0 || p.indexOf('Compensation benchmarking') >= 0; });
+    var keptIn = prompts.some(function(p){ return p.indexOf('ASSIGNED PART ONE') >= 0; });
+    var built = (App.s.exam && App.s.exam.questions.length) || 0;
+    var examText = JSON.stringify((App.s.exam && App.s.exam.questions) || []);
+    var examLeak = examText.indexOf('OUTSIDE SCOPE') >= 0 || examText.indexOf('Compensation benchmarking') >= 0;
+
+    /* 4. an end marker closes a part exactly: the passage between two parts is
+       cut out of the material the model ever sees */
+    var two = 'PART A' + NL + 'inside A only' + NL + 'MIDDLE NOT ASSIGNED' + NL + 'PART B' + NL + 'inside B';
+    var cut = App.applyScope(two, [{start:'PART A', end:'MIDDLE NOT ASSIGNED'}, {start:'PART B', end:''}]);
+    var openCut = App.applyScope(two, [{start:'PART A', end:''}, {start:'PART B', end:''}]);
+
+    /* 5. an open last part is announced, not hidden */
+    try { localStorage.setItem('aptd.scope.v1', 'ASSIGNED PART ONE'); } catch(e){}
+    App.s.one.phase='setup'; App.go('builder');
+    var openWarn = (document.body.textContent.indexOf('have no end marker') >= 0);
+
+    try { localStorage.removeItem('aptd.scope.v1'); } catch(e){}
+    App.s.one.scope='part';
+    return {calls3:calls, leaked:leaked, keptIn:keptIn, built:built, examLeak:examLeak, cut:cut, openCut:openCut, openWarn:openWarn, refused:refused, startDisabled:startDisabled, notFound:notFound};
+  })()`);
+  check("without a scope the whole-curriculum mode refuses and asks for one",
+    guardRun.refused.phase === "setup" && guardRun.refused.calls === 0 && /assigned parts/i.test(guardRun.refused.msg) && guardRun.refused.exam === false, guardRun);
+  check("Start is disabled in that mode until a scope is set", guardRun.startDisabled === true, guardRun);
+  check("a marker missing from the file also refuses, with no request",
+    guardRun.notFound.phase === "setup" && guardRun.notFound.calls === 0 && guardRun.notFound.exam === false, guardRun);
+  check("out-of-scope text never reaches the prompt", guardRun.leaked === false && guardRun.keptIn === true && guardRun.calls3 >= 1, guardRun);
+  check("out-of-scope text never reaches the generated exam", guardRun.examLeak === false, guardRun);
+  check("in-scope material still generates an exam", guardRun.built >= 1, guardRun);
+  check("an end marker cuts the passage between two parts out of the material",
+    guardRun.cut === "PART A\ninside A only\n\n\nPART B\ninside B", guardRun);
+  check("a part with no end marker runs to the next assigned part", guardRun.openCut === "PART A\ninside A only\nMIDDLE NOT ASSIGNED\n\n\nPART B\ninside B", guardRun);
+  check("open parts are announced on the card", guardRun.openWarn === true, guardRun);
+
+  // --- his own instructions and the one-off note, in that order, after the fixed rules ---
+  const instrRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    Gemini.setKey('k');
+    var bodies = [];
+    window.fetch = function(url, opts){
+      bodies.push(JSON.parse(opts.body).contents[0].parts[0].text);
+      var items=[{stem:'A manager sees service targets missed after a system change and asks what to check first?',
+        options:['Confirm the performance gap','Buy a platform','Run a survey','Book a room'],answer:0,
+        why:['It finds the cause first','A platform is not a diagnosis','A survey measures opinion','A room changes nothing'],
+        concept:'Confirm the gap before choosing an intervention here.', keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do about it'}],
+        tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'}];
+      var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
+      return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}});
+    };
+    var f = new File([new Array(8000).join('w')], 'source.txt', {type:'text/plain'});
+
+    async function oneRun(){
+      bodies = [];
+      App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='part';
+      App.s.exam=null; App.s.one.phase='setup'; App.go('builder');
+      App.oneStart();
+      for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+      return bodies[0] || '';
+    }
+
+    /* 1. the Settings box: typing then pressing Save stores it on the device */
+    App.go('settings');
+    document.getElementById('instrBox').value = 'Always name the handbook statement code in the tip.';
+    document.querySelector('[data-act="instr:save"]').click();
+    var savedByButton = '';
+    try { savedByButton = localStorage.getItem('aptd.instr.v1') || ''; } catch(e){}
+    var activeLine = document.body.textContent.indexOf('Active:') >= 0;
+
+    /* 2. with instructions set and a one-off note typed, both reach the prompt,
+          fixed rules first, his instructions after them, the note last */
+    App.s.one.note = 'Keep every item about customer service teams.';
+    var withBoth = await oneRun();
+    var iRules = withBoth.indexOf('STYLE RULES');
+    var iInstr = withBoth.indexOf('Always name the handbook statement code in the tip.');
+    var iNote = withBoth.indexOf('Keep every item about customer service teams.');
+    var order = {rules:iRules, instr:iInstr, note:iNote};
+
+    /* 3. an empty box adds nothing */
+    try { localStorage.removeItem('aptd.instr.v1'); } catch(e){}
+    App.s.one.note = '';
+    var withNone = await oneRun();
+    var noneHasInstr = withNone.indexOf('HIS INSTRUCTIONS') >= 0 || withNone.indexOf('NOTES FOR THIS EXAM') >= 0;
+
+    /* 4. clearing removes it again after it was set */
+    try { localStorage.setItem('aptd.instr.v1', 'Focus on evaluation only.'); } catch(e){}
+    var withInstr = await oneRun();
+    App.go('settings');
+    document.querySelector('[data-act="instr:clear"]').click();
+    var clearedByButton = null;
+    try { clearedByButton = localStorage.getItem('aptd.instr.v1'); } catch(e){}
+    var afterClear = await oneRun();
+
+    /* 5. the one-off note is never written to the device */
+    App.s.one.note = 'ONLY FOR THIS RUN';
+    await oneRun();
+    var stored = JSON.stringify(Object.keys(localStorage).map(function(k){ return localStorage.getItem(k); }));
+    var notePersisted = stored.indexOf('ONLY FOR THIS RUN') >= 0;
+    App.s.one.note = '';
+    try { localStorage.clear(); } catch(e){}
+    return {savedByButton:savedByButton, activeLine:activeLine, order:order,
+            noneHasInstr:noneHasInstr, instrPresent:withInstr.indexOf('Focus on evaluation only.') >= 0,
+            clearedByButton:clearedByButton, afterClearHas:afterClear.indexOf('Focus on evaluation only.') >= 0,
+            notePersisted:notePersisted, len:withBoth.length};
+  })()`);
+  check("the Settings box saves his instructions on the device", /Always name the handbook statement code/.test(instrRun.savedByButton) && instrRun.activeLine === true, instrRun);
+  check("his instructions reach the prompt after the fixed rules", instrRun.order.rules >= 0 && instrRun.order.instr > instrRun.order.rules, instrRun.order);
+  check("the one-off note reaches the prompt last", instrRun.order.note > instrRun.order.instr && instrRun.order.instr >= 0, instrRun.order);
+  check("an empty box adds no instruction block at all", instrRun.noneHasInstr === false, instrRun);
+  check("a set instruction is in the prompt", instrRun.instrPresent === true, instrRun);
+  check("Clear removes it from the device and from the prompt", instrRun.clearedByButton === null && instrRun.afterClearHas === false, instrRun);
+  check("the one-off note is never saved on the device", instrRun.notePersisted === false, instrRun);
+
+  // --- one click flips the whole site, exam words included, and never pays twice ---
+  const flipRun = await evalJs(`(async function(){
+    try { localStorage.clear(); } catch(e){}
+    Gemini.setKey('k');
+    var calls = 0;
+    window.fetch = function(url, opts){
+      var body = JSON.parse(opts.body).contents[0].parts[0].text;
+      var isTranslate = body.indexOf('Translate this multiple-choice item') >= 0;
+      calls++;
+      var out;
+      if (isTranslate) {
+        out = {stem:'AR: Half the group stopped taking notes in the second hour; what should the facilitator check?',
+          options:['AR: Confirm the gap','AR: Buy a platform','AR: Run a survey','AR: Book a room'],
+          why:['AR: It finds the cause','AR: not a diagnosis','AR: measures opinion','AR: changes nothing'],
+          concept:'AR: Confirm the gap first.', keys:[{term:'AR gap',gloss:'AR what is missing'},{term:'AR cause',gloss:'AR why'},{term:'AR need',gloss:'AR what is required'},{term:'AR measure',gloss:'AR how you know'},{term:'AR intervention',gloss:'AR what you do'}],
+          tip:'AR: check the cause first.'};
+      } else {
+        out = {items:[{stem:'Half the group stopped taking notes in the second hour of a workshop; what should the facilitator check before the next session?',
+          options:['Confirm the performance gap','Buy a platform','Run a survey','Book a room'],answer:0,
+          why:['It finds the cause first','A platform is not a diagnosis','A survey measures opinion','A room changes nothing'],
+          concept:'Confirm the gap before choosing an intervention.', keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do about it'}],
+          tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'}]};
+      }
+      var text = JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify(out)}]}}]});
+      return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}});
+    };
+    var f = new File([new Array(8000).join('v')], 'flip.txt', {type:'text/plain'});
+    App.s.one.files=[f]; App.s.one.count=10; App.s.one.level='medium'; App.s.one.src='new'; App.s.one.scope='part';
+    App.s.one.note='';
+    App.s.exam=null; App.s.one.phase='setup'; App.setLang('en'); App.go('builder');
+    App.oneStart();
+    for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
+    var built = !!(App.s.exam && App.s.exam.questions && App.s.exam.questions.length);
+    var before = built ? App.s.exam.questions[0].stem : '';
+    var callsAfterBuild = calls;
+    if (!built) return {built:false, phase:App.s.one.phase, msg:(App.s.one.message||'').slice(0,200), calls:calls, view:App.s.view};
+
+    App.setLang('ar');
+    for (var j=0;j<80 && App.s.exam && App.s.exam.flip && App.s.exam.flip.running;j++) await new Promise(function(r){setTimeout(r,100)});
+    var arabicStem = App.s.exam.questions[0].stem;
+    var arabicOption = App.s.exam.questions[0].options[0];
+    var arabicTip = App.s.exam.questions[0].tip;
+    var arabicNotice = App.s.exam.notice || '';
+    var uiArabic = document.documentElement.dir === 'rtl' && document.documentElement.lang === 'ar';
+    var callsAfterFlip = calls;
+
+    App.setLang('en');
+    for (var k=0;k<80 && App.s.exam && App.s.exam.flip && App.s.exam.flip.running;k++) await new Promise(function(r){setTimeout(r,100)});
+    var backStem = App.s.exam.questions[0].stem;
+    var callsAfterBack = calls;
+
+    App.setLang('ar');
+    for (var m=0;m<80 && App.s.exam && App.s.exam.flip && App.s.exam.flip.running;m++) await new Promise(function(r){setTimeout(r,100)});
+    var againStem = App.s.exam.questions[0].stem;
+    var callsFinal = calls;
+
+    App.setLang('en');
+    for (var n=0;n<80 && App.s.exam && App.s.exam.flip && App.s.exam.flip.running;n++) await new Promise(function(r){setTimeout(r,100)});
+    try { localStorage.clear(); } catch(e){}
+    return {built:built, before:before, phase:App.s.one.phase, msg:(App.s.one.message||'').slice(0,120), arabicStem:arabicStem, arabicTip:arabicTip, arabicNotice:arabicNotice, arabicOption:arabicOption, uiArabic:uiArabic,
+            callsAfterBuild:callsAfterBuild, callsAfterFlip:callsAfterFlip, backStem:backStem,
+            callsAfterBack:callsAfterBack, againStem:againStem, callsFinal:callsFinal};
+  })()`);
+  check("an exam exists to flip", flipRun.built === true && /stopped taking notes/.test(flipRun.before || ''), flipRun);
+  if (!flipRun.built) console.log("      flip debug: " + JSON.stringify(flipRun).slice(0, 400));
+  check("one click flips the exam words to Arabic", /^AR: /.test(flipRun.arabicStem || "") && /^AR: /.test(flipRun.arabicOption || "") && flipRun.uiArabic === true, flipRun);
+  check("the exam notice flips too", /طلبت|سؤال/.test(flipRun.arabicNotice || ""), flipRun);
+  check("the tip flips with the item", /^AR: /.test(flipRun.arabicTip || ""), flipRun);
+  check("flipping to Arabic calls the model once per question", flipRun.callsAfterFlip === flipRun.callsAfterBuild + 1, flipRun);
+  check("flipping back restores the original words", /^Half the group stopped taking notes/.test(flipRun.backStem || ""), flipRun);
+  check("flipping back costs no model call", flipRun.callsAfterBack === flipRun.callsAfterFlip, flipRun);
+  check("flipping again reuses the cache", flipRun.callsFinal === flipRun.callsAfterBack && /^AR: /.test(flipRun.againStem || ""), flipRun);
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();

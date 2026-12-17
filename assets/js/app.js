@@ -122,6 +122,8 @@ window.App = (function () {
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     try { localStorage.setItem("aptd.lang", lang); } catch (e) {}
     A.render();
+    /* the whole site flips, exam and review words included */
+    if (A.flipContent && (A.s.exam || A.s.openResult)) A.flipContent(lang);
   };
 
   /* ---------------------------------------------------------------- router */
