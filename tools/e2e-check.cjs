@@ -1136,7 +1136,7 @@ function check(name, cond, extra) {
     guardRun.noScope.built >= 1 && guardRun.noScope.calls >= 1 && guardRun.noScope.wholeFile === true, guardRun.noScope);
   check("Start is enabled once a file is chosen, no scope needed", guardRun.startDisabled === false, guardRun);
   check("a marker missing from the file still refuses, with no request",
-    guardRun.notFound.phase === "setup" && guardRun.notFound.calls === 0 && guardRun.notFound.exam === false && /None of the assigned parts/i.test(guardRun.notFound.msg || ""), guardRun.notFound);
+    guardRun.notFound.phase === "setup" && guardRun.notFound.calls === 0 && guardRun.notFound.exam === false && /None of the assigned parts/i.test((guardRun.notFound.msg && (guardRun.notFound.msg.en || guardRun.notFound.msg)) || ""), guardRun.notFound);
   check("out-of-scope text never reaches the prompt", guardRun.leaked === false && guardRun.keptIn === true && guardRun.calls3 >= 1, guardRun);
   check("out-of-scope text never reaches the generated exam", guardRun.examLeak === false, guardRun);
   check("in-scope material still generates an exam", guardRun.built >= 1, guardRun);
@@ -3183,6 +3183,21 @@ function check(name, cond, extra) {
   check("a member whose centre is empty is told what is missing and who fixes it, and is not asked to upload",
     bookCtl.memberSaysMissing === true && bookCtl.memberSaysCoach === true &&
     bookCtl.memberNoUpload === true && bookCtl.memberNoBookRow === true && bookCtl.memberNoOwnerUpload === true, bookCtl);
+  /* a stored message carries both languages: switching the site never leaves
+     the other one's words on the screen */
+  const msgLang = await evalJs(`(function(){
+    App.setLang('en');
+    App.s.one.message = { en: 'That is the book.', ar: 'ده كتاب المنهج.' };
+    App.s.one.kind = 'part'; App.s.one.src = 'new'; App.go('builder'); App.render();
+    var en = document.body.innerText.indexOf('That is the book.') >= 0;
+    App.setLang('ar');
+    var ar = document.body.innerText.indexOf('ده كتاب المنهج.') >= 0;
+    var stillEn = document.body.innerText.indexOf('That is the book.') >= 0;
+    App.s.one.message = ''; App.setLang('en'); App.render();
+    return { en: en, ar: ar, stillEn: stillEn };
+  })()`);
+  check("a message follows the site's language instead of freezing the one it was made in",
+    msgLang.en === true && msgLang.ar === true && msgLang.stillEn === false, msgLang);
   check("the owner can put the book in the centre from the whole-curriculum screen itself",
     bookCtl.ownerUpload === true && bookCtl.ownerSaysOnce === true, bookCtl);
 

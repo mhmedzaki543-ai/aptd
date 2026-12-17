@@ -23,6 +23,15 @@
   function outLang(o) { return (o && o.outLang) || (s.lang === "ar" ? "ar" : "en"); }
   function one() { return s.one; }
 
+  /* A message is kept in both languages, so switching the site's language never
+     leaves the other one's words on the screen. */
+  function say(o, en, ar) { o.message = { en: en, ar: ar }; return o.message; }
+  function msgText(o) {
+    var m = o && o.message;
+    if (m && typeof m === "object") return (s.lang === "ar" ? (m.ar || m.en) : (m.en || m.ar)) || "";
+    return m || "";
+  }
+
   /* a file in the generate selection is either one just picked ({name, file})
      or one taken back out of the archive ({name, text}) */
   function nameOf(x) { return String((x && x.name) || ""); }
@@ -253,7 +262,7 @@
             tr(saved + " questions already saved for this source", saved + " سؤال محفوظ للمصدر ده") +
           "</span></div>"
         : "") +
-      (o.message ? '<div class="one-msg">' + A.esc(o.message) + "</div>" : "") +
+      (msgText(o) ? '<div class="one-msg">' + A.esc(msgText(o)) + "</div>" : "") +
       (o.offerNew && o.src === "saved" && Object.keys(o.sel || {}).length > 0 && !savedHasQuestions(o)
         ? '<button class="btn btn-block" style="margin-block-start:8px" data-act="one:src:new">' +
         tr("Generate new questions", "ولّد أسئلة جديدة") + "</button>" : "") +
@@ -716,7 +725,7 @@
        so plainly when the pool runs short. No key and no upload needed. */
     if (o.src === "saved") {
       if (!Object.keys(o.sel || {}).length) {
-        o.message = tr("Pick at least one saved source first.", "اختار مصدر محفوظ الأول.");
+        o.message = { en: "Pick at least one saved source first.", ar: "اختار مصدر محفوظ الأول." };
         paint(); return;
       }
       var got = Bank.pickExam(o.sel, o.count, o.level, outLang(o));
@@ -728,8 +737,8 @@
       }
       if (!got.items.length) {
         o.offerNew = true;
-        o.message = tr("That choice has no saved questions yet. Generate new questions from the file, or pick another source.",
-                       "الاختيار ده مفيش فيه أسئلة محفوظة بعد. ولّد أسئلة جديدة من الملف، أو اختار مصدر تاني.");
+        o.message = { en: "That choice has no saved questions yet. Generate new questions from the file, or pick another source.",
+                      ar: "الاختيار ده مفيش فيه أسئلة محفوظة بعد. ولّد أسئلة جديدة من الملف، أو اختار مصدر تاني." };
         paint(); return;
       }
       var notice = "";
@@ -757,8 +766,8 @@
     }
 
     /* option 2: generate new items from the files he uploaded */
-    if (!window.Gemini.hasKey()) { o.message = tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."); paint(); return; }
-    if (!o.files || !o.files.length) { o.message = tr("Choose a file first.", "اختار ملف الأول."); paint(); return; }
+    if (!window.Gemini.hasKey()) { o.message = { en: "Add your Gemini key first.", ar: "ضيف مفتاح Gemini الأول." }; paint(); return; }
+    if (!o.files || !o.files.length) { o.message = { en: "Choose a file first.", ar: "اختار ملف الأول." }; paint(); return; }
 
     o.phase = "gen"; o.index = 0; o.total = 0; o.items = 0; o.failed = []; o.message = "";
     paint();
@@ -772,7 +781,7 @@
     var chain = Promise.resolve();
     files.forEach(function (f, fi) {
       chain = chain.then(function () {
-        o.message = tr("Reading " + nameOf(f) + "…", "بيقرأ " + nameOf(f) + "…");
+        o.message = { en: "Reading " + nameOf(f) + "…", ar: "بيقرأ " + nameOf(f) + "…" };
         paint();
         return textOf(f).then(function (text) { texts.push({ name: nameOf(f), text: text || "" }); });
       });
@@ -975,8 +984,8 @@
       var scoped = applyScope(whole, sc.parts);
       if (!scoped) {
         o.phase = "setup";
-        o.message = tr("None of the assigned parts were found in this file, so nothing is generated. Clear the assigned-parts box, or check its markers against the file you uploaded.",
-                       "مفيش جزء من الأجزاء المحددة موجود في الملف ده، فمفيش توليد. امسح خانة الأجزاء المحددة، أو راجع علاماتها مع الملف اللي رفعته.");
+        o.message = { en: "None of the assigned parts were found in this file, so nothing is generated. Clear the assigned-parts box, or check its markers against the file you uploaded.",
+                      ar: "مفيش جزء من الأجزاء المحددة موجود في الملف ده، فمفيش توليد. امسح خانة الأجزاء المحددة، أو راجع علاماتها مع الملف اللي رفعته." };
         o.refused = true;
         paint();
         return Promise.resolve({ items: [], failed: [], refused: true });
@@ -992,7 +1001,7 @@
     var cs = Gemini.chunks(source, 6000);
     if (!cs.length) {
       o.phase = "setup";
-      o.message = tr("No readable text in those files.", "مفيش نص مقروء في الملفات دي.");
+      o.message = { en: "No readable text in those files.", ar: "مفيش نص مقروء في الملفات دي." };
       paint();
       return Promise.resolve();
     }
@@ -1197,7 +1206,7 @@
         sourceId: q.sourceId, sourceName: q.sourceName || q.file, file: q.file, part: q.part
       };
     });
-    if (!pool.length) { o.phase = "setup"; o.message = tr("No questions came back.", "مفيش أسئلة رجعت."); paint(); return; }
+    if (!pool.length) { o.phase = "setup"; o.message = { en: "No questions came back.", ar: "مفيش أسئلة رجعت." }; paint(); return; }
     if (window.Bank) Bank.markUsed(pool);
     o.message = "";   /* never leave a stale "reading…" line on the card */
     s.qLang = null;
@@ -1330,7 +1339,7 @@
       }
       Shared.bookText().then(function (got) {
         if (!got || !got.text) {
-          o.message = tr("The book is not in the centre yet.", "المنهج لسه مش في المركز.");
+          o.message = { en: "The book is not in the centre yet.", ar: "المنهج لسه مش في المركز." };
           paint(); return;
         }
         o.files = (o.files || []).concat([{ name: got.name || bookName, text: got.text }]);
@@ -1355,7 +1364,7 @@
       if (already) { o.files = o.files.filter(function (x) { return nameOf(x) !== pn; }); o.message = ""; paint(); return; }
       Archive.get(pn).then(function (rec) {
         if (!rec || !rec.text) {
-          o.message = tr("That file has to be uploaded again before it can be used.", "الملف ده لازم يترفع تاني قبل ما ينفع.");
+          o.message = { en: "That file has to be uploaded again before it can be used.", ar: "الملف ده لازم يترفع تاني قبل ما ينفع." };
           paint(); return;
         }
         o.files = (o.files || []).concat([{ name: rec.name || pn, text: rec.text }]);
@@ -1449,12 +1458,12 @@
       var ob = (t2.files || [])[0];
       if (!ob) return;
       var oo = one();
-      oo.message = tr("Reading " + ob.name + "…", "بيقرأ " + ob.name + "…");
+      oo.message = { en: "Reading " + ob.name + "…", ar: "بيقرأ " + ob.name + "…" };
       paint();
       Gemini.extract(ob).then(function (r) {
         var text = (r && r.text) || "";
         if (!String(text).trim()) {
-          oo.message = tr("That file has no text the site can read.", "الملف ده مفيهوش نص ينفع الموقع يقراه.");
+          oo.message = { en: "That file has no text the site can read.", ar: "الملف ده مفيهوش نص ينفع الموقع يقراه." };
           paint(); return null;
         }
         return Store.saveBookText(text, ob.name).then(function () {
