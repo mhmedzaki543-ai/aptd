@@ -741,8 +741,14 @@ window.Gemini = (function () {
 
     /* one gate for every item, wherever it came from: a fresh batch or a repair */
     function accept(q, idx) {
-      if (!valid(q)) { job.stats.rejected++; note(["not a valid item"]); return { kind: "invalid" }; }
+      /* name the rule that refused it, and send it to the repair pass. The old
+         order binned every one of these as "not a valid item", which hid the
+         reason and skipped the repair, so items were thrown away for a missing
+         tip or a sixth key word without ever being given a chance to be fixed */
       var bad = formatCheck(q);
+      if (q && ["personal", "professional", "organizational"].indexOf(q.domain) < 0) {
+        bad.push("domain is not one of the three");
+      }
       var h = norm(q.stem);
       if (seen[h] || isExemplar(q.stem)) { job.stats.dupes++; return { kind: "dup" }; }
       /* job.avoid is only what fits in the prompt (capped for tokens);

@@ -313,14 +313,18 @@
       '<div class="bar" style="margin-block-start:16px"><span style="width:' + pct + '%"></span></div>' +
       '<div class="row-wrap" style="justify-content:space-between;margin-block-start:8px">' +
         '<span class="tiny muted">' + (o.total ? tr("part " + Math.min(o.index, o.total) + " of " + o.total, "جزء " + Math.min(o.index, o.total) + " من " + o.total) : tr("reading the files…", "بيقرأ الملفات…")) +
+          ' · <span class="js-gen-live">' + A.esc(tr("working…", "بيشتغل…")) + "</span>" +
           (o.elapsed ? ' · ' + tr(o.elapsed + "s", o.elapsed + " ثانية") : "") +
           (o.model ? ' · ' + A.esc(String(o.model).replace(/-/g, " ")) + (o.attempt ? tr(" (retry)", " (إعادة)") : "") : "") + "</span>" +
         '<span class="tiny"><b>' + (o.items || 0) + "</b> " + tr("questions", "سؤال") +
           (o.repaired ? ' <span class="muted">· ' + tr(o.repaired + " repaired", o.repaired + " اتصلحوا") + "</span>" : "") +
           (o.rejected ? ' <span class="muted">· ' + tr(o.rejected + " rejected", o.rejected + " مرفوض") +
-            (o.reasons && o.reasons.length
-              ? " (" + o.reasons.map(function (x) { return A.esc(x.reason) + " ×" + x.count; }).join(", ") + ")"
-              : "") + "</span>" : "") + "</span></div>" +
+            /* the rule names are the app's own English keys: they belong on the
+               English screen, not inside an Arabic sentence */
+            ((A.s && A.s.lang) === "ar" ? ""
+              : (o.reasons && o.reasons.length
+                  ? " (" + o.reasons.map(function (x) { return A.esc(x.reason) + " ×" + x.count; }).join(", ") + ")"
+                  : "")) + "</span>" : "") + "</span></div>" +
       (function () {
         if (!window.Gemini || !Gemini.usageState) return "";
         var u = Gemini.usageState();
@@ -602,6 +606,25 @@
     Array.prototype.forEach.call(document.querySelectorAll(".js-one-timer-text"), function (n) { n.textContent = A.fmtClock(left); });
     if (left <= 0) { clearInterval(A.oneTimerId); A.oneFinish(); }
   };
+  /* a generation can take minutes on one excerpt: the screen keeps saying how
+     long it has been and how many questions have landed, so it never looks
+     frozen even when nothing comes back for a while */
+  A.genTick = function () {
+    var o = one();
+    if (o.phase !== "gen") { clearInterval(A.genTickId); A.genTickId = null; return; }
+    var host = document.querySelector(".js-gen-live");
+    if (!host) return;
+    var secs = Math.max(0, Math.round((Date.now() - (o.genStartedAt || Date.now())) / 1000));
+    var reqs = (o.tokens && o.tokens.requests) || 0;
+    host.textContent = tr(secs + "s · " + (o.items || 0) + " kept" + (reqs ? " · " + reqs + " requests" : ""),
+                          secs + " ثانية · " + (o.items || 0) + " سؤال" + (reqs ? " · " + reqs + " طلب" : ""));
+  };
+  A.startGenTick = function () {
+    clearInterval(A.genTickId);
+    one().genStartedAt = Date.now();
+    A.genTickId = setInterval(A.genTick, 1000);
+  };
+
   A.startOneTimer = function () {
     clearInterval(A.oneTimerId);
     if (!s.one.timer) return;
@@ -666,6 +689,7 @@
     if (!o.files || !o.files.length) { o.message = { en: "Choose a file first.", ar: "اختار ملف الأول." }; paint(); return; }
 
     o.phase = "gen"; o.index = 0; o.total = 0; o.items = 0; o.failed = []; o.message = "";
+    A.startGenTick();
     paint();
 
     var files = o.files.slice();

@@ -2673,6 +2673,68 @@ function check(name, cond, extra) {
     poolDel.memberView === "sets" && poolDel.memberPool === 4 && poolDel.memberToggle === false &&
     poolDel.memberDeletes === 0, poolDel);
 
+  /* --- what the model sends back is judged by rules that say their name, and an
+     item that only broke a format rule gets repaired instead of thrown away --- */
+  const genFix = await evalJs(`(async function(){
+    var out = {};
+    Store._testSession('local', null);
+    App.s.user = { name:'T', login:'t@example.com' };
+    Gemini.setKey('stub-key');
+    Bank.clear();
+    var scenes = [
+      'A sales team keeps missing its targets after a full week of training. Which action comes first here?',
+      'A new supervisor books another workshop when the first one changed nothing on the floor. What comes first?',
+      'A department asks for a course because two people made the same mistake in one week. What should happen first?'
+    ];
+    function item(n, withTip){
+      var q = { stem: scenes[(n - 1) % scenes.length],
+        options: ['Check whether the cause is a skill gap at all','Repeat the same week of training','Add a second week of training','Change the sales targets'],
+        answer: 0,
+        why: ['A gap that is not about skill will not close with training','Repeating the same content repeats the same result','More of the wrong solution costs more and fixes nothing','Changing the target hides the problem instead of solving it'],
+        concept: 'Before designing any solution, find out whether the gap is skill, environment or expectation.',
+        keys: [{term:'needs assessment',gloss:'what the training has to solve'},{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why it exists'},{term:'measure',gloss:'how you know'},{term:'intervention',gloss:'what you do'}],
+        domain: 'professional', stmt: '2.1.' + (n % 9 + 1) };
+      if (withTip) q.tip = 'When the situation names a gap, check the cause before acting.';
+      return q;
+    }
+    var asked = 0, repaired = 0;
+    window.fetch = function (url, opts) {
+      asked++;
+      var text = JSON.parse(opts.body).contents[0].parts[0].text;
+      var items;
+      if (/broke the format rules/.test(text)) {
+        repaired++;
+        var list = JSON.parse(text.split('change nothing else:')[1].split('Return JSON')[0]);
+        items = list.map(function (x, i) { var it = x.item || x; it.tip = 'When the situation names a gap, check the cause before acting.'; return it; });
+      } else {
+        items = [item(1, false), item(2, false), item(3, false)];
+      }
+      var body = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: items }) }] } }] });
+      return new Promise(function (res) { setTimeout(function () { res({ ok: true, text: function () { return Promise.resolve(body); } }); }, 420); });
+    };
+    var f = new File([new Array(9000).join('z')], 'gen-fix.txt', { type: 'text/plain' });
+    App.s.one.files = [f]; App.s.one.kind = 'part'; App.s.one.count = 3; App.s.one.level = 'medium'; App.s.one.phase = 'setup';
+    App.go('builder'); App.render();
+    App.oneStart();
+    await new Promise(function (r) { setTimeout(r, 200); });
+    out.liveStart = (document.querySelector('.js-gen-live') || {}).textContent || '';
+    out.genShown = document.body.innerText.indexOf('Writing your questions') >= 0;
+    for (var k = 0; k < 150 && App.s.one.phase === 'gen'; k++) await new Promise(function (r) { setTimeout(r, 100); });
+    out.kept = (App.s.exam && App.s.exam.questions || []).length;
+    out.repaired = App.s.one.repaired;
+    out.rejected = App.s.one.rejected;
+    out.reasons = (App.s.one.reasons || []).map(function (x) { return x.reason; });
+    out.asked = asked; out.repairCalls = repaired;
+    Bank.clear();
+    return out;
+  })()`);
+  check("a refused item says which rule it broke, by name",
+    (genFix.reasons || []).some(function (r) { return /tip/i.test(r); }), genFix);
+  check("an item that only broke a format rule is repaired, not thrown away",
+    genFix.kept === 3 && genFix.repaired >= 1 && genFix.rejected === 0, genFix);
+  check("the progress card is on screen, with a live line, while it runs",
+    genFix.genShown === true && String(genFix.liveStart).length > 0, genFix);
+
   /* --- the whole curriculum has two cards and nothing mixes: his own questions
      in أسئلتي, every account's in أسئلة الجميع, and part questions in neither --- */
   const poolSplit = await evalJs(`(async function(){
