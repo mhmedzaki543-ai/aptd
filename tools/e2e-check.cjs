@@ -2789,6 +2789,19 @@ function check(name, cond, extra) {
     var third = await Shared.onLoad();
     out.thirdSent = third.backfill.sent;
 
+    /* the pool is the only judge: a cache left behind by an older build must
+       not be able to block a send that the pool says is missing */
+    Object.keys(f.docs).forEach(function (k) { if (k.indexOf('sharedBank/') === 0) delete f.docs[k]; });
+    try {
+      localStorage.setItem('aptd.shared.bankcache.v1', JSON.stringify({
+        ids: { r1: 1, r2: 1 },
+        stems: ['First question the rules will refuse at first.', 'Second question the rules will refuse at first.']
+      }));
+    } catch (e) {}
+    var fourth = await Shared.onLoad();
+    out.staleSent = fourth.backfill.sent;
+    out.docsAfterStale = count(f);
+
     Store._testSession('local', null);
     Bank.clear();
     Shared._clear();
@@ -2799,6 +2812,8 @@ function check(name, cond, extra) {
     refusedRun.docsAfterFirst === 0 && refusedRun.stateFailed === 2, refusedRun);
   check("the next load sends them again, and the one after that sends nothing",
     refusedRun.secondSent === 2 && refusedRun.docsAfterSecond === 2 && refusedRun.thirdSent === 0, refusedRun);
+  check("a stale cache from an older build cannot block a send the pool says is missing",
+    refusedRun.staleSent === 2 && refusedRun.docsAfterStale === 2, refusedRun);
 
   /* taking a file off the list keeps its questions; the book says it stays */
   const awayRun = await evalJs(`(async function(){

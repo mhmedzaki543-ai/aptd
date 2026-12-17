@@ -104,10 +104,13 @@ window.Shared = (function () {
       var isBook = (window.Bank && Bank.isBookQuestion) ? Bank.isBookQuestion(q, book) : (q.pool === "curriculum");
       if (!isBook) { out.skipped++; return; }
       var id = q.id || ("q-" + hash(norm(q.stem)));
-      if (have && have[id]) { out.skipped++; return; }
-      if (c.ids[id]) { out.skipped++; return; }
+      /* With a pool snapshot in hand the pool decides, and the device's own
+         cache is not consulted: a cache left by an older build marked questions
+         as sent before their write returned, and would block them for ever.
+         Without a snapshot (a fresh generation) the cache still guards a repeat. */
+      var known = have ? !!have[id] : (!!c.ids[id] || !!haveStem[norm(q.stem)]);
+      if (known) { out.skipped++; return; }
       if (inFlight[id]) { out.skipped++; return; }
-      if (haveStem[norm(q.stem)]) { out.skipped++; return; }
       var item = JSON.parse(JSON.stringify(q));
       item.id = id;
       item.by = item.by || ((window.Store && Store.currentUser() && Store.currentUser().id) || "");
