@@ -195,10 +195,25 @@ window.Gemini = (function () {
 
   /* difficulty changes what the item asks for, not just a label */
   var LEVELS = {
-    easy: "DIFFICULTY: easy. Test recall and definitions. Ask what a term means, which statement is accurate, or which of these is the definition. Distractors are clearly wrong to someone who read the material.",
-    medium: "DIFFICULTY: medium. Test application. Open with a short workplace situation and ask which action is best. Distractors are plausible and sound reasonable, but only one is the better choice.",
+    easy: "DIFFICULTY: easy. Test recall and recognition. Ask what a term means, which statement is accurate, or which action a stated principle points to. Options are clearly distinguishable to someone who read the material.",
+    medium: "DIFFICULTY: medium. Test application. Open with a short workplace situation and ask which action is best. Distractors are plausible and sound reasonable, but only one is the better choice by ATD's method.",
     hard: "DIFFICULTY: hard. Test judgement. The situation carries competing constraints (time, budget, stakeholders) and the distractors are close: each would be defensible somewhere else but is wrong here. The correct answer needs the material's reasoning."
   };
+
+  /* How much of the trap the chosen difficulty asks for. Written as a plain
+     instruction per level, so "some" and "every" cannot be confused. */
+  function trapRule(level) {
+    if (level === "easy") {
+      return "TRAP AT THIS LEVEL: not required. Options are clearly distinguishable, though all four stay\n" +
+        "plausible things to do. The 80%-close distractor is optional here.";
+    }
+    if (level === "hard") {
+      return "TRAP AT THIS LEVEL: every item carries the experience trap AND the 80%-close distractor,\n" +
+        "the way the real exam does.";
+    }
+    return "TRAP AT THIS LEVEL: a mix. Roughly half the items carry the experience trap and the\n" +
+      "80%-close distractor; the other half are direct questions with clearly distinguishable options.";
+  }
 
   /* the handbook's own sample items, used as few-shot style reference.
      Format only: the model is told never to reuse their topic, wording or
@@ -256,13 +271,30 @@ window.Gemini = (function () {
       "",
       "You write multiple-choice items for an APTD exam practice app.",
       "STYLE RULES (measured from the exam's own items):",
-      "- Stem: one or two sentences, 10 to 50 words, most 18 to 25. About 40% open with a workplace",
-      "  situation and then ask which action is best.",
-      "- Options: 1 to 20 words, usually 3 to 7, grammatically parallel, one idea each.",
-      "- Exactly one defensible option; the other three are plausible but clearly weaker.",
-      "- Never 'all of the above' or 'none of the above'. Vary where the correct option sits.",
+      "- Stem: one to three sentences, 10 to 50 words, most 18 to 25. A concrete workplace scenario, or a",
+      "  'which is most likely / best / first' question. Never a definition-recall stem.",
+      "- Options: short and parallel, usually 4 to 12 words, same grammar and the same vocabulary a TD",
+      "  professional would use. No throwaway options: every option is something a practitioner might",
+      "  genuinely do. Nothing absurd, nothing off-topic.",
+      "- THE FOUR OPTION ROLES:",
+      "  1. exactly one is fully correct by the APTD methodology, as the source material states it;",
+      "  2. one is the TRAP: it reads as correct when reasoned from experience or common sense, but it is",
+      "     wrong because it does not follow ATD's approach. The handbook's own model: 'frequent positive",
+      "     feedback that praises employees for doing good work' reads right, while the credited answer is",
+      "     'positive feedback that details how employees' strengths can be applied to future projects';",
+      "  3. one is close but not quite, about 80% right: near enough to make the candidate think, not near",
+      "     enough to be defensible;",
+      "  4. one is clearly weaker, though still a thing a practitioner might do.",
+      "- The correct option is the most specific and most actionable one, never the longest and never the",
+      "  most general. At least one distractor is as long as it or longer.",
+      "- Rotate which letter carries which role. The correct option must not stay in one position.",
+      "- Never 'all of the above' or 'none of the above'.",
       "- One lead-in only: 'most likely', 'best', 'first' or 'primary'.",
       "- Write in the language stated at the top, and only that language.",
+      "",
+      "WHY LINES: four lines, one per option. Each wrong line says what makes that option wrong. For the",
+      "trap option, say in the line that it looks right but conflicts with the APTD approach, and name the",
+      "experience or common-sense reasoning it plays on.",
       "",
       "EVERY ITEM: stem; 4 options; answer (0-3 index); why (4 short lines, one per option); concept (one",
       "or two sentences naming the principle); keys (5 to 8 key words, each {term, gloss}: the term and one",
@@ -282,6 +314,7 @@ window.Gemini = (function () {
       "  at the wrong stage or for the wrong cause.",
       "",
       LEVELS[level] || LEVELS.medium,
+      trapRule(level),
       "",
       exemplarBlock(),
       "",
@@ -379,6 +412,16 @@ window.Gemini = (function () {
       }
     }
     if (!(typeof q.answer === "number" && q.answer >= 0 && q.answer <= 3)) bad.push("answer is not an index 0-3");
+    if (Array.isArray(q.options) && q.options.length === 4 &&
+        typeof q.answer === "number" && q.answer >= 0 && q.answer <= 3) {
+      /* the length tell: a long correct answer beside three clipped distractors */
+      var lens = q.options.map(function (o) { return words(o); });
+      var ansLen = lens[q.answer];
+      var others = lens.filter(function (x, i) { return i !== q.answer; });
+      if (others.every(function (x) { return x < 5; }) && ansLen >= 8) {
+        bad.push("the answer is much longer than every distractor (a length tell)");
+      }
+    }
     if (!Array.isArray(q.why) || q.why.length !== 4 ||
         q.why.some(function (x) { return !x || String(x).trim().length < 8; })) {
       bad.push("why is not four filled lines");

@@ -1272,6 +1272,65 @@ function check(name, cond, extra) {
     speedRun.hundred.ms < speedRun.hundred.requests * 400, speedRun.hundred);
   check("100 questions stay within a sane number of requests", speedRun.hundred.requests <= 20, speedRun.hundred);
 
+  // --- distractors must be tempting, and the answer must not be the long tell ---
+  const distRun = await evalJs(`(function(){
+    var guide = Gemini.styleGuide('medium','en');
+    var base = {stem:'A team keeps missing its service targets after a system change and the manager asks what to check first?',
+      options:['Confirm the performance gap','Buy a platform','Run a survey','Book a room'], answer:0,
+      why:['It finds the cause first','A platform is not a diagnosis','A survey measures opinion','A room changes nothing'],
+      concept:'Confirm the gap before choosing an intervention here.',
+      keys:[{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why the gap exists'},{term:'need',gloss:'what the work requires'},{term:'measure',gloss:'how you know it'},{term:'intervention',gloss:'what you do'}],
+      tip:'When the situation names a gap, check the cause before acting.', domain:'professional', stmt:'2.1.1'};
+    function withOptions(opts, ans) {
+      var q = {}; for (var k in base) q[k] = base[k];
+      q.options = opts; q.answer = ans;
+      q.why = ['It finds the cause before choosing anything','It buys a tool without a diagnosis','A survey measures opinion, not the gap','A room changes nothing about the cause'];
+      return q;
+    }
+    var tell = withOptions(['Confirm the gap and the cause before choosing any intervention at all',
+                            'Buy a tool','Run a survey','Book a room'], 0);
+    var balanced = withOptions(['Confirm the performance gap before choosing a solution',
+                                'Buy a learning platform to close it','Run an engagement survey first','Schedule a classroom session'], 0);
+    var shortAnswer = withOptions(['Confirm the gap','Buy a tool','Run a survey','Book a room'], 0);
+    return {
+      promptFourRoles: guide.indexOf('THE FOUR OPTION ROLES') >= 0,
+      promptTrap: guide.indexOf('one is the TRAP') >= 0 && guide.indexOf('does not follow ATD') >= 0,
+      promptTrapModel: guide.indexOf('frequent positive feedback that praises employees') >= 0 &&
+        guide.indexOf("strengths can be applied to future projects") >= 0,
+      promptEighty: guide.indexOf('about 80% right') >= 0,
+      promptWeakest: guide.indexOf('one is clearly weaker') >= 0,
+      promptRotate: guide.indexOf('Rotate which letter carries which role') >= 0,
+      promptNoThrowaway: guide.indexOf('No throwaway options') >= 0 && guide.indexOf('every option is something a practitioner might') >= 0,
+      promptScenarioStem: guide.indexOf('Never a definition-recall stem') >= 0,
+      promptParallel: guide.indexOf('usually 4 to 12 words') >= 0,
+      promptSpecific: guide.indexOf('most specific and most actionable one') >= 0,
+      promptNotLongest: guide.indexOf('never the longest and never the') >= 0 && guide.indexOf('At least one distractor is as long as it or longer') >= 0,
+      promptWhyTrap: guide.indexOf('looks right but conflicts with the APTD approach') >= 0,
+      easyTrap: Gemini.styleGuide('easy','en').indexOf('TRAP AT THIS LEVEL: not required') >= 0,
+      mediumTrap: Gemini.styleGuide('medium','en').indexOf('TRAP AT THIS LEVEL: a mix') >= 0,
+      hardTrap: Gemini.styleGuide('hard','en').indexOf('TRAP AT THIS LEVEL: every item carries the experience trap') >= 0,
+      tellRejected: Gemini.formatCheck(tell).some(function (r) { return /length tell/.test(r); }),
+      balancedPasses: Gemini.formatCheck(balanced).length === 0,
+      shortAnswerPasses: Gemini.formatCheck(shortAnswer).length === 0,
+      goodStillClean: Gemini.formatCheck(base).length === 0
+    };
+  })()`);
+  check("the prompt carries Zaki's four option roles", distRun.promptFourRoles === true && distRun.promptEighty === true && distRun.promptWeakest === true, distRun);
+  check("the prompt carries the deliberate experience trap, with the handbook's own model",
+    distRun.promptTrap === true && distRun.promptTrapModel === true, distRun);
+  check("the prompt bans throwaway options and definition-recall stems",
+    distRun.promptNoThrowaway === true && distRun.promptScenarioStem === true, distRun);
+  check("the prompt keeps options short, parallel and specific",
+    distRun.promptParallel === true && distRun.promptSpecific === true, distRun);
+  check("the trap mix is stated per difficulty level",
+    distRun.easyTrap === true && distRun.mediumTrap === true && distRun.hardTrap === true, distRun);
+  check("the prompt rotates which letter carries which role", distRun.promptRotate === true, distRun);
+  check("the prompt says the answer must not be the longest", distRun.promptNotLongest === true, distRun);
+  check("the trap's why line must say it conflicts with the APTD approach", distRun.promptWhyTrap === true, distRun);
+  check("a long answer beside three clipped distractors is rejected", distRun.tellRejected === true, distRun);
+  check("balanced options still pass, and short-option items are not punished",
+    distRun.balancedPasses === true && distRun.shortAnswerPasses === true && distRun.goodStillClean === true, distRun);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();
   chrome.kill();
