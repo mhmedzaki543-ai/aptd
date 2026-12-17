@@ -85,6 +85,10 @@
      Gemini key, and their own sources. The coach's published book is listed as
      fixed and cannot be removed by anyone. */
   A.viewAccount = function () {
+    /* the book's state in the centre is read once, then the card shows it */
+    if (window.Shared && Shared.isAdmin && Shared.isAdmin() && Shared.bookInfo && !Shared.bookInfoKnown()) {
+      Shared.bookInfo().then(function () { A.render(); });
+    }
     var src = (window.Bank && Bank.sources) ? Bank.sources() : [];
     var rows = src.map(function (x) {
       var locked = (window.Shared && Shared.isLocked && Shared.isLocked(x.file));
@@ -114,16 +118,7 @@
               '<div class="card-sub">' + A.esc(tr(Shared.state().backfillFailed + " question(s) were refused. They stay on your account, and the site tries again on the next load. What it got: " + (Shared.state().backfillError || "no reason given"),
                                                        Shared.state().backfillFailed + " سؤال اترفضوا. هما لسه على حسابك، والموقع بيحاول تاني مع كل تحميل. اللي جاله: " + (Shared.state().backfillError || "مفيش سبب واضح"))) + "</div></div>"
           : "") +
-        (window.Shared && Shared.isAdmin && Shared.isAdmin()
-          ? '<div class="card"><div class="card-title">' + tr("The book, for everyone", "المنهج للجميع") + "</div>" +
-              '<div class="card-sub">' + tr("Colleagues generate whole-curriculum questions from this copy, so nobody has to upload the book again. If this device already holds the book, the site sends it by itself when the page loads; otherwise send it here once.",
-                                            "زمايلك بيولّدوا أسئلة المنهج كامل من النسخة دي، فمحدش محتاج يرفع الكتاب تاني. لو الكتاب موجود على الجهاز ده، الموقع بيبعته لوحده مع التحميل؛ غير كده ابعته من هنا مرة واحدة.") + "</div>" +
-              '<div class="row" style="margin-block-start:10px;gap:8px;align-items:center">' +
-                '<label class="btn btn-sm" for="seedBookFile">' + A.icon("upload", 14) + " " + tr("Send the book once", "ابعت المنهج مرة واحدة") + "</label>" +
-                '<input type="file" id="seedBookFile" class="hide" data-file="seedbook" accept=".pdf,.docx,.txt">' +
-                '<span class="tiny muted">' + tr("Once, and never again.", "مرة واحدة وخلاص.") + "</span>" +
-              "</div></div>"
-          : "") +
+        (window.Shared && Shared.isAdmin && Shared.isAdmin() ? A.bookCentreCard() : "") +
         A.geminiCard() +
         '<div class="card"><div class="card-title">' + tr("Your sources", "مصادرك") + "</div>" +
           '<div class="card-sub">' + tr("The coach's published book is fixed: it cannot be removed or replaced. Anything you upload is yours to remove.",
@@ -131,6 +126,41 @@
           '<div class="stack" style="margin-block-start:12px">' + (rows || '<div class="tiny muted">' + tr("Nothing yet.", "مفيش حاجة لسه.") + "</div>") + "</div></div>" +
         A.syncCard() +
       "</div>";
+  };
+
+  /* The owner's one control for the book in the centre: it takes the file once
+     and says, plainly, whether the centre already holds it. Nothing here is a
+     silent background step. */
+  A.bookCentreCard = function () {
+    var now = (window.Shared && Shared.bookInfoNow) ? Shared.bookInfoNow() : null;
+    var known = (window.Shared && Shared.bookInfoKnown) ? Shared.bookInfoKnown() : false;
+    var state = "";
+    if (!known) {
+      state = '<div class="tiny muted">' + tr("Checking the centre…", "بيتأكد من المركز…") + "</div>";
+    } else if (now && now.name) {
+      state = '<div class="row-wrap" style="gap:8px;align-items:center;margin-block-start:4px">' +
+          '<span class="badge ok">' + tr("In the centre", "في المركز") + "</span>" +
+          '<span class="small" dir="' + A.dirOf(now.name) + '">' + A.esc(now.name) + "</span>" +
+          '<span class="tiny muted">' + A.esc(tr((now.chars || 0).toLocaleString() + " characters", (now.chars || 0).toLocaleString() + " حرف")) + "</span>" +
+        "</div>" +
+        '<div class="tiny muted" style="margin-block-start:8px">' +
+          A.esc(tr("Every colleague generates whole-curriculum questions from this copy. Nobody uploads the book again, including you.",
+                   "كل زميل بيولّد أسئلة المنهج كامل من النسخة دي. محدش هيرفع الكتاب تاني، ولا انت.")) + "</div>";
+    } else {
+      state = '<div class="row" style="gap:8px;align-items:center;margin-block-start:4px">' +
+          '<label class="btn btn-sm btn-primary" for="seedBookFile">' + A.icon("upload", 14) + " " +
+            tr("Put the book in the centre", "حط المنهج في المركز") + "</label>" +
+          '<input type="file" id="seedBookFile" class="hide" data-file="seedbook" accept=".pdf,.docx,.txt">' +
+          '<span class="tiny muted">' + tr("Once, and never again.", "مرة واحدة وخلاص.") + "</span>" +
+        "</div>" +
+        '<div class="tiny muted" style="margin-block-start:8px">' +
+          A.esc(tr("Colleagues cannot generate whole-curriculum questions until the book is here. They never upload it themselves.",
+                   "زمايلك مايقدروش يولّدوا أسئلة المنهج كامل غير لما الكتاب يبقى هنا. هما عمرهم ما هيرفعوه بنفسهم.")) + "</div>";
+    }
+    return '<div class="card"><div class="card-title">' + tr("The book in the centre", "كتاب المنهج في المركز") + "</div>" +
+      '<div class="card-sub">' + tr("One copy of the book's text, written once by you and read by every account.",
+                                    "نسخة واحدة من نص الكتاب، بتتكتب مرة واحدة منك وبتتقرأ من كل حساب.") + "</div>" +
+      '<div style="margin-block-start:10px">' + state + "</div></div>";
   };
 
   A.tokenCard = function () {
@@ -492,11 +522,13 @@
       Gemini.extract(sb).then(function (r) {
         var text = (r && r.text) || "";
         if (!String(text).trim()) { A.toast(tr("That file has no text the site can read.", "الملف ده مفيهوش نص ينفع الموقع يقراه.")); return null; }
-        return Store.saveBookText(text, sb.name).then(function () {
+        return Store.saveBookText(text, sb.name).then(function (r) {
           A.toast(tr("The book is in the centre now. Nobody uploads it again.", "المنهج بقى في المركز. محدش هيرفعه تاني."));
           if (window.Shared && Shared.bookInfoReset) Shared.bookInfoReset();
+          if (window.Shared && Shared.bookInfo) Shared.bookInfo().then(function () { A.render(); });
           if (A.s.one) { A.s.one.book = null; A.s.one.bookLoaded = false; }
           A.render();
+          return r;
         });
       }).catch(function (err) { A.toast((err && err.message) || String(err)); });
       return;

@@ -3043,6 +3043,65 @@ function check(name, cond, extra) {
     awayRun.bookQuestions === 2, awayRun);
   check("the whole-curriculum list is where the book's questions live", awayRun.bookRow === true, awayRun);
 
+  /* --- the owner's one control for the book, and what a member sees when the
+     centre is still empty. Neither is silent, and the member is never asked to
+     upload the book. --- */
+  const bookCtl = await evalJs(`(async function(){
+    var out = {};
+    var realAdmin = Store.isAdmin, realSharedAdmin = Shared.isAdmin;
+    var realNow = Shared.bookInfoNow, realKnown = Shared.bookInfoKnown, realReset = Shared.bookInfoReset;
+    Store._testSession('local', null);
+    Bank.clear();
+    Store.isAdmin = function(){ return true; };
+    Shared.isAdmin = function(){ return true; };
+    /* the centre's own read path is covered by the book tests above; here the
+       card's two states are what is being checked */
+    Shared.bookInfoKnown = function(){ return true; };
+    Shared.bookInfoNow = function(){ return null; };
+    Shared.bookInfoReset = function(){};
+    App.s.user = { name: 'Zaki', login: 'mhmedzaki543@gmail.com' };
+    App.s.view = 'account'; App.render();
+    await new Promise(function(r){setTimeout(r,250)});
+    out.emptyButton = !!document.querySelector('[for="seedBookFile"]');
+    out.emptySaysWho = document.body.innerText.indexOf('Colleagues cannot generate') >= 0;
+    out.emptyNoState = document.body.innerText.indexOf('In the centre') < 0;
+    out.inputAccepts = (function(){ var i=document.getElementById('seedBookFile'); return !!i && /pdf/.test(i.getAttribute('accept')||''); })();
+
+    /* once the centre holds it */
+    Shared.bookInfoNow = function(){ return { name: 'TDBoK-assigned.pdf', chars: 7800 }; };
+    App.render();
+    await new Promise(function(r){setTimeout(r,200)});
+    out.inCentre = document.body.innerText.indexOf('In the centre') >= 0;
+    out.showsName = document.body.innerText.indexOf('TDBoK-assigned.pdf') >= 0;
+    out.showsChars = /7,800 characters/.test(document.body.innerText);
+    out.noButtonAfter = !document.querySelector('[for="seedBookFile"]');
+
+    /* a member, whole curriculum, generate, centre still empty */
+    Store.isAdmin = function(){ return false; };
+    Shared.isAdmin = function(){ return false; };
+    Shared.bookInfoNow = function(){ return null; };
+    App.s.one.kind = 'curriculum'; App.s.one.src = 'new'; App.s.one.srcTouched = true;
+    App.s.one.files = []; App.s.one.book = null; App.s.one.bookLoaded = true;
+    App.go('builder');
+    await new Promise(function(r){setTimeout(r,200)});
+    out.memberSaysMissing = document.body.innerText.indexOf('not in the centre yet') >= 0;
+    out.memberSaysCoach = document.body.innerText.indexOf('Your coach puts it there once') >= 0;
+    out.memberNoUpload = !document.getElementById('oneFiles');
+    out.memberNoBookRow = !document.querySelector('[data-act="one:book"]');
+    Store.isAdmin = realAdmin; Shared.isAdmin = realSharedAdmin;
+    Shared.bookInfoNow = realNow; Shared.bookInfoKnown = realKnown; Shared.bookInfoReset = realReset;
+    App.s.one.kind = 'part'; App.s.one.src = 'saved'; App.s.one.bookLoaded = false;
+    App.go('builder');
+    return out;
+  })()`);
+  check("the owner has one plain control for the book, and it says who is blocked without it",
+    bookCtl.emptyButton === true && bookCtl.emptySaysWho === true && bookCtl.emptyNoState === true && bookCtl.inputAccepts === true, bookCtl);
+  check("once the centre holds it, the card says so with its name and size, and offers nothing more",
+    bookCtl.inCentre === true && bookCtl.showsName === true && bookCtl.showsChars === true && bookCtl.noButtonAfter === true, bookCtl);
+  check("a member whose centre is empty is told what is missing and who fixes it, and is not asked to upload",
+    bookCtl.memberSaysMissing === true && bookCtl.memberSaysCoach === true &&
+    bookCtl.memberNoUpload === true && bookCtl.memberNoBookRow === true, bookCtl);
+
   /* ------------------------------------------------- the book in the centre
      One copy of the whole curriculum's text, written once by the owner and
      read by every active account, so a colleague generates from the book

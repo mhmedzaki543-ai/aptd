@@ -160,19 +160,27 @@ window.Shared = (function () {
   var BOOK_KEY = "__book__";
 
   var BOOK_INFO = null;
+  var BOOK_INFO_LAST = null;   /* what the centre holds, as last read: null until known */
+  var BOOK_INFO_KNOWN = false;
   function bookInfo() {
     if (BOOK_INFO) return BOOK_INFO;
-    if (!canUseShared()) return Promise.resolve(null);
+    /* no centre to ask: that is an answer, not a reason to ask again */
+    if (!canUseShared()) { BOOK_INFO_KNOWN = true; BOOK_INFO_LAST = null; return Promise.resolve(null); }
     BOOK_INFO = Store.loadBookText().then(function (doc) {
-      if (!doc || !doc.text) return null;
+      BOOK_INFO_KNOWN = true;
+      if (!doc || !doc.text) { BOOK_INFO_LAST = null; return null; }
       /* the centre names the book: remember it, so the curriculum rows and the
          share filter agree with it on this device */
       if (doc.name) { try { localStorage.setItem(window.Bank.BOOK_NAME_KEY, doc.name); } catch (e) {} }
-      return { name: doc.name || curriculumFile() || "", chars: doc.chars };
-    }).catch(function () { return null; });
+      BOOK_INFO_LAST = { name: doc.name || curriculumFile() || "", chars: doc.chars };
+      return BOOK_INFO_LAST;
+    }).catch(function () { BOOK_INFO_KNOWN = true; BOOK_INFO_LAST = null; return null; });
     return BOOK_INFO;
   }
-  function bookInfoReset() { BOOK_INFO = null; }
+  /* the last known state, for a screen that has to draw itself right now */
+  function bookInfoNow() { return BOOK_INFO_LAST; }
+  function bookInfoKnown() { return BOOK_INFO_KNOWN; }
+  function bookInfoReset() { BOOK_INFO = null; BOOK_INFO_KNOWN = false; }
 
   function bookText() {
     function fromCentre() {
@@ -513,6 +521,8 @@ window.Shared = (function () {
     backfill: backfill,
     lastBackfill: lastBackfill,
     bookInfo: bookInfo,
+    bookInfoNow: bookInfoNow,
+    bookInfoKnown: bookInfoKnown,
     bookInfoReset: bookInfoReset,
     bookText: bookText,
     seedBook: seedBook,

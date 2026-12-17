@@ -411,7 +411,18 @@
      already holds the book itself. */
   function bookList(o) {
     var b = o.book;
-    if (!b || !b.name) return "";
+    if (!b || !b.name) {
+      /* the centre holds no book: say what is missing and who can fix it,
+         in words a colleague can act on, and never ask them to upload it */
+      if (!o.bookLoaded) return "";
+      return '<div class="bank-list"><div class="bank-head">' + tr("The book", "المنهج") + "</div>" +
+        '<div class="bank-row"><div class="tiny" style="line-height:1.6">' +
+          A.esc(tr("The book is not in the centre yet, so there is nothing to generate the whole curriculum from.",
+                   "الكتاب لسه مش في المركز، فمفيش حاجة يتولّد منها المنهج كامل.")) +
+          '<br>' + A.esc(tr("Your coach puts it there once from their account. You do not upload anything.",
+                            "المدرب بيحطه هناك مرة واحدة من حسابه. انت مش محتاج ترفع أي حاجة.")) +
+        "</div></div></div>";
+    }
     /* hidden only when this device already holds the book's own text */
     if ((o.arc || []).some(function (a) { return a.name === b.name; })) return "";
     var picked = (o.files || []).some(function (x) { return nameOf(x) === b.name; });
