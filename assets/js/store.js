@@ -113,6 +113,7 @@ window.Store = (function () {
                 api.getProfile(u.uid).then(function (p) {
                   user = { id: u.uid, name: (p && p.name) || u.displayName || (u.email || "").split("@")[0], login: u.email || "" };
                   api.ready = true; resolve();
+                  try { if (window.Sync && Sync.onSignIn) Sync.onSignIn(); } catch (e) {}
                 }).catch(function () {
                   user = { id: u.uid, name: u.displayName || (u.email || "").split("@")[0], login: u.email || "" };
                   api.ready = true; resolve();
@@ -128,6 +129,7 @@ window.Store = (function () {
         });
     },
 
+    mode: function () { return mode; },
     setDemo: function (on) { demo = !!on; api.demo = demo; },
     isDemo: function () { return demo; },
 
@@ -224,6 +226,7 @@ window.Store = (function () {
           var uid = cred.user.uid;
           return api.getProfile(uid).then(function (p) {
             user = { id: uid, name: (p && p.name) || cred.user.displayName || login.split("@")[0], login: login };
+            try { if (window.Sync && Sync.onSignIn) Sync.onSignIn(); } catch (e) {}
             return user;
           });
         }).catch(function (e) { throw new Error(fbMessage(e)); });
@@ -320,6 +323,48 @@ window.Store = (function () {
       }
       del("res." + uid());
       return Promise.resolve(true);
+    },
+
+    /* ---------------- his own data, per user ----------------
+       The bank, the sources, his instructions and his settings live on the
+       device as plain keys, and follow the account in firebase mode as one
+       document each under users/<uid>/data/<name>. Results have their own
+       collection above. Nothing here deletes a device copy. */
+    saveUserData: function (name, payload) {
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        var ref = fb.dbMod.doc(fb.db, "users", uid(), "data", String(name));
+        return fb.dbMod.setDoc(ref, { name: String(name), payload: payload, updatedAt: Date.now() });
+      }
+      set("data." + name, { name: name, payload: payload, updatedAt: Date.now() });
+      return Promise.resolve(true);
+    },
+
+    loadUserData: function (name) {
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        var ref = fb.dbMod.doc(fb.db, "users", uid(), "data", String(name));
+        return fb.dbMod.getDoc(ref).then(function (d) { return d && d.exists && d.exists() ? d.data() : null; });
+      }
+      return Promise.resolve(get("data." + name, null));
+    },
+
+    listUserData: function () {
+      if (mode === "firebase") {
+        if (!user) return Promise.reject(new Error("not signed in"));
+        var col = fb.dbMod.collection(fb.db, "users", uid(), "data");
+        return fb.dbMod.getDocs(col).then(function (snap) {
+          var out = [];
+          snap.forEach(function (d) { out.push(d.data()); });
+          return out;
+        });
+      }
+      var out = [];
+      ["bank", "sources", "instr", "scope", "limit", "model", "time", "lang"].forEach(function (n) {
+        var d = get("data." + n, null);
+        if (d) out.push(d);
+      });
+      return Promise.resolve(out);
     },
 
     /* ---------------- in-progress exam ---------------- */

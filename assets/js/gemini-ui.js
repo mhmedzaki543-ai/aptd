@@ -49,6 +49,36 @@
       "</div>";
   };
 
+  /* Whether his own data follows the account or stays in this browser. In
+     local mode it says so plainly; in firebase mode it says what is waiting
+     and what failed, because a failed send must never look like a saved one. */
+  A.syncCard = function () {
+    if (!window.Sync) return "";
+    var st = Sync.status();
+    if (st.mode !== "firebase") {
+      return '<div class="card"><div class="card-title">' + tr("Where your data lives", "بياناتك فين") + "</div>" +
+        '<div class="card-sub">' + tr("On this device only. Your questions, instructions, sources and settings stay in this browser and are not uploaded anywhere. Use Export everything above to carry them to another device.",
+                                      "على الجهاز ده بس. أسئلتك وتعليماتك ومصادرك وإعداداتك بتفضل في المتصفح ده ومش بتترفع لأي مكان. استخدم \"صدّر كل حاجة\" فوق عشان تنقلهم لجهاز تاني.") + "</div>" +
+        "</div>";
+    }
+    var last = st.lastAt ? new Date(st.lastAt).toLocaleString(s.lang === "ar" ? "ar" : "en") : "";
+    var line = !st.signedIn
+      ? tr("Sign in to carry your data with your account.", "سجّل دخولك عشان بياناتك تمشي مع حسابك.")
+      : st.failed
+        ? tr(st.failed + " item(s) could not be sent. They are safe on this device and will be tried again.",
+             st.failed + " حاجة مااترفعتش. موجودة على الجهاز ده وهنحاول تاني.")
+        : st.pending
+          ? tr(st.pending + " item(s) waiting to be sent.", st.pending + " حاجة مستنية تترفع.")
+          : tr("Everything is saved to your account.", "كل حاجة محفوظة على حسابك.");
+    return '<div class="card"><div class="card-title">' + tr("Your data and your account", "بياناتك وحسابك") + "</div>" +
+      '<div class="card-sub">' + A.esc(line) + (last ? " " + A.esc(tr("Last saved to your account: " + last, "آخر حفظ على حسابك: " + last)) : "") + "</div>" +
+      (st.conflicts ? '<div class="tiny" style="margin-block-start:8px">' + A.esc(tr("This account already held a different copy of: " + st.conflictNames.join(", ") + ". The copy from this device is the one in use; the other was kept.",
+                                                                                    "الحساب ده كان فيه نسخة مختلفة من: " + st.conflictNames.join(", ") + ". النسخة اللي على الجهاز ده هي المستخدمة، والتانية محفوظة.")) + "</div>" : "") +
+      '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
+        '<button class="btn btn-sm" data-act="sync:now">' + tr("Send now", "ارفع دلوقتي") + "</button>" +
+      "</div></div>";
+  };
+
   A.tokenCard = function () {
     var u = window.Gemini && Gemini.usageState ? Gemini.usageState() : { spent: 0, limit: 500000, pct: 0, level: "ok" };
     var tone = u.level === "over" ? "var(--bad)" : (u.level === "warn" ? "var(--warn)" : "var(--muted)");
@@ -252,6 +282,10 @@
         try { localStorage.removeItem("aptd.scope.v1"); } catch (e) {}
         A.toast(tr("Scope cleared.", "الأجزاء اتمسحت.")); A.render();
       }
+      return;
+    }
+    if (p[0] === "sync" && p[1] === "now" && window.Sync) {
+      Sync.flush().then(function () { A.render(); });
       return;
     }
     if (p[0] === "bk") {

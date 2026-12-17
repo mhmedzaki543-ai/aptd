@@ -50,6 +50,12 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
         allow write: if isActive() && request.auth.uid == uid;
       }
+      /* his own data with the account: the question bank, the sources, his
+         instructions and his settings, one document each */
+      match /data/{doc} {
+        allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+        allow write: if isActive() && request.auth.uid == uid;
+      }
     }
 
     /* The question bank and the site settings: readable by signed-in active

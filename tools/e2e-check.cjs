@@ -1721,6 +1721,150 @@ function check(name, cond, extra) {
     bkRun.beforeApply === 2 && bkRun.cardIdleIdle === true && bkRun.cardReadyHasApply === true && bkRun.cardReadyCounts === true, bkRun);
   check("a file that is not a backup is refused", bkRun.junkOk === false, bkRun);
 
+  /* ------------------------------------------------------------ sync layer
+     The firebase path is exercised through a stub server so the behaviour is
+     real: nothing here talks to Firebase, and the app stays in local mode. */
+  const syncRun = await evalJs(`(async function(){
+    var out = {};
+    out.modeFlag = (window.APTD_CONFIG && APTD_CONFIG.mode) || "local";
+    out.storeMode = Store.mode();
+
+    /* 1. local mode never sends anything */
+    Sync._reset();
+    var sentLocal = [];
+    Sync._setRemote({ save: function(n,p){ sentLocal.push(n); return Promise.resolve(true); },
+                      load: function(){ return Promise.resolve(null); }, list: function(){ return Promise.resolve([]); } });
+    try { localStorage.setItem('aptd.instr.v1','local only'); } catch(e){}
+    await Sync.flush();
+    out.localSent = sentLocal.length;
+    out.localState = Sync.status().mode;
+
+    /* 2. firebase mode mirrors each of the four things */
+    Sync._reset();
+    var store = {};
+    var sent = [];
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ sent.push(n); store[n] = {name:n, payload:p, updatedAt:Date.now()}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store[n] || null); },
+      list: function(){ return Promise.resolve(Object.keys(store).map(function(k){return store[k];})); }
+    });
+    try {
+      localStorage.setItem('aptd.instr.v1','his own words');
+      localStorage.setItem('aptd.scope.v1','1,2');
+      localStorage.setItem('aptd.tokenlimit.v1','300000');
+      localStorage.setItem('aptd.time.v1', JSON.stringify({mode:'custom', min:60}));
+      localStorage.setItem('aptd.lang','ar');
+      localStorage.setItem('aptd.gemini.model','gemini-3.5-flash-lite');
+      localStorage.setItem('aptd.bank.v2', JSON.stringify({'book.pdf':{items:[{id:'s1', stem:'A stem that came from his book, long enough to matter.', file:'book.pdf', part:2}], seen:{}, addedAt:1}}));
+    } catch(e){}
+    await Sync.flush();
+    out.sentNames = sent.slice().sort();
+    out.storeHasBank = !!(store.bank && store.bank.payload['book.pdf']);
+    out.storeInstr = store.instr && store.instr.payload;
+    out.storeSources = store.sources && Array.isArray(store.sources.payload) && store.sources.payload.length === 1;
+    out.storePart = store.sources && store.sources.payload[0] && store.sources.payload[0].parts && store.sources.payload[0].parts[0] && String(store.sources.payload[0].parts[0].part);
+
+    /* 3. a send that fails keeps the device copy and is retried */
+    Sync._reset();
+    var store2 = {}, sent2 = [], failing = true;
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ if (failing) return Promise.reject(new Error('offline')); sent2.push(n); store2[n] = {name:n, payload:p}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store2[n] || null); },
+      list: function(){ return Promise.resolve([]); }
+    });
+    try { localStorage.setItem('aptd.instr.v1','written while offline'); } catch(e){}
+    await Sync.flush();
+    var failedState = Sync.status();
+    var localKept = localStorage.getItem('aptd.instr.v1');
+    failing = false;
+    await Sync.flush();
+    var recovered = Sync.status();
+    out.offline = {failed: failedState.failed, state: failedState.items.instr.state,
+                   kept: localKept, after: recovered.items.instr.state,
+                   delivered: store2.instr && store2.instr.payload};
+
+    /* 4. first sign-in pushes what this device holds, and deletes nothing */
+    Sync._reset();
+    var store3 = {}, sent3 = [];
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ sent3.push(n); store3[n] = {name:n, payload:p}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store3[n] || null); },
+      list: function(){ return Promise.resolve([]); }
+    });
+    try {
+      localStorage.setItem('aptd.instr.v1','migrate me');
+      localStorage.setItem('aptd.bank.v2', JSON.stringify({'book.pdf':{items:[{id:'m1', stem:'A stem that has to survive the migration.', file:'book.pdf', part:1}], seen:{}, addedAt:1}}));
+    } catch(e){}
+    var mig = await Sync.onSignIn();
+    out.migrate = {pushed: mig.pushed, failed: mig.failed, names: sent3.slice().sort(),
+                   localInstr: localStorage.getItem('aptd.instr.v1'),
+                   localBankItems: (JSON.parse(localStorage.getItem('aptd.bank.v2')||'{}')['book.pdf']||{items:[]}).items.length,
+                   remoteInstr: store3.instr && store3.instr.payload};
+
+    /* 5. an account that already holds data fills an empty device */
+    Sync._reset();
+    var store4 = { time: {name:'time', payload:{mode:'custom', min:90}}, instr: {name:'instr', payload:'from the account'} };
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ store4[n] = {name:n, payload:p}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store4[n] || null); },
+      list: function(){ return Promise.resolve([]); }
+    });
+    try { localStorage.removeItem('aptd.time.v1'); localStorage.removeItem('aptd.instr.v1'); } catch(e){}
+    var pull = await Sync.onSignIn();
+    out.pull = {pulled: pull.pulled, instr: localStorage.getItem('aptd.instr.v1'),
+                time: localStorage.getItem('aptd.time.v1')};
+
+    /* 6. both sides holding something different keeps the device copy and sets the other aside */
+    Sync._reset();
+    var store5 = { instr: {name:'instr', payload:'the other device words'} };
+    Sync._forceMode('firebase', true);
+    Sync._setRemote({
+      save: function(n,p){ store5[n] = {name:n, payload:p}; return Promise.resolve(true); },
+      load: function(n){ return Promise.resolve(store5[n] || null); },
+      list: function(){ return Promise.resolve([]); }
+    });
+    try { localStorage.setItem('aptd.instr.v1','this device words'); } catch(e){}
+    var conf = await Sync.onSignIn();
+    out.conflict = {conflicts: conf.conflicts, local: localStorage.getItem('aptd.instr.v1'),
+                    remote: store5.instr.payload, keptAside: Sync.status().conflicts};
+
+    /* 7. the card says which of the two situations he is in */
+    Sync._reset();
+    var cardLocal = App.syncCard();
+    Sync._forceMode('firebase', true);
+    var cardRemote = App.syncCard();
+    Sync._reset();
+    out.cards = {local: /On this device only/.test(cardLocal), remote: /account/i.test(cardRemote)};
+    return out;
+  })()`);
+  check("the shipped build is still in local mode", syncRun.modeFlag === "local" && syncRun.storeMode === "local", syncRun.modeFlag);
+  check("local mode sends nothing at all", syncRun.localSent === 0 && syncRun.localState === "local", syncRun.localSent);
+  check("in firebase mode the bank, instructions, sources and settings all mirror to the account",
+    ["bank","instr","lang","limit","model","scope","sources","time"].every(function (n) { return syncRun.sentNames.indexOf(n) >= 0; }) &&
+    syncRun.storeHasBank === true && syncRun.storeInstr === "his own words" &&
+    syncRun.storeSources === true && syncRun.storePart === "2", syncRun);
+  check("a send that fails keeps the device copy, says it failed, and delivers on retry",
+    syncRun.offline.failed === 1 && syncRun.offline.state === "failed" &&
+    syncRun.offline.kept === "written while offline" &&
+    syncRun.offline.after === "synced" && syncRun.offline.delivered === "written while offline", syncRun.offline);
+  check("first sign-in sends what the device holds and deletes nothing",
+    syncRun.migrate.pushed >= 2 && syncRun.migrate.failed === 0 &&
+    syncRun.migrate.localInstr === "migrate me" && syncRun.migrate.localBankItems === 1 &&
+    syncRun.migrate.remoteInstr === "migrate me" &&
+    syncRun.migrate.names.indexOf("bank") >= 0 && syncRun.migrate.names.indexOf("instr") >= 0, syncRun.migrate);
+  check("an account that already holds data fills an empty device",
+    syncRun.pull.pulled >= 2 && syncRun.pull.instr === "from the account" &&
+    /custom/.test(syncRun.pull.time || ""), syncRun.pull);
+  check("two different copies: the device's stays in use and the other is kept aside",
+    syncRun.conflict.conflicts >= 1 && syncRun.conflict.local === "this device words" &&
+    syncRun.conflict.remote === "this device words" && syncRun.conflict.keptAside >= 1, syncRun.conflict);
+  check("the Settings card says whether the data is on the device or on the account",
+    syncRun.cards.local === true && syncRun.cards.remote === true, syncRun.cards);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   ws.close();
   chrome.kill();
