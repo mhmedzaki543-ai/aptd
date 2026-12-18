@@ -789,19 +789,41 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .set-pick input{width:18px;height:18px;accent-color:#2f5bea}
 .set-line{align-items:center;gap:10px}
 
-/* the library's one settings box: compact, on a grid, above the cards */
+/* the one settings panel: a grid of cells, one setting each, its label above
+   its own control, equal columns and even gaps. The stepper and its quick
+   buttons sit on their own two lines inside the count cell, so nothing runs
+   into the next setting at any width. */
 .set-box{padding:12px 14px;margin-block-end:14px}
-.set-box-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-block-end:10px}
-.set-box-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px 14px;align-items:end}
-.set-box-row .seg{width:100%}
-.set-box-row .seg button{padding:5px 6px}
-.set-startsel .btn{width:100%}
-.set-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted,#667)}
-.set-field .set-num{width:100%;text-align:center}
-.set-field .set-time{width:100%}
+.set-box-head{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin-block-end:12px}
+.set-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px 20px;align-items:start}
+.set-cell{display:flex;flex-direction:column;gap:8px;min-width:0}
+.set-label{font-size:12px;font-weight:650;color:var(--muted,#667);line-height:1.2}
+.set-cell .seg{width:100%;display:flex}
+.set-cell .seg button{flex:1 1 0;min-width:0;padding:7px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.set-cell .set-num{width:100%;text-align:center}
+.set-cell .count-ctl{display:flex;align-items:stretch;gap:6px;width:100%}
+.set-cell .count-ctl .count-input{flex:1 1 auto;width:auto;min-width:0}
+.set-cell .count-presets{display:flex;gap:6px}
+.set-cell .count-presets .btn{flex:1 1 0;min-width:0;min-height:36px}
+.set-cell-start{align-self:end}
+.set-cell-start .btn{width:100%}
+@media (max-width:640px){
+  .set-grid{grid-template-columns:1fr;gap:14px}
+  .set-cell .count-ctl .count-input{width:auto}
+}
 .set-pick{flex:0 0 auto;display:flex;align-items:center}
 .set-pick input{width:18px;height:18px;accent-color:#2f5bea}
 .set-line{align-items:center;gap:10px}
+
+/* «جزء معين»: a tick per statement, how many the library already holds in red,
+   and the one «ولّد» for whatever is ticked */
+.stmt-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:10px 4px}
+.stmt-tick{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:20px}
+.stmt-tick input{width:17px;height:17px;accent-color:#2f5bea}
+.stmt-row.is-ticked{background:rgba(47,91,234,.05)}
+.stmt-held{flex:0 0 auto;min-width:22px;text-align:center;font-weight:750;color:#c0392b;
+  font-variant-numeric:tabular-nums;padding:1px 5px;border-radius:7px;background:rgba(192,57,43,.09)}
+.stmt-held:not(.has){color:#c0392b;opacity:.65}
 
 /* the book's statements, ready to generate from */
 .stmt-list summary{cursor:pointer;list-style:none}
@@ -866,3 +888,6 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 [dir="ltr"] .set-card-empty .set-open svg{transform:scaleX(-1)}   /* the arrow points the way the page reads */
 .set-card-empty:hover .set-open{color:var(--ink,#1c2333)}
 .set-card-empty:focus-visible{outline:2px solid var(--brand,#2b6cb0);outline-offset:2px}
+
+.pool-note{margin-block-start:2px;padding-inline-start:30px;font-size:11.5px;line-height:1.35;color:var(--ink-3,#6b7385)}
+.pool-note div+div{margin-block-start:1px}

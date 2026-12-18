@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, setOpen: null, setTimeMin: 0, setSel: {}, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, setOpen: null, setSel: {}, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
     timeMode: "none", timeMin: 60,
     arc: [], arcAsk: null, arcLoaded: false, poolOpen: false, poolAsk: null,
     book: null, bookLoaded: false };
@@ -80,60 +80,6 @@
   /* ---------------------------------------------------------------- setup */
   /* Advanced options: one line that opens. Closed by default, so the screen
      carries only what starting an exam needs. */
-  function advSummary(o) {
-    var lang = outLang(o) === "ar" ? tr("Arabic", "عربي") : tr("English", "إنجليزي");
-    var order = o.shuffle === false ? tr("as generated", "زي ما اتولد") : tr("mixed", "مخلوط");
-    var time = o.timeMode === "custom" ? (o.timeMin || 60) + " " + tr("min", "دقيقة") : tr("no limit", "بلا حد");
-    var fb = o.mode === "end" ? tr("feedback at the end", "التصحيح في الآخر") : tr("feedback after each question", "التصحيح بعد كل سؤال");
-    return lang + " · " + order + " · " + time + " · " + fb;
-  }
-
-  function advBlock(o) {
-    var open = !!o.adv;
-    var body =
-        '<div class="one-field"><label>' + tr("Question language", "لغة الأسئلة") + "</label>" +
-          '<div class="seg seg-wide">' +
-            '<button data-act="one:out:en" aria-pressed="' + (outLang(o) === "en") + '">' + tr("English", "إنجليزي") + "</button>" +
-            '<button data-act="one:out:ar" aria-pressed="' + (outLang(o) === "ar") + '">' + tr("Arabic", "عربي") + "</button>" +
-          "</div></div>" +
-
-        '<div class="one-field"><label>' + tr("Order", "الترتيب") + "</label>" +
-          '<div class="seg seg-wide">' +
-            '<button data-act="one:shuffle:on" aria-pressed="' + (o.shuffle !== false) + '">' + tr("Mixed", "مخلوط") + "</button>" +
-            '<button data-act="one:shuffle:off" aria-pressed="' + (o.shuffle === false) + '">' + tr("As generated", "زي ما اتولد") + "</button>" +
-          "</div></div>" +
-
-        '<div class="one-field"><label>' + tr("Time", "الوقت") + "</label>" +
-          '<div class="seg seg-wide">' +
-            '<button data-act="one:time:none" aria-pressed="' + (o.timeMode !== "custom") + '">' + tr("No limit", "بلا حد") + "</button>" +
-            '<button data-act="one:time:custom" aria-pressed="' + (o.timeMode === "custom") + '">' + tr("Custom", "مخصص") + "</button>" +
-          "</div>" +
-          (o.timeMode !== "custom" ? "" :
-            '<div class="row-wrap" style="gap:8px;align-items:center;margin-block-start:8px">' +
-              '<div class="count-ctl">' +
-                '<button class="count-step" type="button" data-act="one:tstep:-1" aria-label="' + tr("One minute fewer", "دقيقة أقل") + '">&minus;</button>' +
-                '<input class="input count-input" id="oneMinutes" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" dir="ltr" value="' + (o.timeMin || 60) + '" data-bind="oneMinutes" aria-label="' + tr("Minutes", "دقايق") + '">' +
-                '<button class="count-step" type="button" data-act="one:tstep:1" aria-label="' + tr("One minute more", "دقيقة أكتر") + '">+</button>' +
-              "</div>" +
-              '<div class="count-presets">' +
-                [30, 60, 90].map(function (n) { return '<button class="btn btn-sm" data-act="one:tpreset:' + n + '">' + n + "</button>"; }).join("") +
-              "</div>" +
-              '<span class="tiny muted">' + tr("minutes", "دقيقة") + "</span>" +
-            "</div>") +
-        "</div>" +
-
-        '<div class="one-field"><label>' + tr("Feedback", "تصحيح الإجابات") + "</label>" +
-          '<div class="seg seg-wide">' +
-            '<button data-act="one:mode:immediate" aria-pressed="' + (o.mode !== "end") + '">' + tr("After each question", "بعد كل سؤال") + "</button>" +
-            '<button data-act="one:mode:end" aria-pressed="' + (o.mode === "end") + '">' + tr("At the end", "في الآخر") + "</button>" +
-          "</div></div>" ;
-    return '<button class="adv-toggle" type="button" data-act="one:adv" aria-expanded="' + (open ? "true" : "false") + '">' +
-        '<span class="adv-caret">' + (open ? "\u25be" : "\u25b8") + "</span>" +
-        tr("Advanced options", "خيارات متقدمة") +
-        '<span class="tiny muted adv-sum">' + A.esc(advSummary(o)) + "</span></button>" +
-      (open ? '<div class="adv-body">' + body + "</div>" : "");
-  }
-
   A.oneSetup = function () {
     var o = one();
     /* the archive of files already uploaded is read once per visit to this side */
@@ -161,7 +107,12 @@
             ? tr("Questions on the whole curriculum.", "أسئلة على المنهج كامل.")
             : tr("Questions on the whole curriculum. Nothing to upload.", "أسئلة على المنهج كامل. مفيش حاجة تترفع."))) + "</p>" +
 
-      /* one clear choice first: the whole curriculum, or one part of it */
+      /* the panel comes first: he sets the exam, and only then picks what to
+         generate from. It is the same block as the library's, with the same
+         one count, so nothing here is a second copy of a setting. */
+      setBox(o, { noStart: true }) +
+
+      /* then one clear choice: the whole curriculum, or one part of it */
       '<div class="seg seg-wide">' +
         '<button data-act="one:kind:curriculum" aria-pressed="' + (o.kind !== "part") + '">' + tr("Whole curriculum", "المنهج كامل") + "</button>" +
         '<button data-act="one:kind:part" aria-pressed="' + (o.kind === "part") + '">' + tr("A specific part", "جزء معين") + "</button>" +
@@ -196,34 +147,12 @@
         '<textarea class="input" id="oneNote" rows="2" dir="auto" style="min-height:58px" data-bind="oneNote" placeholder="' +
           tr("Anything you want this exam to do, like focus on one area.", "أي حاجة عايز الاختبار ده يعملها، زي التركيز على مجال معين.") + '">' + A.esc(o.note || "") + "</textarea></div>" +
 
-      '<div class="one-row">' +
-        '<div class="one-field"><label for="oneCount">' + tr("Questions", "عدد الأسئلة") + "</label>" +
-          '<div class="row-wrap" style="gap:8px;align-items:center">' +
-            '<div class="count-ctl">' +
-              '<button class="count-step" type="button" data-act="one:step:-1" aria-label="' + tr("One fewer", "أقل بواحد") + '" title="' + tr("One fewer (shift: ten)", "أقل بواحد (مع shift: عشرة)") + '">&minus;</button>' +
-              '<input class="input count-input" id="oneCount" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" dir="ltr" value="' + o.count + '" data-bind="oneCount" aria-label="' + tr("Number of questions", "عدد الأسئلة") + '">' +
-              '<button class="count-step" type="button" data-act="one:step:1" aria-label="' + tr("One more", "أكتر بواحد") + '" title="' + tr("One more (shift: ten)", "أكتر بواحد (مع shift: عشرة)") + '">+</button>' +
-            "</div>" +
-            '<div class="count-presets">' +
-              [25, 50, 100].map(function (n) { return '<button class="btn btn-sm" data-act="one:count:' + n + '">' + n + "</button>"; }).join("") +
-            "</div>" +
-          "</div></div>" +
-        '<div class="one-field"><label>' + tr("Difficulty", "الصعوبة") + "</label>" +
-          '<div class="seg">' +
-            ["easy", "medium", "hard"].map(function (lv) {
-              return '<button data-act="one:level:' + lv + '" aria-pressed="' + (o.level === lv) + '">' + tr(lv, lv === "easy" ? "سهل" : lv === "medium" ? "متوسط" : "صعب") + "</button>";
-            }).join("") +
-          "</div></div>" +
-      "</div>" +
-
       ((o.count || 0) > 200
-        ? '<div class="tiny muted" style="margin-block:-4px 12px">' +
+        ? '<div class="tiny muted" style="margin-block:0 12px">' +
             tr("Over 200 questions runs in batches and can take a while. Everything generated is saved to your bank as it goes, so stopping or running out of quota keeps what was made and you can carry on later.",
                "أكتر من 200 سؤال بيتم على دفعات وممكن ياخد وقت. كل اللي بيتولّد بيتحفظ في بنكك أول بأول، فلو وقفت أو الحصة خلصت اللي اتعمل بيفضل زي ما هو وتقدر تكمل بعدين.") +
           "</div>"
         : "") +
-
-      advBlock(o) +
 
       (hasKey ? "" :
         '<div class="tiny one-nokey">' +
@@ -507,7 +436,7 @@
     if (mine.length) rows.push({ key: "__mine", kind: "mine", file: "", count: mine.length });
     if (everyone.length) rows.push({ key: "__shared", kind: "shared", file: "", count: everyone.length });
     Object.keys(stmtRows).map(function (c) { return stmtRows[c]; })
-      .sort(function (a, b) { return idx[a.code] - idx[b.code]; })
+      .sort(function (a, b) { return codeCmp(a.code, b.code); })
       .forEach(function (r) { rows.push(r); });
     loose.sort(function (a, b) { return b.count - a.count; })
       .forEach(function (r) { rows.push(r); });
@@ -532,91 +461,76 @@
 
   /* One small box for the whole page: the same controls the New exam screen
      has, applied to whichever card he starts. The cards stay cards. */
-  function setBox(o) {
-    /* both numbers are his to type: the count is a field with steppers and the
-       quick 25/50/100 buttons, and the time is «بلا حد» or «مخصص» with a free
-       minutes field. No fixed list of times. */
-    var t = o.setTimeMin || 0;
+  /* One panel for every exam setting, laid out as a grid: one cell per setting,
+     its label above its own control, equal columns, and the stepper with its
+     quick buttons on their own line under the count. The same block sits at the
+     top of «اختبار جديد» and in المكتبة, with the same single count. */
+  function setBox(o, opts) {
+    opts = opts || {};
+    var t = o.timeMode === "custom" ? (o.timeMin || 60) : 0;
     var lang = outLang(o);
+    var n = (o.setSel ? Object.keys(o.setSel).filter(function (k) { return o.setSel[k]; }).length : 0);
+    function cell(label, control, extra) {
+      return '<div class="set-cell"><span class="set-label">' + label + "</span>" + control + (extra || "") + "</div>";
+    }
+    function seg(act, items) {
+      return '<div class="seg seg-sm">' + items.map(function (it) {
+        return '<button data-act="' + act + ":" + it[0] + '" aria-pressed="' + (!!it[2]) + '">' + it[1] + "</button>";
+      }).join("") + "</div>";
+    }
     return '<div class="card set-box">' +
       '<div class="set-box-head"><b>' + tr("Exam settings", "إعدادات الاختبار") + "</b>" +
-        '<span class="tiny muted">' + tr("These apply to whichever set you start.", "دي بتتطبق على أي مجموعة تبدأها.") + "</span></div>" +
-      '<div class="set-box-row">' +
+        '<span class="tiny muted">' + tr("These apply to whichever exam you start.", "دي بتتطبق على أي امتحان تبدأه.") + "</span></div>" +
+      '<div class="set-grid">' +
 
-        /* the count is the same number as «اختبار جديد»: one stored value, two
-           fields, so typing it in either place shows up in the other */
-        '<div class="set-field set-count"><span>' + tr("Questions", "عدد الأسئلة") + "</span>" +
+        '<div class="set-cell set-cell-count"><span class="set-label">' + tr("Questions", "عدد الأسئلة") + "</span>" +
           '<div class="count-ctl">' +
             '<button class="count-step" type="button" data-act="one:step:-1" aria-label="' + tr("One fewer", "أقل بواحد") + '">&minus;</button>' +
             '<input class="input count-input" id="setCount" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" dir="ltr" value="' +
-              (o.count || 10) + '" data-bind="oneCount" aria-label="' +
-              tr("Number of questions", "عدد الأسئلة") + '">' +
+              (o.count || 10) + '" data-bind="oneCount" aria-label="' + tr("Number of questions", "عدد الأسئلة") + '">' +
             '<button class="count-step" type="button" data-act="one:step:1" aria-label="' + tr("One more", "أكتر بواحد") + '">+</button>' +
           "</div>" +
-          '<div class="count-presets">' + [25, 50, 100].map(function (n) {
-            return '<button class="btn btn-sm" type="button" data-act="one:count:' + n + '">' + n + "</button>";
+          '<div class="count-presets">' + [25, 50, 100].map(function (v) {
+            return '<button class="btn btn-sm" type="button" data-act="one:count:' + v + '">' + v + "</button>";
           }).join("") + "</div></div>" +
-        '<div class="set-field"><span>' + tr("Time", "الوقت") + '</span><div class="seg seg-sm">' +
-          '<button data-act="sets:time:none" aria-pressed="' + (!(t > 0)) + '">' + tr("No limit", "بلا حد") + "</button>" +
-          '<button data-act="sets:time:custom" aria-pressed="' + (t > 0) + '">' + tr("Custom", "مخصص") + "</button>" +
-        "</div>" +
+
+        cell(tr("Time", "الوقت"),
+          seg("sets:time", [["none", tr("No limit", "بلا حد"), !(t > 0)], ["custom", tr("Custom", "مخصص"), t > 0]]),
           (t > 0 ? '<input class="input set-num" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" dir="ltr" value="' +
-            t + '" data-bind="setTimeMin" aria-label="' + tr("Minutes", "دقايق") + '" placeholder="' + tr("minutes", "دقايق") + '">' : "") +
-        "</div>" +
-        '<div class="set-field"><span>' + tr("Difficulty", "الصعوبة") + '</span><div class="seg seg-sm">' +
-          '<button data-act="one:level:easy" aria-pressed="' + (o.level === "easy") + '">' + tr("Easy", "سهل") + "</button>" +
-          '<button data-act="one:level:medium" aria-pressed="' + (o.level === "medium") + '">' + tr("Medium", "متوسط") + "</button>" +
-          '<button data-act="one:level:hard" aria-pressed="' + (o.level === "hard") + '">' + tr("Hard", "صعب") + "</button>" +
-        "</div></div>" +
-        '<div class="set-field"><span>' + tr("Order", "الترتيب") + '</span><div class="seg seg-sm">' +
-          '<button data-act="one:shuffle:on" aria-pressed="' + (o.shuffle !== false) + '">' + tr("Mixed", "مخلوط") + "</button>" +
-          '<button data-act="one:shuffle:off" aria-pressed="' + (o.shuffle === false) + '">' + tr("In order", "بالترتيب") + "</button>" +
-        "</div></div>" +
-        '<div class="set-field"><span>' + tr("Questions in", "لغة الأسئلة") + '</span><div class="seg seg-sm">' +
-          '<button data-act="one:out:ar" aria-pressed="' + (lang === "ar") + '">' + tr("Arabic", "عربي") + "</button>" +
-          '<button data-act="one:out:en" aria-pressed="' + (lang !== "ar") + '">EN</button>' +
-        "</div></div>" +
-        '<div class="set-field"><span>' + tr("Feedback", "التصحيح") + '</span><div class="seg seg-sm">' +
-          '<button data-act="one:mode:immediate" aria-pressed="' + (o.mode !== "end") + '">' + tr("After each", "بعد كل سؤال") + "</button>" +
-          '<button data-act="one:mode:end" aria-pressed="' + (o.mode === "end") + '">' + tr("At the end", "في الآخر") + "</button>" +
-        "</div></div>" +
-        '<div class="set-field set-startsel"><span>&nbsp;</span>' +
-          (function () {
-            /* the ticks are the point of this button, so it says how many there
-               are and it is off until there is at least one */
-            var n = (o.setSel ? Object.keys(o.setSel).filter(function (k) { return o.setSel[k]; }).length : 0);
-            return '<button class="btn btn-primary btn-sm" data-act="sets:startsel"' + (n ? "" : " disabled") + ">" +
+            t + '" data-bind="setTimeMin" aria-label="' + tr("Minutes", "دقايق") + '" placeholder="' + tr("minutes", "دقايق") + '">' : "")) +
+
+        cell(tr("Difficulty", "الصعوبة"),
+          seg("one:level", [["easy", tr("Easy", "سهل"), o.level === "easy"],
+                            ["medium", tr("Medium", "متوسط"), o.level === "medium"],
+                            ["hard", tr("Hard", "صعب"), o.level === "hard"]])) +
+
+        cell(tr("Order", "الترتيب"),
+          seg("one:shuffle", [["on", tr("Mixed", "مخلوط"), o.shuffle !== false],
+                              ["off", tr("In order", "بالترتيب"), o.shuffle === false]])) +
+
+        cell(tr("Questions in", "لغة الأسئلة"),
+          seg("one:out", [["ar", tr("Arabic", "عربي"), lang === "ar"],
+                          ["en", "EN", lang !== "ar"]])) +
+
+        cell(tr("Feedback", "التصحيح"),
+          seg("one:mode", [["immediate", tr("After each", "بعد كل سؤال"), o.mode !== "end"],
+                           ["end", tr("At the end", "في الآخر"), o.mode === "end"]])) +
+
+        (opts.noStart ? "" :
+          '<div class="set-cell set-cell-start"><span class="set-label">&nbsp;</span>' +
+            '<button class="btn btn-primary" data-act="sets:startsel"' + (n ? "" : " disabled") + ">" +
               (n ? tr("Start the ticked (" + n + ")", "ابدأ اللي علّمت عليه (" + n + ")")
-                 : tr("Start the ticked", "ابدأ اللي علّمت عليه")) + "</button>";
-          })() + "</div>" +
+                 : tr("Start the ticked", "ابدأ اللي علّمت عليه")) + "</button></div>") +
+
       "</div></div>";
   }
 
-  /* every question in the shared pool, each with the owner's delete on it */
-  function poolQuestions(o) {
-    var list = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all") : [];
-    if (!list.length) {
-      return '<div class="q-list"><div class="q-empty">' + tr("Nothing in the pool yet.", "مفيش حاجة في أسئلة الجميع لسه.") + "</div></div>";
-    }
-    var rows = list.map(function (q, i) {
-      if (o.poolAsk && o.poolAsk.id === q.id) {
-        return '<div class="q-row q-ask"><span class="q-stem">' + A.esc(tr("Delete this question for everyone?", "تحذف السؤال ده من عند الجميع؟")) + "</span>" +
-          '<button class="btn btn-sm" data-act="one:qdelok">' + tr("Delete", "احذف") + "</button>" +
-          '<button class="btn btn-sm btn-ghost" data-act="one:qdelcancel">' + tr("Cancel", "إلغاء") + "</button></div>";
-      }
-      return '<div class="q-row"><span class="q-num">' + (i + 1) + "</span>" +
-        '<span class="q-stem" dir="' + A.dirOf(q.stem) + '">' + A.esc(String(q.stem || "").slice(0, 220)) + "</span>" +
-        '<button class="q-del" data-act="one:qdel:' + i + '" aria-label="' + tr("Delete this question", "احذف السؤال ده") + '">&times;</button></div>';
-    }).join("");
-    return '<div class="q-list">' + rows + "</div>";
-  }
-
-  /* ---------------------------------------------------- fill the library
-     One button and one number: how many questions he wants for each statement.
-     It walks the 44 statements and then the whole curriculum, tops each up to
-     the number without repeating anything already saved, says where it is, and
-     stops when he says stop. The place it reached is kept on the device, so
-     closing the page and coming back carries on from there. */
+  /* -------------------------------------------- generating for statements
+     Generation lives in one place: «جزء معين». He ticks the statements he
+     wants, presses one «ولّد», and the run walks exactly those, topping each up
+     to the single shared count without repeating anything already saved. It
+     says where it is, it can be stopped, and the place it reached is kept on
+     the device so closing the page and coming back carries on. */
   var FILL_LS = "aptd.fill.v1";
   var fillBusy = false, fillTimer = null;
   function fillState() {
@@ -624,26 +538,25 @@
     if (!o.fill) {
       var saved = null;
       try { saved = JSON.parse(localStorage.getItem(FILL_LS) || "null"); } catch (e) { saved = null; }
-      o.fill = (saved && typeof saved === "object") ? saved
-        : { on: false, target: 0, idx: 0, done: 0, left: 0, code: "", written: 0, fails: 0, note: "", scope: "all", pick: "" };
+      o.fill = (saved && typeof saved === "object" && saved.picks) ? saved
+        : { on: false, target: 0, idx: 0, done: 0, left: 0, code: "", written: 0, fails: 0, note: "", picks: [] };
     }
-    if (!o.fill.scope) o.fill.scope = "all";
+    if (!o.fill.picks) o.fill.picks = [];
     return o.fill;
   }
   function fillSave() {
     try { localStorage.setItem(FILL_LS, JSON.stringify(fillState())); } catch (e) {}
   }
   function fillName(st) {
-    return st.code + " — " + String(st.en || "").replace(/\s+/g, " ").slice(0, 70);
+    return st.code + " — " + String(st.en || "").replace(/\\s+/g, " ").slice(0, 70);
   }
-  /* what this run walks: every statement and then the whole curriculum. The
-     same three domain groups and the same outline order as «جزء معين», never a
-     second list. It is the only generation control the library has. */
+  /* exactly the ticked statements, in outline order: one list, the same one he
+     sees on the screen */
   function fillQueue(f) {
     var stmts = (window.TAXONOMY && TAXONOMY.statements) || [];
-    var q = stmts.map(function (st) { return { kind: "stmt", code: st.code, st: st }; });
-    q.push({ kind: "book" });
-    return q;
+    var picks = f.picks || [];
+    return stmts.filter(function (st) { return picks.indexOf(st.code) >= 0; })
+      .map(function (st) { return { kind: "stmt", code: st.code, st: st }; });
   }
   function fillKick() {
     if (!fillState().on || fillBusy || fillTimer) return;
@@ -653,24 +566,17 @@
     var o = one(), f = fillState();
     if (!f.on || fillBusy) return;
     if (!window.Gemini || !Gemini.hasKey()) {
-      f.on = false; f.note = tr("Add your Gemini key in Settings first.", "ضيف مفتاح Gemini من الإعدادات الأول."); fillSave(); paint(); return;
+      f.on = false; f.note = tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."); fillSave(); paint(); return;
     }
-    var target = Math.max(1, Math.min(200, f.target || 10));
+    var target = Math.max(1, Math.min(200, f.target || o.count || 10));
     var queue = fillQueue(f);
     var step = null;
     while (f.idx < queue.length) {
       var it = queue[f.idx];
-      if (it.kind === "stmt") {
-        var nm = fillName(it.st);
-        var have = (window.Bank && Bank.count(nm)) || 0;
-        if (have < target) { step = { kind: "stmt", code: it.code, name: nm, need: target - have }; break; }
-        f.idx++; f.done++;
-      } else {
-        var bookN = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
-        var haveB = bookN ? ((window.Bank && Bank.count(bookN)) || 0) : 0;
-        if (bookN && haveB < target) { step = { kind: "book", name: bookN, need: target - haveB }; break; }
-        f.idx++; f.done++;
-      }
+      var nm = fillName(it.st);
+      var have = (window.Bank && Bank.count(nm)) || 0;
+      if (have < target) { step = { kind: "stmt", code: it.code, name: nm, need: target - have }; break; }
+      f.idx++; f.done++;
     }
     if (!step) { f.on = false; f.note = "done"; fillSave(); paint(); return; }
     f.code = step.name;
@@ -678,10 +584,17 @@
     fillSave();
     fillBusy = true;
     paint();
-    var textP = Shared.bookText().then(function (b) {
-      var text = (b && b.text) || "";
-      if (!text || step.kind === "book") return text;
-      var sl = A.bookSlices(text), hit = null;
+    /* the slices are already on this screen: use them, and only read the book
+       again when they are not there yet */
+    var textP = Promise.resolve(null).then(function () {
+      if (o.slices && o.slices.list && o.slices.list.length) return o.slices;
+      return Shared.bookText().then(function (b) {
+        var text = (b && b.text) || "";
+        o.slices = text ? A.bookSlices(text) : { list: [] };
+        return o.slices;
+      });
+    }).then(function (sl) {
+      var hit = null;
       ((sl && sl.list) || []).forEach(function (r) { if (r.code === step.code) hit = r; });
       return (hit && hit.text) || "";
     });
@@ -690,10 +603,10 @@
       var job = {
         chunks: Gemini.chunks(text, 6000), items: [], seen: {}, index: 0, failed: [],
         level: o.level, count: step.need, outLang: outLang(o),
-        file: step.name, seed: Date.now(), spread: true, cover: step.kind === "stmt",
+        file: step.name, seed: Date.now(), spread: true, cover: true,
         avoid: recentStems(step.name), avoidAll: allStems(step.name), note: "",
-        integrate: step.kind === "book" ? Math.max(0, Math.round(step.need * 0.25)) : 0,
-        sourceId: "fill-" + step.kind + "-" + Date.now().toString(36), sourceName: step.name
+        integrate: 0,
+        sourceId: "fill-stmt-" + Date.now().toString(36), sourceName: step.name
       };
       return Gemini.run(job, function () { paint(); }).then(function (out) {
         var added = (window.Bank && Bank.add) ? Bank.add(out.items, o.level) : 0;
@@ -716,30 +629,46 @@
   }
   A.fillKick = fillKick;
 
-  /* Generating lives in one place only: «جزء معين», where he picks one of the
-     44 statements and types the count. The library therefore carries no number
-     and no generate button on any row; its single generation control is the one
-     line above the groups, and an empty row is a way in to «جزء معين» instead of
-     a dead end. */
-  function fillLine() {
+  /* the run's own line, on the screen that starts it: where it is, and how to
+     stop it. Nothing to type here — the count is the one shared number. */
+  function fillProgress() {
     var f = fillState();
-    if (f.on) {
-      return '<div class="fill-line">' +
-        '<b>' + tr("Filling", "بيتولّد") + "</b>" +
-        '<span class="tiny muted" dir="auto">' + A.esc(f.code || "") + "</span>" +
-        '<span class="tiny muted">' + A.esc(tr("done " + f.done + " · " + f.written + " written · " + f.left + " left",
-                                                "خلّص " + f.done + " · كتب " + f.written + " · فاضل " + f.left)) + "</span>" +
-        '<button class="btn btn-sm" data-act="sets:fillstop">' + tr("Stop", "وقّف") + "</button>" +
-        "</div>";
+    if (!f.on) {
+      if (f.note === "done") {
+        return '<div class="fill-line"><span class="tiny muted">' +
+          A.esc(tr("Done: every ticked statement now holds " + (f.target || 0) + ".",
+                   "خلص: كل بيان علّمت عليه بقى فيه " + (f.target || 0) + ".")) + "</span></div>";
+      }
+      if (f.note) return '<div class="fill-line"><span class="tiny muted" dir="auto">' + A.esc(f.note) + "</span></div>";
+      return "";
     }
     return '<div class="fill-line">' +
-      '<label class="tiny muted" for="fillAllN">' + tr("Fill every statement with", "املأ الكل بـ") + "</label>" +
-      '<input class="input fill-num" id="fillAllN" type="text" inputmode="numeric" autocomplete="off" dir="ltr" value="' +
-        (f.target || 10) + '" aria-label="' + tr("Questions for each statement", "أسئلة لكل بيان") + '">' +
-      '<button class="btn btn-sm" data-act="sets:fillall">' + tr("Fill all", "املأ الكل") + "</button>" +
-      (f.note === "done" ? '<span class="tiny muted">' + A.esc(tr("Done to the number you set.", "خلص للعدد اللي حددته.")) + "</span>" : "") +
+      '<b>' + tr("Generating", "بيتولّد") + "</b>" +
+      '<span class="tiny muted" dir="auto">' + A.esc(f.code || "") + "</span>" +
+      '<span class="tiny muted">' + A.esc(tr("done " + f.done + " · " + f.written + " written · " + f.left + " left",
+                                              "خلّص " + f.done + " · كتب " + f.written + " · فاضل " + f.left)) + "</span>" +
+      '<button class="btn btn-sm" data-act="fill:stop">' + tr("Stop", "وقّف") + "</button>" +
       "</div>";
   }
+
+  function poolQuestions(o) {
+    var list = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all") : [];
+    if (!list.length) {
+      return '<div class="q-list"><div class="q-empty">' + tr("Nothing in the pool yet.", "مفيش حاجة في أسئلة الجميع لسه.") + "</div></div>";
+    }
+    var rows = list.map(function (q, i) {
+      if (o.poolAsk && o.poolAsk.id === q.id) {
+        return '<div class="q-row q-ask"><span class="q-stem">' + A.esc(tr("Delete this question for everyone?", "تحذف السؤال ده من عند الجميع؟")) + "</span>" +
+          '<button class="btn btn-sm" data-act="one:qdelok">' + tr("Delete", "احذف") + "</button>" +
+          '<button class="btn btn-sm btn-ghost" data-act="one:qdelcancel">' + tr("Cancel", "إلغاء") + "</button></div>";
+      }
+      return '<div class="q-row"><span class="q-num">' + (i + 1) + "</span>" +
+        '<span class="q-stem" dir="' + A.dirOf(q.stem) + '">' + A.esc(String(q.stem || "").slice(0, 220)) + "</span>" +
+        '<button class="q-del" data-act="one:qdel:' + i + '" aria-label="' + tr("Delete this question", "احذف السؤال ده") + '">&times;</button></div>';
+    }).join("");
+    return '<div class="q-list">' + rows + "</div>";
+  }
+
 
   A.viewSets = function () {
     var o = one();
@@ -764,12 +693,18 @@
         repaintQuiet();
       }).catch(function () { o.slicesLoading = false; });
     }
-    fillKick();
     var rows = setRows();
     /* the delete inside the pool is the owner's, and only his: a member never
        sees the list at all, even on a device the owner has used */
     var owner = !!(window.Shared && Shared.isAdmin && Shared.isAdmin());
     o.setOrder = rows.map(function (r) { return r.key; });
+    /* the pool cards hold questions on the whole curriculum: say so once,
+       with the weights the exam itself uses */
+    function poolNote() {
+      var lab = { personal: tr("Personal", "شخصية"), professional: tr("Professional", "مهنية"), organizational: tr("Organizational", "تنظيمية") };
+      var w = window.Engine.DOMAINS.map(function (d) { return lab[d.id] + " " + d.weight + "%"; }).join(" \u00b7 ");
+      return '<div class="pool-note"><div>' + tr("(Questions on the whole curriculum)", "(أسئلة على المنهج كله)") + "</div><div>" + A.esc(w) + "</div></div>";
+    }
     function cardHtml(r, i) {
       var name = setName(r);
       /* a card sits, shows its questions, and can be deleted: it does not
@@ -782,6 +717,7 @@
           '<div class="set-name" dir="' + A.dirOf(name) + '">' + A.esc(name) + "</div>" +
           '<div class="set-count">' + A.esc(r.count + " " + tr(r.count === 1 ? "question" : "questions", "سؤال")) + "</div>" +
         "</div>" +
+        (r.kind === "mine" || r.kind === "shared" ? poolNote() : "") +
         '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
           '<button class="btn btn-primary btn-sm" data-act="sets:test:' + i + '">' + tr("Test me", "اختبرني") + "</button>" +
           (r.kind === "shared" && owner
@@ -804,19 +740,14 @@
     var statements = (window.TAXONOMY && TAXONOMY.statements) || [];
     var stmtByCode = {};
     rows.forEach(function (r, i) { if (r.kind === "stmt") stmtByCode[r.code] = cardHtml(r, i); });
-    /* an empty statement is not a dead end and not a second generator: the row
-       opens «جزء معين» with that statement already picked, so the count is typed
-       in the one place that generates */
+    /* the library is a status page: a statement with nothing in it says so and
+       stays still. Nothing here navigates and nothing here generates. */
     function emptyCard(st) {
       var name = st.code + " — " + String(st.en || "").replace(/\s+/g, " ").slice(0, 70);
-      return '<div class="card set-card set-card-empty" data-act="sets:pick:' + A.esc(st.code) + '"' +
-        ' role="button" tabindex="0" aria-label="' +
-        A.esc(tr("Open " + st.code + " in a specific part to generate questions for it",
-                 "افتح " + st.code + " في جزء معين عشان تولّد أسئلة منه")) + '">' +
+      return '<div class="card set-card set-card-empty">' +
         '<div class="set-line">' +
           '<div class="set-name" dir="' + A.dirOf(name) + '">' + A.esc(name) + "</div>" +
           '<div class="set-count">' + A.esc(tr("no questions yet", "مفيش أسئلة لسه")) + "</div>" +
-          '<span class="set-open" aria-hidden="true">' + A.icon("left", 15) + "</span>" +
         "</div></div>";
     }
     var top = [], groups = { personal: [], professional: [], organizational: [] }, other = [];
@@ -853,11 +784,6 @@
         '<p>' + tr("Every set you generated, ready to sit. Nothing here is shared with anyone.",
                    "كل مجموعة ولّدتها، جاهزة تمتحن فيها. مفيش حاجة هنا بتتشارك مع حد.") + "</p></div>" +
         '<button class="btn btn-primary" data-act="nav:builder">' + A.icon("plus") + " " + tr("New exam", "اختبار جديد") + "</button></div>" +
-      (function () { var f0 = fillState(); return (f0.on || (window.Gemini && Gemini.hasKey && Gemini.hasKey()))
-        ? '<div class="card fill-box">' + fillLine() + "</div>"
-        : '<div class="card fill-box"><div class="fill-line"><span class="tiny muted">' +
-            A.esc(tr("Add your Gemini key in Settings to fill the library.", "ضيف مفتاح Gemini من الإعدادات عشان تملأ المكتبة.")) +
-            '</span></div></div>'; })() +
       setBox(o) +
       /* the outline is always on the page: an empty library still shows all 44
          statements, dimmed, so there is always a place to start from */
@@ -1261,11 +1187,43 @@
   function stmtCap(chars) {
     return Math.max(2, Math.min(10, Math.floor((chars || 0) / 450)));
   }
+  /* one order for the statement codes, in both screens: every segment compared
+     as a number (so 1.1.5 comes before 1.1.10), then the book's own outline
+     position as the tie-break, then the code itself so it is always total */
+  function codeParts(code) {
+    return String(code || "").split(/[^0-9]+/).filter(function (x) { return x !== ""; })
+      .map(function (x) { return parseInt(x, 10); });
+  }
+  function codeCmp(a, b) {
+    var x = codeParts(a), y = codeParts(b);
+    /* a code that does not parse into numbers keeps its place rather than
+       jumping: sort() is stable, so returning 0 leaves the order as it was */
+    if (!x.length || !y.length) return 0;
+    for (var i = 0; i < Math.max(x.length, y.length); i++) {
+      if (x[i] === undefined) return -1;
+      if (y[i] === undefined) return 1;
+      if (x[i] !== y[i]) return x[i] - y[i];
+    }
+    return String(a) < String(b) ? -1 : (String(a) > String(b) ? 1 : 0);
+  }
+  A.codeCmp = codeCmp;
+
   function stmtHay(r) {
     return String((r && r.code) || "") + " " + String((r && r.title) || "") + " " +
       String((r && r.ar) || "");
   }
   function stmtMatch(r, q) { return !q || stmtHay(r).toLowerCase().indexOf(q) >= 0; }
+
+  /* how many questions the library already files under a statement: the same
+     count the library's own card shows, taken from setRows() rather than a
+     second tally that could drift from it */
+  function libCounts() {
+    var by = {};
+    try {
+      setRows().forEach(function (r) { if (r.kind === "stmt") by[r.code] = r.count; });
+    } catch (e) {}
+    return by;
+  }
 
   function statementsBlock(o) {
     if (!o.slices && !o.slicesLoading && window.Shared && Shared.bookText) {
@@ -1283,8 +1241,13 @@
     }
     if (!sl.total) return "";
     var q = flat(o.stmtQ || "").toLowerCase();
+    var lib = libCounts();
+    var f = fillState();
+    var picks = f.picks || [];
+    fillKick();
     var groups = STMT_DOMAINS.map(function (dom) {
-      var rows = sl.list.filter(function (r) { return (r.domain || "") === dom; });
+      var rows = sl.list.filter(function (r) { return (r.domain || "") === dom; })
+        .sort(function (a, b) { return codeCmp(a.code, b.code); });
       if (!rows.length) return "";
       var ready = 0;
       var open = false;
@@ -1302,16 +1265,24 @@
             : tr("it appears in the text, but not as a heading", "بيظهر في النص، بس مش كعنوان")) + "</span>";
         }
         var thin = r.found && r.chars > 0 && r.chars < STMT_THIN;
+        /* a hint, never an instruction: the count stays exactly what he typed */
         var note = thin
-          ? '<span class="stmt-size tiny muted" dir="auto">' + A.esc(tr(r.chars + " characters · up to " + stmtCap(r.chars) + " questions",
-                                                                       r.chars + " حرف · لحد " + stmtCap(r.chars) + " سؤال")) + "</span>"
+          ? '<span class="stmt-size tiny muted" dir="auto">' + A.esc(tr(r.chars + " characters · better with up to " + stmtCap(r.chars) + " questions",
+                                                                       r.chars + " حرف · الأفضل لحد " + stmtCap(r.chars) + " سؤال")) + "</span>"
           : "";
-        return '<div class="stmt-row' + (r.found ? "" : " is-missing") + '"' +
+        var held = (lib[String(r.code)] || 0);
+        var ticked = picks.indexOf(String(r.code)) >= 0;
+        return '<div class="stmt-row' + (r.found ? "" : " is-missing") + (ticked ? " is-ticked" : "") + '"' +
           (hit ? "" : ' style="display:none"') + ' data-q="' + A.esc(stmtHay(r).toLowerCase()) + '">' +
+          (r.found
+            ? '<label class="stmt-tick"><input type="checkbox" data-act="fill:pick:' + A.esc(r.code) + '"' +
+                (ticked ? " checked" : "") + ' aria-label="' + A.esc(tr("Pick " + r.code, "علّم على " + r.code)) + '"></label>'
+            : '<span class="stmt-tick"></span>') +
           '<span class="stmt-code" dir="ltr">' + A.esc(r.code) + "</span>" +
           '<span class="stmt-name" dir="' + A.dirOf(r.title) + '">' + A.esc(r.title) + note + whyLine + "</span>" +
           (r.found
-            ? '<button class="btn btn-sm" data-act="one:stmt:' + A.esc(r.code) + '">' + tr("Generate from this", "ولّد من البيان ده") + "</button>"
+            ? '<span class="stmt-held tiny' + (held ? " has" : "") + '" title="' +
+                A.esc(tr("Questions already in the library for this statement", "أسئلة موجودة في المكتبة للبيان ده")) + '">' + held + "</span>"
             : '<span class="badge warn tiny">' + tr("not in the book", "مش موجود في الكتاب") + "</span>") +
           "</div>";
       }).join("");
@@ -1323,6 +1294,19 @@
     return '<div class="bank-list stmt-list">' +
         '<div class="bank-head">' + tr("From the book: " + sl.found + " of " + sl.total + " statements ready",
                                        "من الكتاب: " + sl.found + " من " + sl.total + " بيان جاهز") + "</div>" +
+        '<div class="stmt-acts">' +
+          '<button class="btn btn-sm btn-ghost" data-act="fill:all">' + tr("Tick every statement", "علّم الكل") + "</button>" +
+          (picks.length
+            ? '<button class="btn btn-sm btn-ghost" data-act="fill:none">' + tr("Clear the ticks", "شيل العلامات") + "</button>"
+            : "") +
+          '<button class="btn btn-primary btn-sm" data-act="fill:start"' + (picks.length && !f.on ? "" : " disabled") + ">" +
+            (picks.length
+              ? tr("Generate for the ticked (" + picks.length + ") · " + (o.count || 10) + " each",
+                   "ولّد للبيانات المعلَّمة (" + picks.length + ") · " + (o.count || 10) + " لكل واحد")
+              : tr("Generate for the ticked", "ولّد للبيانات المعلَّمة")) + "</button>" +
+          '<span class="tiny muted">' + A.esc(tr("the count is the one on the panel", "العدد هو اللي في اللوحة")) + "</span>" +
+        "</div>" +
+        fillProgress() +
         '<div class="stmt-search"><input class="input" id="stmtQ" type="search" autocomplete="off" spellcheck="false" dir="auto"' +
           ' data-bind="stmtQ" value="' + A.esc(o.stmtQ || "") + '" placeholder="' +
           tr("Search a code or a title", "ابحث بكود أو عنوان") + '" aria-label="' +
@@ -1771,38 +1755,6 @@
       });
       return;
     }
-    if (p[1] === "stmt") {
-      var scode = p[2] || "";
-      var hit = null;
-      ((o.slices && o.slices.list) || []).forEach(function (r) { if (r.code === scode) hit = r; });
-      if (!hit || !hit.found || !hit.text) {
-        A.toast(tr("That statement is not in the book, so it cannot be generated from.",
-                   "البيان ده مش موجود في الكتاب، فمينفعش يتولّد منه."));
-        return;
-      }
-      o.kind = "part"; o.scope = "part";
-      o.stmtCode = scode;
-      var cap = stmtCap(hit.chars || hit.text.length);
-      if ((hit.chars || 0) < STMT_THIN && (o.count || 10) > cap) {
-        o.count = cap;
-        var cnt = document.getElementById("oneCount");
-        if (cnt) cnt.value = String(cap);
-        o.message = {
-          en: "This statement is short (" + (hit.chars || 0) + " characters), so the count is set to " + cap + ". You can raise it again if you want.",
-          ar: "البيان ده قصير (" + (hit.chars || 0) + " حرف)، فعدد الأسئلة اتحط على " + cap + ". تقدر ترفعه تاني لو عايز."
-        };
-        o.stmtNote = o.message;
-      } else { o.stmtNote = null; }
-      o.files = [{ name: scode + " — " + String(hit.title || "").replace(/\s+/g, " ").slice(0, 70), text: hit.text }];
-      if (!o.message || !o.message.en) o.message = "";
-      if (!window.Gemini || !Gemini.hasKey()) {
-        o.message = { en: "Add your Gemini key first.", ar: "ضيف مفتاح Gemini الأول." };
-        paint(); return;
-      }
-      if (s.view !== "builder") A.go("builder");
-      A.oneStart();
-      return;
-    }
     /* the evidence, in his hand: which codes are missing, why, and the text
        around each one, so the matcher can be fixed against his own file */
     if (p[1] === "stmtreport") {
@@ -1853,7 +1805,6 @@
       o.message = "";
       paint(); return;
     }
-    if (p[1] === "adv") { o.adv = !o.adv; paint(); return; }
     if (p[1] === "step") {
       var by = parseInt(p[2], 10) || 1;
       if (e.shiftKey) by *= 10;
@@ -1861,7 +1812,7 @@
       return;
     }
     if (p[1] === "start") {
-      var ci = document.getElementById("oneCount");
+      var ci = document.getElementById("setCount");
       if (ci) { var cv = parseInt(String(ci.value).replace(/[^0-9]/g, ""), 10); if (!isNaN(cv)) one().count = Math.max(1, Math.min(1000, cv)); }
       A.oneStart(); return;
     }
@@ -1890,6 +1841,47 @@
     node.click();
   });
 
+  /* the statement ticks and the one «ولّد» that runs them */
+  document.addEventListener("click", function (e) {
+    var node = e.target.closest("[data-act]");
+    if (!node) return;
+    var p = node.getAttribute("data-act").split(":");
+    if (p[0] !== "fill") return;
+    var f = fillState();
+    var code = p.slice(2).join(":");
+    if (p[1] === "pick") {
+      var has = f.picks.indexOf(code) >= 0;
+      var want = (node.type === "checkbox") ? !!node.checked : !has;
+      if (want && !has) f.picks.push(code);
+      if (!want && has) f.picks = f.picks.filter(function (x) { return x !== code; });
+      fillSave(); paint();
+      return;
+    }
+    if (p[1] === "all") {
+      var o = one();
+      var list = ((o.slices && o.slices.list) || []).filter(function (r) { return r.found; });
+      f.picks = list.map(function (r) { return r.code; });
+      fillSave(); paint();
+      return;
+    }
+    if (p[1] === "none") { f.picks = []; fillSave(); paint(); return; }
+    if (p[1] === "start") {
+      var o2 = one();
+      if (!f.picks.length) { A.toast(tr("Tick at least one statement first.", "علّم على بيان واحد على الأقل الأول.")); return; }
+      if (!window.Gemini || !Gemini.hasKey()) {
+        A.toast(tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."));
+        return;
+      }
+      f.on = true; f.target = Math.max(1, Math.min(200, o2.count || 10));
+      f.idx = 0; f.done = 0; f.written = 0; f.fails = 0; f.note = ""; f.code = "";
+      f.left = f.picks.length;
+      fillSave(); paint();
+      setTimeout(fillTick, 300);
+      return;
+    }
+    if (p[1] === "stop") { f.on = false; f.note = ""; fillSave(); paint(); return; }
+  });
+
   document.addEventListener("click", function (e) {
     var node = e.target.closest("[data-act]");
     if (!node) return;
@@ -1901,44 +1893,7 @@
     /* starting the ticked cards needs no single card, so it runs before the
        index is resolved (the button carries no index) */
     if (p[1] === "startsel") { startSelected(); return; }
-    if (p[1] === "time") {
-      var oT = one();
-      oT.setTimeMin = p[2] === "custom" ? (oT.setTimeMin > 0 ? oT.setTimeMin : 30) : 0;
-      A.render(); return;
-    }
-    if (p[1] === "fillall") {
-      var fa = fillState();
-      var boxA = document.getElementById("fillAllN");
-      var nA = parseInt(String((boxA && boxA.value) || "").replace(/[^0-9]/g, ""), 10);
-      fa.on = true; fa.target = Math.max(1, Math.min(200, nA || 10));
-      fa.scope = "all"; fa.pick = "";
-      fa.idx = 0; fa.done = 0; fa.left = 0; fa.written = 0; fa.fails = 0; fa.note = ""; fa.code = "";
-      fillSave(); A.render();
-      setTimeout(fillTick, 300);
-      return;
-    }
-    /* an empty row in the library opens «جزء معين» on that statement: the count
-       is typed there, in the one place that generates */
-    if (p[1] === "pick") {
-      var pk = p[2] || "";
-      o.kind = "part"; o.scope = "part";
-      o.stmtCode = ""; o.stmtNote = null;
-      o.stmtQ = pk;
-      o.message = "";
-      o.phase = "setup";
-      A.go("builder");
-      setTimeout(function () {
-        var rowEl = document.querySelector(".stmt-row:not([style*='display:none'])");
-        if (rowEl && rowEl.scrollIntoView) rowEl.scrollIntoView({ block: "center" });
-      }, 80);
-      return;
-    }
-    if (p[1] === "fillstop") {
-      var f2 = fillState();
-      f2.on = false; f2.note = "";
-      fillSave(); A.render();
-      return;
-    }
+    if (p[1] === "time") { setTimeMode(p[2]); return; }
     var row = setRows()[parseInt(p[2], 10)];
     if (!row) return;
     var file = row.file;
@@ -1986,8 +1941,6 @@
       }
       var want = Math.max(1, Math.min(o.count || pool.length, pool.length));
       o.count = want;
-      o.timeMode = (o.setTimeMin || 0) > 0 ? "custom" : "none";
-      o.timeMin = o.setTimeMin || 60;
       var notice = (o.count || 0) > pool.length
         ? tr("The cards you ticked hold " + pool.length + " of the " + o.count + " you asked for.",
              "المجموعات اللي علّمت عليها فيها " + pool.length + " من " + o.count + " اللي طلبتهم.")
@@ -2005,8 +1958,6 @@
       var held = Math.max(1, row.count || 1);
       var wantN = Math.max(1, Math.min(o.count || held, held));
       o.count = wantN;
-      o.timeMode = (o.setTimeMin || 0) > 0 ? "custom" : "none";
-      o.timeMin = o.setTimeMin || 60;
       beginSet(wantN);
       return;
     }
@@ -2067,7 +2018,7 @@
       var tdig = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 3);
       if (tdig !== e.target.value) e.target.value = tdig;
       var tn = parseInt(tdig, 10);
-      one().setTimeMin = (!isNaN(tn) && tn >= 1) ? Math.min(600, tn) : 0;
+      if (!isNaN(tn) && tn >= 1) setTimeMin(tn);
       return;
     }
     if (bind === "oneCount") {
@@ -2140,12 +2091,7 @@
       archiveEntry(one().files[one().files.length - 1]);      /* keep the text for later runs */
       return;
     }
-    if (t2.getAttribute("data-bind") === "setTimeMin") {
-      var tm = parseInt(String(t2.value || "").replace(/[^0-9]/g, ""), 10);
-      one().setTimeMin = isNaN(tm) || tm < 1 ? 0 : Math.min(600, tm);
-      if (!one().setTimeMin && t2.value) t2.value = "";
-      return;
-    }
+    if (t2.getAttribute("data-bind") === "setTimeMin") { setTimeMin(one().timeMin); return; }
     if (t2.getAttribute("data-bind") === "oneCount") { setCount(one().count); return; }
     if (t2.getAttribute("data-bind") === "oneMinutes") { setTimeMin(one().timeMin); return; }
     if (t2.getAttribute("data-bind") === "oneNote") { one().note = t2.value || ""; return; }

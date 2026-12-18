@@ -21,7 +21,7 @@ let pass = 0, fail = 0;
 function check(name, cond, extra) {
   if (cond && cond.__err) { fail++; console.log("ERR   " + name + "  -> " + cond.__err); return; }
   if (cond) { pass++; console.log("PASS  " + name); }
-  else { fail++; console.log("FAIL  " + name + (extra ? "  -> " + JSON.stringify(extra).slice(0, 400) : "")); }
+  else { fail++; console.log("FAIL  " + name + (extra ? "  -> " + JSON.stringify(extra).slice(0, 3000) : "")); }
 }
 
 (async () => {
@@ -86,38 +86,65 @@ function check(name, cond, extra) {
   await sleep(400);
   check("the builder is one card", (await evalJs("!!document.querySelector('.one-card')")) === true);
 
-  /* --- the screen he asked for: one source choice, the files only under a
-     part, advanced options on one closed line, and no key or token counter --- */
+  /* --- the screen he asked for: the settings panel first, then what the exam
+     covers, then start. No key and no token counter on it --- */
   const setupRun = await evalJs(`(function(){
-    App.s.one.kind='curriculum'; App.s.one.src='new'; App.s.one.files=[]; App.s.one.adv=false;
+    App.s.one.kind='curriculum'; App.s.one.src='new'; App.s.one.files=[];
     App.s.one.sel={}; App.s.exam=null; App.render();
     var out={};
+    var card = document.querySelector('.one-card');
+    out.firstIsPanel = !!(card && card.children[2] && card.children[2].className.indexOf('set-box') >= 0);
+    out.panelBeforeKinds = (function(){
+      var box = document.querySelector('.one-card .set-box');
+      var kind = document.querySelector('[data-act="one:kind:curriculum"]');
+      if (!box || !kind) return false;
+      return !!(box.compareDocumentPosition(kind) & Node.DOCUMENT_POSITION_FOLLOWING);
+    })();
+    out.cells = document.querySelectorAll('.one-card .set-box .set-cell').length;
+    out.startLast = (function(){
+      var btns = document.querySelectorAll('.one-card [data-act]');
+      var last = btns[btns.length - 1];
+      return last ? last.getAttribute('data-act') : '';
+    })();
+    out.labelAbove = (function(){
+      var c = document.querySelector('.one-card .set-cell');
+      if (!c) return false;
+      var l = c.querySelector('.set-label');
+      var ctl = l && l.nextElementSibling;
+      if (!l || !ctl) return false;
+      return l.getBoundingClientRect().bottom <= ctl.getBoundingClientRect().top + 1;
+    })();
+    out.cellsApart = (function(){
+      var cells = document.querySelectorAll('.one-card .set-cell');
+      if (cells.length < 2) return false;
+      var a = cells[0].getBoundingClientRect(), b = cells[1].getBoundingClientRect();
+      var overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      var overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      return !(overlapX > 1 && overlapY > 1);
+    })();
     out.kinds = document.querySelectorAll('[data-act^="one:kind:"]').length;
     out.curriculumOn = document.querySelector('[data-act="one:kind:curriculum"]').getAttribute('aria-pressed');
     out.noUpload = !document.getElementById('oneFiles');
     out.uploadText = document.body.innerText.indexOf('Upload the file you want to be tested on') >= 0;
     out.advLines = document.querySelectorAll('[data-act="one:adv"]').length;
-    out.advBodyClosed = !document.querySelector('.adv-body');
-    out.langWhileClosed = document.querySelectorAll('[data-act^="one:out:"]').length;
-    out.advSum = (document.querySelector('.adv-sum')||{}).textContent || '';
     out.keyInput = !!document.getElementById('gk');
     out.tokenLine = /Tokens today/.test(document.body.innerText);
     out.cardCount = document.querySelectorAll('.one-card').length;
-    var adv = document.querySelector('[data-act="one:adv"]'); if (adv) adv.click();
-    out.advBodyOpen = !!document.querySelector('.adv-body');
-    out.langOpen = document.querySelectorAll('[data-act^="one:out:"]').length;
-    document.querySelector('[data-act="one:adv"]').click();
+    out.countField = !!document.getElementById('setCount');
     document.querySelector('[data-act="one:kind:part"]').click();
     out.partUpload = !!document.getElementById('oneFiles');
     out.partOn = document.querySelector('[data-act="one:kind:part"]').getAttribute('aria-pressed');
     return out;
   })()`);
+  check("the settings panel comes first, and start comes last",
+    setupRun.firstIsPanel === true && setupRun.panelBeforeKinds === true &&
+    setupRun.startLast === "one:start", setupRun);
+  check("the panel is one cell per setting, each label above its own control, no overlap",
+    setupRun.cells === 6 && setupRun.labelAbove === true && setupRun.cellsApart === true, setupRun);
   check("the source is one choice, not a list of files", setupRun.kinds === 2 && setupRun.curriculumOn === "true", setupRun);
   check("the whole curriculum needs no upload", setupRun.noUpload === true && setupRun.uploadText === false, setupRun);
   check("a specific part brings the upload box", setupRun.partUpload === true && setupRun.partOn === "true", setupRun);
-  check("advanced options are one closed line", setupRun.advLines === 1 && setupRun.advBodyClosed === true && setupRun.langWhileClosed === 0, setupRun);
-  check("the line says what is inside it", /mixed|مخلوط/.test(setupRun.advSum) && /min|دقيقة|limit|حد/.test(setupRun.advSum), setupRun);
-  check("advanced options open in place", setupRun.advBodyOpen === true && setupRun.langOpen === 2, setupRun);
+  check("there is no second panel behind a closed line", setupRun.advLines === 0, setupRun);
   check("the key and the token counter are off the exam screen", setupRun.keyInput === false && setupRun.tokenLine === false, setupRun);
   check("it is still one screen", setupRun.cardCount === 1, setupRun);
   check("the other pages are still there", (await evalJs("document.querySelectorAll('.nav button').length")) >= 5);
@@ -142,16 +169,15 @@ function check(name, cond, extra) {
     ownerNav.hasAccount === true && ownerNav.view === "account" && ownerNav.bookCard === true, ownerNav);
   check("upload box is on the page", (await evalJs("!!document.getElementById('oneFiles')")));
   check("upload box says what it is for", /upload the file you want to be tested on/i.test(await evalJs("document.body.innerText")));
-  check("number of questions field", (await evalJs("!!document.getElementById('oneCount')")));
+  check("number of questions field", (await evalJs("!!document.getElementById('setCount')")));
   check("quick count chips", (await evalJs("document.querySelectorAll('[data-act^=\"one:count:\"]').length")) === 3);
   check("difficulty has three choices", (await evalJs("document.querySelectorAll('[data-act^=\"one:level:\"]').length")) === 3);
   check("the timer is on by default", (await evalJs("App.s.one.timer")) === true);
-  await evalJs("App.s.one.adv=true; App.render()");
   await evalJs(`document.querySelectorAll('[data-act="one:mode:end"]')[0].click()`);
   check("choosing end is remembered", (await evalJs("App.s.one.mode")) === "end");
   await evalJs(`document.querySelectorAll('[data-act="one:mode:immediate"]')[0].click()`);
   check("feedback timing goes back to after-each", (await evalJs("App.s.one.mode")) === "immediate");
-  check("feedback timing is inside the advanced line", (await evalJs("document.querySelectorAll('[data-act^=\"one:mode:\"]').length")) === 2);
+  check("feedback timing is a cell of the panel", (await evalJs("document.querySelectorAll('.set-box [data-act^=\"one:mode:\"]').length")) === 2);
   /* the key moved to Settings: the card only says when it is missing */
   check("the card says nothing about the key while one is set",
     (await evalJs("Gemini.setKey('k'); App.render(); !document.querySelector('.one-nokey')")) === true);
@@ -1149,7 +1175,7 @@ function check(name, cond, extra) {
     /* the count control: a plain text field with a numeric keypad, our own
        steppers, presets, and clamping that shows the stored value back */
     App.s.one.count = 10; App.go('builder');
-    var input = document.getElementById('oneCount');
+    var input = document.getElementById('setCount');
     var attrs = {type:input.getAttribute('type'), mode:input.getAttribute('inputmode'),
                  pattern:input.getAttribute('pattern'), max:input.getAttribute('max')};
     input.value = '1000'; input.dispatchEvent(new Event('input', {bubbles:true}));
@@ -1158,10 +1184,10 @@ function check(name, cond, extra) {
     var clamped = App.s.one.count;
     input.value = '37'; input.dispatchEvent(new Event('input', {bubbles:true}));
     var typed = App.s.one.count;
-    var stillThere = document.getElementById('oneCount') === input;
+    var stillThere = document.getElementById('setCount') === input;
     input.value = ''; input.dispatchEvent(new Event('input', {bubbles:true}));
     input.dispatchEvent(new Event('blur', {bubbles:true}));
-    var afterEmpty = {count:App.s.one.count, field:(document.getElementById('oneCount')||{}).value};
+    var afterEmpty = {count:App.s.one.count, field:(document.getElementById('setCount')||{}).value};
     App.s.one.count = 50; App.render();
     document.querySelector('[data-act="one:step:1"]').click();
     var afterPlus = App.s.one.count;
@@ -1169,7 +1195,7 @@ function check(name, cond, extra) {
     var afterMinus = App.s.one.count;
     document.querySelector('[data-act="one:step:1"]').dispatchEvent(new MouseEvent('click', {bubbles:true, shiftKey:true}));
     var afterShift = App.s.one.count;
-    var fieldMatches = (document.getElementById('oneCount')||{}).value === String(App.s.one.count);
+    var fieldMatches = (document.getElementById('setCount')||{}).value === String(App.s.one.count);
     var presets = Array.prototype.map.call(document.querySelectorAll('[data-act^="one:count:"]'), function(b){ return b.getAttribute('data-act'); });
     var stepSize = getComputedStyle(document.querySelector('.count-step')).minWidth;
     var inputHeight = getComputedStyle(document.querySelector('.count-input')).height;
@@ -1610,18 +1636,20 @@ function check(name, cond, extra) {
     /* the time mode persists between visits: start this check from the default */
     App.s.one.timeMode = 'none';
     build(3);
-    var hasModes = !!document.querySelector('[data-act="one:time:none"]') && !!document.querySelector('[data-act="one:time:custom"]');
+    var hasModes = !!document.querySelector('[data-act="sets:time:none"]') && !!document.querySelector('[data-act="sets:time:custom"]');
     var defaultNone = App.s.one.timeMode === 'none';
-    document.querySelector('[data-act="one:time:custom"]').click();
+    document.querySelector('[data-act="sets:time:custom"]').click();
     var afterCustom = App.s.one.timeMode;
-    document.querySelector('[data-act="one:tpreset:90"]').click();
+    var mins = document.querySelector('.set-box [data-bind="setTimeMin"]');
+    mins.value = '90'; mins.dispatchEvent(new Event('input', {bubbles:true}));
     var afterPreset = App.s.one.timeMin;
     var persisted = null;
     try { persisted = JSON.parse(localStorage.getItem('aptd.time.v1') || 'null'); } catch(e){}
-    document.querySelector('[data-act="one:tstep:-1"]').click();
+    var mins2 = document.querySelector('.set-box [data-bind="setTimeMin"]');
+    mins2.value = '89'; mins2.dispatchEvent(new Event('input', {bubbles:true}));
     var afterStep = App.s.one.timeMin;
 
-    document.querySelector('[data-act="one:time:none"]').click();
+    document.querySelector('[data-act="sets:time:none"]').click();
     App.oneStart();
     for (var i=0;i<40 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
     var noneExam = {noTimer:App.s.exam.noTimer, durationSec:App.s.exam.durationSec, elapsed:App.elapsed() >= 0};
@@ -1629,8 +1657,9 @@ function check(name, cond, extra) {
     App.s.exam = null; App.s.one.phase='setup';
 
     build(3);
-    document.querySelector('[data-act="one:time:custom"]').click();
-    document.querySelector('[data-act="one:tpreset:30"]').click();
+    document.querySelector('[data-act="sets:time:custom"]').click();
+    var m2 = document.querySelector('.set-box [data-bind="setTimeMin"]');
+    m2.value = '30'; m2.dispatchEvent(new Event('input', {bubbles:true}));
     App.oneStart();
     for (var k=0;k<40 && App.s.one.phase==='gen';k++) await new Promise(function(r){setTimeout(r,100)});
     var custom = {noTimer:App.s.exam.noTimer, durationSec:App.s.exam.durationSec};
@@ -1664,7 +1693,7 @@ function check(name, cond, extra) {
   })()`);
   check("the Time control has No limit and Custom, and defaults to no limit",
     timeRun.hasModes === true && timeRun.defaultNone === true, timeRun);
-  check("the custom minutes take presets and steppers, and are saved on the device",
+  check("the custom minutes are typed in the panel and saved on the device",
     timeRun.afterCustom === "custom" && timeRun.afterPreset === 90 && timeRun.afterStep === 89 &&
     timeRun.persisted && timeRun.persisted.min === 90 && timeRun.persisted.mode === "custom", timeRun);
   check("no limit means no countdown and a clock that counts up",
@@ -2711,6 +2740,7 @@ function check(name, cond, extra) {
     out.rows = document.querySelectorAll('.stmt-row').length;
     out.missingRows = document.querySelectorAll('.stmt-row.is-missing').length;
     out.buttons = document.querySelectorAll('[data-act^="one:stmt:"]').length;
+    out.ticks = document.querySelectorAll('.stmt-row [data-act^="fill:pick:"]').length;
     out.missingNoButton = !document.querySelector('.stmt-row.is-missing [data-act^="one:stmt:"]');
     out.thinRows = document.querySelectorAll('.stmt-size').length;
     out.groups = document.querySelectorAll('.stmt-group').length;
@@ -2759,11 +2789,18 @@ function check(name, cond, extra) {
       App.oneStart();
       for (var k3 = 0; k3 < 120 && App.s.one.phase === 'gen'; k3++) await new Promise(function (r) { setTimeout(r, 100); });
     }
+    /* generating for a statement is the tick plus the one «ولّد» */
     async function runOnce() {
       App.s.one.phase = 'setup';
+      App.s.one.fill = null;
       App.go('builder'); App.render();
-      document.querySelector('[data-act="one:stmt:2.1.1"]').click();
-      for (var k = 0; k < 100 && App.s.one.phase === 'gen'; k++) await new Promise(function (r) { setTimeout(r, 100); });
+      var tick = document.querySelector('[data-act="fill:pick:2.1.1"]');
+      if (tick && !tick.checked) tick.click();
+      await new Promise(function (r) { setTimeout(r, 120); });
+      var go = document.querySelector('[data-act="fill:start"]');
+      if (go) go.click();
+      for (var k = 0; k < 150 && (App.s.one.fill || {}).on; k++) await new Promise(function (r) { setTimeout(r, 100); });
+      await new Promise(function (r) { setTimeout(r, 200); });
     }
     App.s.one.count = 1;
     round = 0; await runOnce();
@@ -2773,6 +2810,7 @@ function check(name, cond, extra) {
     out.n1 = Bank.count(out.savedName);
     out.cards1 = Bank.sources().filter(function (x) { return /^2\.1\.1 — /.test(x.file); }).length;
     var mark = prompts.length;
+    App.s.one.count = 2;
     round = 1; await runOnce();
     out.n2 = Bank.count(out.savedName);
     out.cards2 = Bank.sources().filter(function (x) { return /^2\.1\.1 — /.test(x.file); }).length;
@@ -2796,15 +2834,13 @@ function check(name, cond, extra) {
     out.coverPrompt = (prompts[beforeSpread] || '').indexOf('COVERAGE OF THIS STATEMENT') >= 0 &&
       (prompts[beforeSpread] || '').indexOf('sub-topic') >= 0;
 
-    /* a short statement offers a count it can fill, and says why */
+    /* a short statement is a hint, never a change to the number he typed */
     App.s.one.count = 5; App.s.one.message = ''; App.s.one.phase = 'setup';
     App.go('builder'); App.render();
-    document.querySelector('[data-act="one:stmt:2.1.1"]').click();
+    var thinRow = document.querySelector('.stmt-row .stmt-size');
+    out.thinHint = !!(thinRow && /better with up to|characters/.test(thinRow.textContent || ''));
     out.thinCount = App.s.one.count;
-    out.thinMsg = !!(App.s.one.stmtNote && /characters/.test(App.s.one.stmtNote.en || ''));
-    for (var k2 = 0; k2 < 100 && App.s.one.phase === 'gen'; k2++) await new Promise(function (r) { setTimeout(r, 100); });
-    App.s.one.phase = 'setup'; App.go('builder'); App.render();
-    out.thinShown = !!document.querySelector('.stmt-note');
+    out.thinKept = (document.getElementById('setCount') || {}).value === '5';
 
     /* one whole-curriculum run in four is integration: its own run, two domains */
     Bank.clear();
@@ -2883,23 +2919,13 @@ function check(name, cond, extra) {
     /* an empty statement carries no number and no generate button of its own,
        and one tap takes him to «جزء معين» with that statement already picked */
     var empty = document.querySelector('.set-card-empty');
-    out.pickCode = empty ? String(empty.getAttribute('data-act') || '').replace('sets:pick:', '') : '';
-    out.emptyOwnControls = empty ? empty.querySelectorAll('.row-num, .row-fill, [data-act^="sets:fillone"]').length : -1;
+    out.emptyOwnControls = empty ? empty.querySelectorAll('.row-num, .row-fill, [data-act]').length : -1;
+    out.emptyNoAct = empty ? !empty.hasAttribute('data-act') : false;
     out.emptyText = empty ? empty.querySelector('.set-count').textContent : '';
-    App.s.one.count = 1;
+    var viewBefore = App.s.view;
     if (empty) empty.click();
-    out.pickView = App.s.view;
-    out.pickKind = App.s.one.kind;
-    out.pickQ = App.s.one.stmtQ;
-    var visRows = Array.prototype.filter.call(document.querySelectorAll('.stmt-row'), function (r) {
-      return r.style.display !== 'none';
-    });
-    out.pickRows = visRows.length;
-    out.pickRowCode = visRows.length ? visRows[0].querySelector('.stmt-code').textContent : '';
-    out.pickGenBtn = visRows.length ? !!visRows[0].querySelector('[data-act^="one:stmt:"]') : false;
-    out.pickGroupsOpen = document.querySelectorAll('.stmt-group[open]').length;
-    out.pickKey = document.getElementById('stmtQ') ? document.getElementById('stmtQ').value : '';
-    App.s.one.stmtQ = ''; App.go('sets');
+    out.emptyStays = App.s.view === viewBefore;
+    App.go('sets');
     Bank.clear();
     try { localStorage.removeItem('aptd.book.name.v1'); } catch(e) {}
     return out;
@@ -2908,8 +2934,8 @@ function check(name, cond, extra) {
     stmtRun.total === 44 && stmtRun.found === 3 && stmtRun.missing === 41 && stmtRun.tocNotTaken === true &&
     stmtRun.stopsAtNext === true && stmtRun.formFeed === true && stmtRun.codes === true, stmtRun);
   check("the part side groups the statements under the three domains, closed, and searches by code",
-    stmtRun.rows === 44 && stmtRun.missingRows === 41 && stmtRun.buttons === 3 &&
-    stmtRun.missingNoButton === true && stmtRun.groups === 3 && stmtRun.groupsOpen === 0 &&
+    stmtRun.rows === 44 && stmtRun.missingRows === 41 && stmtRun.buttons === 0 &&
+    stmtRun.ticks === 3 && stmtRun.missingNoButton === true && stmtRun.groups === 3 && stmtRun.groupsOpen === 0 &&
     stmtRun.groupOrder === 'personal,professional,organizational' &&
     stmtRun.searchHit === true && stmtRun.searchRows === 1 && stmtRun.searchGroups === 1 &&
     stmtRun.searchOpen === 1 && stmtRun.searchCleared === true, stmtRun);
@@ -2925,28 +2951,25 @@ function check(name, cond, extra) {
   check("one whole-curriculum run in four is an integration item joining two domains",
     stmtRun.intRuns >= 1 && stmtRun.intSays === true && stmtRun.intGrounded === true &&
     stmtRun.noIntegrateInParts === true, stmtRun);
-  check("a short statement offers a count it can fill, and says why",
-    stmtRun.thinRows === 3 && stmtRun.thinCount === 2 && stmtRun.thinMsg === true &&
-    stmtRun.thinShown === true, stmtRun);
+  check("a short statement says what it carries and never changes the count",
+    stmtRun.thinRows === 3 && stmtRun.thinHint === true &&
+    stmtRun.thinCount === 5 && stmtRun.thinKept === true, stmtRun);
   check("the library lists the statement cards in outline order, then the rest",
     /^1\.2\.1 — [^|]+ \| 1\.3\.1 — [^|]+ \| 2\.1\.1 — [^|]+ \| 3\.1\.2 — [^|]+ \| Notes\.pdf$/.test(stmtRun.cardOrder) &&
     stmtRun.bookHidden === true, stmtRun);
   check("the library groups the cards under the three domains, and a card made later lands in its place",
     stmtRun.headsOk === true && stmtRun.lateOrder === '1.2.1,1.3.1,2.1.1,3.1.2,Notes', stmtRun);
-  check("the library lists all 44 statements, closed under three headings, and an empty row opens «جزء معين» on it",
+  check("the library lists all 44 statements, closed under three headings, and an empty row only says so",
     stmtRun.emptyCards === 40 && stmtRun.groupCount === 4 && stmtRun.groupOpen === 1 &&
     /2 of 9 have questions/.test(stmtRun.personalHead) &&
-    stmtRun.pickCode === '1.1.5' && stmtRun.emptyOwnControls === 0 &&
-    stmtRun.pickView === 'builder' && stmtRun.pickKind === 'part' && stmtRun.pickQ === '1.1.5' &&
-    stmtRun.pickKey === '1.1.5' && stmtRun.pickRows === 1 && stmtRun.pickRowCode === '1.1.5' &&
-    stmtRun.pickGenBtn === true && stmtRun.pickGroupsOpen === 1, stmtRun);
+    stmtRun.emptyOwnControls === 0 && stmtRun.emptyNoAct === true && /no questions yet/.test(stmtRun.emptyText), stmtRun);
   check("a stored part folds into its statement card, and nothing of his is deleted",
     stmtRun.oldKept === 2 && stmtRun.oldCard === false && /^3 /.test(stmtRun.stmtCount), stmtRun);
 
-  /* --- filling the library from the rows --- */
+  /* --- the library is a status page, and generation lives in «جزء معين» --- */
   const fillAllRun = await evalJs(`(async function(){
     var out = {};
-    try { localStorage.clear(); } catch (e) {}
+    try { localStorage.clear(); } catch(e) {}
     Store._testSession('local', null);
     App.s.user = { name:'T', login:'t@example.com' };
     Gemini.setKey('stub-key');
@@ -2979,121 +3002,77 @@ function check(name, cond, extra) {
       return new Promise(function (r) { setTimeout(function () { r({ ok:true, text: function () { return Promise.resolve(body); } }); }, 20); });
     };
     App.s.one.phase = 'setup'; App.go('sets'); App.render();
-    /* the library carries no number and no generate button on any row: one
-       line above the groups is the whole of its generation */
-    out.bigCard = !!document.querySelector('.fill-box .seg');
-    out.lineInput = !!document.getElementById('fillAllN');
-    out.lineBtn = !!document.querySelector('[data-act="sets:fillall"]');
-    out.lineCount = document.querySelectorAll('.fill-box .fill-line').length;
-    out.rowNums = document.querySelectorAll('.row-num, .row-fill').length;
-    out.rowBtns = document.querySelectorAll('[data-act^="sets:fillone"]').length;
-    out.genInRows = document.querySelectorAll('.set-group [data-act^="sets:fillall"], .set-group .fill-num').length;
-    out.numbersOnPage = document.querySelectorAll('.set-group input[type="text"]').length;
-    /* the only number outside the settings box is the one on the fill line */
+    /* nothing in the library generates: no line, no number, no button, no tick */
     out.fillInputs = document.querySelectorAll('#fillAllN').length;
-    /* an empty statement row is a way in, not a generator */
-    out.emptyRows = document.querySelectorAll('.set-card-empty[data-act^="sets:pick:"]').length;
-    /* and no card carries a generate button of its own either */
-    out.cardGen = document.querySelectorAll('.set-card [data-act^="sets:more"]').length;
-    out.fillBtns = document.querySelectorAll('[data-act="sets:fillall"]').length;
-    var allInp = document.getElementById('fillAllN');
-    if (allInp) allInp.value = '1';
-    document.querySelector('[data-act="sets:fillall"]').click();
-    await new Promise(function (r) { setTimeout(r, 3200); });
-    var g = App.s.one.fill || {};
-    out.allOn = g.on; out.allScope = g.scope; out.allIdx = g.idx; out.allWritten = g.written;
-    out.progress = !!document.querySelector('.fill-line');
-    document.querySelector('[data-act="sets:fillstop"]').click();
-    await new Promise(function (r) { setTimeout(r, 200); });
-    App.s.one.fill.on = false;
+    out.fillBtns = document.querySelectorAll('[data-act="sets:fillall"], [data-act="fill:start"]').length;
+    out.rowNums = document.querySelectorAll('.set-group input[type="text"], .row-num, .row-fill').length;
+    out.ticksInLibrary = document.querySelectorAll('.set-group [data-act^="fill:pick"]').length;
+    out.emptyRows = document.querySelectorAll('.set-card-empty').length;
+    out.emptyHasAct = document.querySelectorAll('.set-card-empty[data-act]').length;
+    out.emptyText = (document.querySelector('.set-card-empty .set-count') || {}).textContent || '';
+    /* and it still says which statements hold questions */
+    out.groupCount = document.querySelectorAll('.set-group').length;
+
+    /* generation: ticks in «جزء معين», one button, the shared count */
+    App.s.one.slices = App.bookSlices(text); App.s.one.kind = 'part'; App.s.one.phase = 'setup'; App.s.one.count = 2;
+    App.go('builder'); App.render();
+    for (var w = 0; w < 30 && !document.querySelector('[data-act^="fill:pick:"]'); w++) {
+      await new Promise(function (r) { setTimeout(r, 150); });
+    }
+    out.pickBoxes = document.querySelectorAll('[data-act^="fill:pick:"]').length;
+    out.acts = Array.prototype.map.call(document.querySelectorAll('.stmt-acts [data-act]'), function (b) { return b.getAttribute('data-act'); });
+    var startBtn = document.querySelector('[data-act="fill:start"]');
+    out.startOff = !!startBtn.disabled;
+    document.querySelector('[data-act="fill:pick:2.1.1"]').click();
+    await new Promise(function (r) { setTimeout(r, 120); });
+    document.querySelector('[data-act="fill:pick:1.2.1"]').click();
+    await new Promise(function (r) { setTimeout(r, 120); });
+    var sb = document.querySelector('[data-act="fill:start"]');
+    out.startLabel = (sb.textContent || '').trim();
+    out.startOn = !sb.disabled;
+    sb.click();
+    var sawProgress = false;
+    for (var k = 0; k < 200; k++) {
+      if (document.querySelector('[data-act="fill:stop"]')) sawProgress = true;
+      if (!(App.s.one.fill || {}).on) break;
+      await new Promise(function (r) { setTimeout(r, 100); });
+    }
+    out.progress = sawProgress;
+    out.done = (App.s.one.fill || {}).note === 'done';
+    out.written = (App.s.one.fill || {}).written;
+    out.picks = ((App.s.one.fill || {}).picks || []).length;
+    /* each ticked statement got its questions, filed under its own code */
+    out.twoOneOne = Bank.count('2.1.1 — ' + (window.TAXONOMY.statements.filter(function (r) { return r.code === '2.1.1'; })[0].en || '').slice(0, 70));
+    out.oneTwoOne = Bank.count('1.2.1 — ' + (window.TAXONOMY.statements.filter(function (r) { return r.code === '1.2.1'; })[0].en || '').slice(0, 70));
+    out.others = Bank.sources().filter(function (x) { return !/^(2\\.1\\.1|1\\.2\\.1) — /.test(x.file); }).length;
+    /* the red count beside a statement is the library's own count */
+    App.go('builder'); App.render();
+    await new Promise(function (r) { setTimeout(r, 300); });
+    out.heldShown = (document.querySelector('.stmt-row .stmt-held') || {}).textContent || '';
+    out.stopWorks = (function () {
+      var f = App.s.one.fill; f.on = true; f.picks = ['2.1.1'];
+      App.render();
+      var b = document.querySelector('[data-act="fill:stop"]');
+      if (!b) return false;
+      b.click();
+      return !(App.s.one.fill || {}).on;
+    })();
     try { localStorage.removeItem('aptd.fill.v1'); } catch (e) {}
     Bank.clear();
     return out;
   })()`);
-  check("the library has one generation control: the line above the groups, and no number on any row",
-    fillAllRun.bigCard === false && fillAllRun.lineInput === true && fillAllRun.lineBtn === true &&
-    fillAllRun.lineCount === 1 && fillAllRun.rowNums === 0 && fillAllRun.rowBtns === 0 &&
-    fillAllRun.genInRows === 0 && fillAllRun.numbersOnPage === 0 && fillAllRun.fillInputs === 1 &&
-    fillAllRun.emptyRows >= 40 && fillAllRun.cardGen === 0 && fillAllRun.fillBtns === 1, fillAllRun);
-  check("the line above the groups fills every statement from one place",
-    fillAllRun.allOn === true && fillAllRun.allScope === 'all' && fillAllRun.allIdx >= 2 &&
-    fillAllRun.allWritten >= 2 && fillAllRun.progress === true, fillAllRun);
-
-  /* ------------------------------------------- the three from the audit */
-  const threeRun = await evalJs(`(async function(){
-    var out = {};
-    try { localStorage.clear(); } catch(e){}
-    Store._testSession('local', null);
-    localStorage.setItem('aptd.v1.users', JSON.stringify([
-      {id:'u-a',name:'Zaki',login:'mhmedzaki543@gmail.com',pass:'x',disabled:false,role:'admin'}]));
-    localStorage.setItem('aptd.v1.session', JSON.stringify('u-a'));
-    App.setLang('en');
-    Bank.clear();
-    function mk(id, file) { return { id:id, file:file, part:1, partTotal:1, lang:'en', level:'medium',
-      stem:'A question about ' + id + ' in practice for the whole team here.',
-      options:['RIGHT one','wrong two','wrong three','wrong four'], answer:0,
-      why:['because it is right','because two','because three','because four'],
-      concept:'A concept sentence long enough to pass the format check.',
-      keys:[{term:'a',gloss:'x'},{term:'b',gloss:'x'},{term:'c',gloss:'x'},{term:'d',gloss:'x'},{term:'e',gloss:'x'}],
-      domain:'professional', stmt:'2.1.1', tip:'t' }; }
-    Bank.add([mk('a1','2.1.1 — One'), mk('a2','2.1.1 — One'), mk('b1','1.2.1 — Two')], 'medium');
-    App.s.one.count = 10; App.s.one.setSel = {};
-    App.go('sets'); App.render();
-
-    /* one stored number, two fields */
-    out.libFields = document.querySelectorAll('#setCount').length;
-    var libField = document.getElementById('setCount');
-    libField.value = '37'; libField.dispatchEvent(new Event('input', { bubbles: true }));
-    out.libWrote = App.s.one.count;
-    App.go('builder'); App.render();
-    out.builderShows = (document.getElementById('oneCount') || {}).value;
-    var bf = document.getElementById('oneCount');
-    bf.value = '12'; bf.dispatchEvent(new Event('input', { bubbles: true }));
-    App.go('sets'); App.render();
-    out.libShows = (document.getElementById('setCount') || {}).value;
-    /* the steppers and the presets on the library box move the same number */
-    document.querySelector('.set-box [data-act="one:step:1"]').click();
-    out.afterStep = App.s.one.count;
-    document.querySelector('.set-box [data-act="one:count:100"]').click();
-    out.afterPreset = App.s.one.count;
-
-    /* the ticked button says how many are ticked, and is off at zero */
-    App.s.one.setSel = {}; App.go('sets'); App.render();
-    var b0 = document.querySelector('[data-act="sets:startsel"]');
-    out.zeroLabel = (b0.textContent || '').trim();
-    out.zeroOff = !!b0.disabled;
-    document.querySelector('[data-act="sets:toggle:0"]').click();
-    var b1 = document.querySelector('[data-act="sets:startsel"]');
-    out.oneLabel = (b1.textContent || '').trim();
-    out.oneOff = !!b1.disabled;
-    document.querySelector('[data-act="sets:toggle:1"]').click();
-    var b2 = document.querySelector('[data-act="sets:startsel"]');
-    out.twoLabel = (b2.textContent || '').trim();
-    out.testStill = !!document.querySelector('[data-act="sets:test:0"]');
-
-    /* the key lives on «My account»: Settings only points there */
-    App.go('settings'); App.render();
-    out.settingsKey = !!document.getElementById('gk');
-    out.settingsHasModel = !!document.getElementById('gm');
-    out.settingsLine = (document.querySelector('main').innerText || '').indexOf('My account') >= 0;
-    out.settingsBtn = !!document.querySelector('[data-act="nav:account"]');
-    App.go('account'); App.render();
-    out.accountKey = !!document.getElementById('gk');
-    out.accountSave = !!document.querySelector('[data-act="gem:save"]');
-    App.s.one.setSel = {}; Bank.clear();
-    return out;
-  })()`);
-  check("the count is one number: typing it in the library shows in «New exam» and back",
-    threeRun.libFields === 1 && threeRun.libWrote === 37 && threeRun.builderShows === '37' &&
-    threeRun.libShows === '12' && threeRun.afterStep === 13 && threeRun.afterPreset === 100, threeRun);
-  check("«ابدأ اللي علّمت عليه» counts the ticks and is off until there is one",
-    /^Start the ticked$/.test(threeRun.zeroLabel || '') && threeRun.zeroOff === true &&
-    /Start the ticked \(1\)/.test(threeRun.oneLabel || '') && threeRun.oneOff === false &&
-    /Start the ticked \(2\)/.test(threeRun.twoLabel || '') && threeRun.testStill === true, threeRun);
-  check("the Gemini key is on «My account» only, and Settings points there",
-    threeRun.settingsKey === false && threeRun.settingsHasModel === false &&
-    threeRun.settingsLine === true && threeRun.settingsBtn === true &&
-    threeRun.accountKey === true && threeRun.accountSave === true, threeRun);
+  check("the library generates nothing: no fill line, no number, no tick, no button",
+    fillAllRun.fillInputs === 0 && fillAllRun.fillBtns === 0 && fillAllRun.rowNums === 0 &&
+    fillAllRun.ticksInLibrary === 0 && fillAllRun.emptyRows >= 40 && fillAllRun.emptyHasAct === 0 &&
+    fillAllRun.groupCount === 3, fillAllRun);
+  check("«جزء معين» ticks statements and one button generates for all of them",
+    fillAllRun.pickBoxes >= 40 && fillAllRun.startOff === true && fillAllRun.startOn === true &&
+    /2/.test(fillAllRun.startLabel || '') && fillAllRun.progress === true &&
+    fillAllRun.done === true && fillAllRun.written >= 2 && fillAllRun.picks === 2, fillAllRun);
+  check("each ticked statement gets its own questions, and nothing else is touched",
+    fillAllRun.twoOneOne >= 1 && fillAllRun.oneTwoOne >= 1 && fillAllRun.others === 0, fillAllRun);
+  check("the count beside a statement is the library's own count, and a run can be stopped",
+    fillAllRun.heldShown !== '' && fillAllRun.stopWorks === true, fillAllRun);
 
   /* --- the matcher against text shaped like the browser's own PDF extraction --- */
   const roughRun = await evalJs(`(function(){
@@ -3408,7 +3387,7 @@ function check(name, cond, extra) {
       var mins = document.querySelector('.set-box [data-bind="setTimeMin"]');
       o.minutesField = !!mins;
       if (mins) { mins.value = '20'; mins.dispatchEvent(new Event('input', { bubbles: true })); }
-      o.customMin = App.s.one.setTimeMin;
+      o.customMin = App.s.one.timeMin;
       document.querySelector('[data-act="sets:test:0"]').click();
       o.count = App.s.exam ? App.s.exam.questions.length : 0;
       o.duration = App.s.exam ? App.s.exam.durationSec : 0;
