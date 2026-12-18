@@ -533,9 +533,9 @@
   /* One small box for the whole page: the same controls the New exam screen
      has, applied to whichever card he starts. The cards stay cards. */
   function setBox(o) {
-    var times = [{ v: 0, en: "No limit", ar: "بلا حد" }, { v: 10, en: "10 min", ar: "10 دقايق" },
-                 { v: 20, en: "20 min", ar: "20 دقيقة" }, { v: 30, en: "30 min", ar: "30 دقيقة" },
-                 { v: 60, en: "60 min", ar: "60 دقيقة" }];
+    /* both numbers are his to type: the count is a field with steppers and the
+       quick 25/50/100 buttons, and the time is «بلا حد» or «مخصص» with a free
+       minutes field. No fixed list of times. */
     var t = o.setTimeMin || 0;
     var lang = outLang(o);
     return '<div class="card set-box">' +
@@ -543,15 +543,24 @@
         '<span class="tiny muted">' + tr("These apply to whichever set you start.", "دي بتتطبق على أي مجموعة تبدأها.") + "</span></div>" +
       '<div class="set-box-row">' +
 
-        '<label class="set-field"><span>' + tr("Questions", "عدد الأسئلة") + "</span>" +
-          '<input class="input set-num" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" dir="ltr" value="' +
-          (o.setWant ? o.setWant : "") + '" placeholder="' + tr("all", "الكل") + '" data-bind="setWant" aria-label="' +
-          tr("Number of questions", "عدد الأسئلة") + '"></label>' +
-        '<label class="set-field"><span>' + tr("Time", "الوقت") + "</span>" +
-          '<select class="input set-time" data-bind="setTime" aria-label="' + tr("Time", "الوقت") + '">' +
-            times.map(function (x) {
-              return '<option value="' + x.v + '"' + (x.v === t ? " selected" : "") + ">" + A.esc(tr(x.en, x.ar)) + "</option>";
-            }).join("") + "</select></label>" +
+        '<div class="set-field set-count"><span>' + tr("Questions", "عدد الأسئلة") + "</span>" +
+          '<div class="count-ctl">' +
+            '<button class="count-step" type="button" data-act="sets:wantstep:-1" aria-label="' + tr("One fewer", "أقل بواحد") + '">&minus;</button>' +
+            '<input class="input count-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" dir="ltr" value="' +
+              (o.setWant ? o.setWant : "") + '" placeholder="' + tr("all", "الكل") + '" data-bind="setWant" aria-label="' +
+              tr("Number of questions", "عدد الأسئلة") + '">' +
+            '<button class="count-step" type="button" data-act="sets:wantstep:1" aria-label="' + tr("One more", "أكتر بواحد") + '">+</button>' +
+          "</div>" +
+          '<div class="count-presets">' + [25, 50, 100].map(function (n) {
+            return '<button class="btn btn-sm" type="button" data-act="sets:want:' + n + '">' + n + "</button>";
+          }).join("") + "</div></div>" +
+        '<div class="set-field"><span>' + tr("Time", "الوقت") + '</span><div class="seg seg-sm">' +
+          '<button data-act="sets:time:none" aria-pressed="' + (!(t > 0)) + '">' + tr("No limit", "بلا حد") + "</button>" +
+          '<button data-act="sets:time:custom" aria-pressed="' + (t > 0) + '">' + tr("Custom", "مخصص") + "</button>" +
+        "</div>" +
+          (t > 0 ? '<input class="input set-num" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" dir="ltr" value="' +
+            t + '" data-bind="setTimeMin" aria-label="' + tr("Minutes", "دقايق") + '" placeholder="' + tr("minutes", "دقايق") + '">' : "") +
+        "</div>" +
         '<div class="set-field"><span>' + tr("Difficulty", "الصعوبة") + '</span><div class="seg seg-sm">' +
           '<button data-act="one:level:easy" aria-pressed="' + (o.level === "easy") + '">' + tr("Easy", "سهل") + "</button>" +
           '<button data-act="one:level:medium" aria-pressed="' + (o.level === "medium") + '">' + tr("Medium", "متوسط") + "</button>" +
@@ -1909,6 +1918,20 @@
     /* starting the ticked cards needs no single card, so it runs before the
        index is resolved (the button carries no index) */
     if (p[1] === "startsel") { startSelected(); return; }
+    if (p[1] === "wantstep") {
+      var curW = one().setWant || 0;
+      one().setWant = Math.max(1, Math.min(500, curW + (parseInt(p[2], 10) || 1)));
+      A.render(); return;
+    }
+    if (p[1] === "want") {
+      one().setWant = Math.max(1, Math.min(500, parseInt(p[2], 10) || 1));
+      A.render(); return;
+    }
+    if (p[1] === "time") {
+      var oT = one();
+      oT.setTimeMin = p[2] === "custom" ? (oT.setTimeMin > 0 ? oT.setTimeMin : 30) : 0;
+      A.render(); return;
+    }
     if (p[1] === "fillscope") {
       var fs1 = fillState();
       fs1.scope = p[2] === "one" ? "one" : "all";
@@ -2129,7 +2152,14 @@
       var sdig = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 4);
       if (sdig !== e.target.value) e.target.value = sdig;
       var sn = parseInt(sdig, 10);
-      if (!isNaN(sn) && sn >= 1) one().setWant = sn;
+      one().setWant = (!isNaN(sn) && sn >= 1) ? Math.min(500, sn) : 0;   /* empty means all */
+      return;
+    }
+    if (bind === "setTimeMin") {
+      var tdig = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 3);
+      if (tdig !== e.target.value) e.target.value = tdig;
+      var tn = parseInt(tdig, 10);
+      one().setTimeMin = (!isNaN(tn) && tn >= 1) ? Math.min(600, tn) : 0;
       return;
     }
     if (bind === "oneCount") {
@@ -2202,7 +2232,12 @@
       archiveEntry(one().files[one().files.length - 1]);      /* keep the text for later runs */
       return;
     }
-    if (t2.getAttribute("data-bind") === "setTime") { one().setTimeMin = parseInt(t2.value, 10) || 0; return; }
+    if (t2.getAttribute("data-bind") === "setTimeMin") {
+      var tm = parseInt(String(t2.value || "").replace(/[^0-9]/g, ""), 10);
+      one().setTimeMin = isNaN(tm) || tm < 1 ? 0 : Math.min(600, tm);
+      if (!one().setTimeMin && t2.value) t2.value = "";
+      return;
+    }
     if (t2.getAttribute("data-bind") === "oneCount") { setCount(one().count); return; }
     if (t2.getAttribute("data-bind") === "oneMinutes") { setTimeMin(one().timeMin); return; }
     if (t2.getAttribute("data-bind") === "oneNote") { one().note = t2.value || ""; return; }

@@ -3319,14 +3319,21 @@ function check(name, cond, extra) {
       o.cards = document.querySelectorAll('.set-card').length;
       /* one settings box for the page, the cards stay cards */
       o.panel = !!document.querySelector('.set-box') && document.querySelectorAll('.set-card .set-box').length === 0;
-      o.num = (document.querySelector('.set-box .set-num') || {}).value;
-      o.timeOpts = document.querySelectorAll('.set-box .set-time option').length;
+      o.num = (document.querySelector('.set-box .count-input') || {}).value;
+      /* the count and the time are his to type: no fixed list of times */
+      o.timeSelect = document.querySelectorAll('.set-box .set-time').length;
+      o.timePair = document.querySelectorAll('.set-box [data-act^="sets:time:"]').length;
+      o.countSteps = document.querySelectorAll('.set-box [data-act^="sets:wantstep:"]').length;
+      o.countPresets = document.querySelectorAll('.set-box [data-act^="sets:want:"]').length;
       o.controls = document.querySelectorAll('.set-box [data-act^="one:level:"], .set-box [data-act^="one:shuffle:"], .set-box [data-act^="one:out:"], .set-box [data-act^="one:mode:"]').length;
       o.samePage = App.s.view === 'sets';
-      var inp = document.querySelector('.set-box .set-num');
+      var inp = document.querySelector('.set-box .count-input');
       inp.value = '2'; inp.dispatchEvent(new Event('input', { bubbles: true }));
-      var sel = document.querySelector('.set-box .set-time');
-      sel.value = '20'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('[data-act="sets:time:custom"]').click();
+      var mins = document.querySelector('.set-box [data-bind="setTimeMin"]');
+      o.minutesField = !!mins;
+      if (mins) { mins.value = '20'; mins.dispatchEvent(new Event('input', { bubbles: true })); }
+      o.customMin = App.s.one.setTimeMin;
       document.querySelector('[data-act="sets:test:0"]').click();
       o.count = App.s.exam ? App.s.exam.questions.length : 0;
       o.duration = App.s.exam ? App.s.exam.durationSec : 0;
@@ -3375,7 +3382,11 @@ function check(name, cond, extra) {
   })()`);
   check("one settings box carries the controls, on the owner's account and a member's alike",
     bothRun.owner.panel === true && bothRun.member.panel === true &&
-    bothRun.owner.timeOpts >= 3 && bothRun.member.timeOpts >= 3 &&
+    bothRun.owner.timeSelect === 0 && bothRun.member.timeSelect === 0 &&
+    bothRun.owner.timePair === 2 && bothRun.member.timePair === 2 &&
+    bothRun.owner.countSteps === 2 && bothRun.member.countSteps === 2 &&
+    bothRun.owner.countPresets === 3 && bothRun.member.countPresets === 3 &&
+    bothRun.owner.minutesField === true && bothRun.owner.customMin === 20 &&
     bothRun.owner.controls >= 9 && bothRun.member.controls >= 9 &&
     bothRun.owner.samePage === true && bothRun.member.samePage === true, bothRun);
   check("a card starts with the count and the time the box says, for both accounts",
