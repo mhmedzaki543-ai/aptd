@@ -986,8 +986,9 @@
       .replace(/\uFB03/g, "ffi").replace(/\uFB04/g, "ffl")
       /* a word hyphenated across a line end, and a code split across one */
       .replace(/([A-Za-z])-\n\s*([a-z])/g, "$1$2")
-      .replace(/(\d+(?:\.\d+)*\.)\n\s*(\d)/g, "$1$2")
-      .replace(/[ \t]{2,}/g, " ");
+      .replace(/(\d+(?:\.\d+)*\.)\n\s*(\d)/g, "$1$2");
+    /* runs of spaces are kept: the reader uses two spaces where a paragraph
+       broke, and that is how a heading is told apart from a mention */
   }
   function flat(t) {
     return String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -1010,50 +1011,54 @@
     var known = {};
     rows.forEach(function (st) { known[st.code] = st; });
 
-    var lines = [], pos = 0;
-    body.split("\n").forEach(function (ln) { lines.push({ text: ln, at: pos }); pos += ln.length + 1; });
+    /* the reader sometimes breaks a code across two lines, anywhere in it */
+    body = body.replace(/(\d{1,2}(?:\.\d{1,2}){1,2})\n\s*(\d{1,2})/g, function (all, a, b) {
+      return known[a + b] ? a + b : all;
+    });
 
-    /* a heading is a line that opens with a known code and carries its sentence
-       either on the same line or on the next one; a contents entry is the same
-       code followed by a dash, and a bare code with nothing after it is not a
-       heading at all */
-    function headAt(k) {
-      var ln = String(lines[k] ? lines[k].text : "");
-      var cands = [ln];
-      var nxtLine = String(lines[k + 1] ? lines[k + 1].text : "").trim();
-      /* the reader sometimes breaks a code across two lines, anywhere in it.
-         Only when the line holds nothing but the fragment, or a heading that
-         really says 2.2.1 would be read as the longer 2.2.13 below it. */
-      if (/^\s*\d{1,2}(?:\.\d{1,2}){1,2}\.?\s*$/.test(ln) && /^\d/.test(nxtLine)) {
-        cands.push(ln + nxtLine);
-      }
-      var m = null, used = ln, bestLen = 0;
-      for (var ci = 0; ci < cands.length; ci++) {
-        var mm = cands[ci].match(/^\s*(\d{1,2}(?:\.\d{1,2}){2})\.?(?=\s|$)/);
-        if (mm && known[mm[1]] && mm[1].length > bestLen) { m = mm; used = cands[ci]; bestLen = mm[1].length; }
-      }
-      if (!m) return null;
-      var rest = String(used).slice(m[0].length).trim();
-      if (/^[\u2014\u2013-]/.test(rest)) return null;
-      if (rest.length < 12) {
-        var nxt = lines[k + 1] ? String(lines[k + 1].text).trim() : "";
-        if (nxt.length < 12 || /^[\u2014\u2013-]/.test(nxt)) return null;
-      }
-      return { code: m[1] };
+    /* What the browser's PDF reader gives is not a tidy text file: it hands back
+       a few very long lines, one per stretch of page, with two spaces where a
+       paragraph broke. So a heading is a code at a boundary (a line start or two
+       spaces), followed by its own title, and never a code followed by a dash,
+       which is how the contents pages list it. A cross-reference reads "see
+       1.2.1" with a single space, so it is not at a boundary and never starts a
+       slice; a sub-heading is "1.2.1.1", so the code must not be followed by a
+       dot or a digit. */
+    /* the text after the code is a lookahead, not part of the match: a match
+       that swallowed it would hide the next heading further down the line */
+    var re = /(^|[\n\f]|[ ]{2,})[ \t]*(\d{1,2}(?:\.\d{1,2}){2})(?![\d.])([ \t]+)(?=([^\n]{0,220}))/g;
+    var cands = {}, m;
+    while ((m = re.exec(body)) !== null) {
+      var code = m[2];
+      if (!known[code]) continue;
+      var after = String(m[4] || "").replace(/\s+/g, " ").trim();
+      if (/^[\u2014\u2013-]/.test(after)) continue;          /* a contents entry */
+      if (after.length < 8) continue;                        /* a bare code */
+      var at = m.index + m[0].indexOf(code, m[1].length);
+      var head = flat(known[code].en || "").slice(0, 24);
+      var strong = !!head && flat(after).indexOf(head) === 0;
+      (cands[code] = cands[code] || []).push({ code: code, at: at, strong: strong, after: after });
     }
 
-    /* everything before the first real heading is front matter: the contents */
-    var firstHead = -1;
-    for (var i = 0; i < lines.length; i++) { if (headAt(i)) { firstHead = i; break; } }
-    if (firstHead < 0) firstHead = 0;
+    /* the first heading is where the body starts: everything before it is the
+       contents, whatever shape the entry took */
+    var firstAt = -1;
+    Object.keys(cands).forEach(function (c) {
+      cands[c].forEach(function (x) { if (firstAt < 0 || x.at < firstAt) firstAt = x.at; });
+    });
 
     var found = [], seen = {};
-    for (var k = firstHead; k < lines.length; k++) {
-      var h = headAt(k);
-      if (!h || seen[h.code]) continue;
-      seen[h.code] = 1;
-      found.push({ code: h.code, at: lines[k].at });
-    }
+    Object.keys(cands).forEach(function (c) {
+      var list = cands[c].filter(function (x) { return x.at >= firstAt; });
+      if (!list.length) return;
+      /* the title match wins; otherwise the first heading-shaped place */
+      var pick = null;
+      list.forEach(function (x) { if (!pick && x.strong) pick = x; });
+      if (!pick) pick = list[0];
+      if (seen[c]) return;
+      seen[c] = 1;
+      found.push({ code: c, at: pick.at });
+    });
     found.sort(function (a, b) { return a.at - b.at; });
 
     /* why a statement could not be cut, in words he can act on */
@@ -1061,14 +1066,12 @@
     rows.forEach(function (st) {
       if (seen[st.code]) return;
       if (!codeRe(st.code).test(body)) { why[st.code] = "absent"; return; }
-      var onlyContents = true, anywhereHeading = false;
-      for (var j = 0; j < lines.length; j++) {
-        if (String(lines[j].text).indexOf(st.code) < 0) continue;
-        var hh = headAt(j);
-        if (hh && hh.code === st.code) anywhereHeading = true;
-        if (j >= firstHead) onlyContents = false;
+      var inBody = firstAt < 0, k2 = body.indexOf(st.code);
+      while (k2 >= 0 && !inBody) {
+        if (k2 >= firstAt) inBody = true;
+        k2 = body.indexOf(st.code, k2 + st.code.length);
       }
-      why[st.code] = anywhereHeading ? "twice" : (onlyContents ? "contents" : "inline");
+      why[st.code] = inBody ? "inline" : "contents";
     });
 
     var list = rows.map(function (st) {
@@ -1078,8 +1081,8 @@
                found: !!hit, at: hit ? hit.at : -1, text: "", chars: 0, why: why[st.code] || "" };
     });
     /* each slice runs to the next heading in the document, in book order */
-    found.forEach(function (f, idx2) {
-      var end = idx2 + 1 < found.length ? found[idx2 + 1].at : body.length;
+    found.forEach(function (f, k) {
+      var end = k + 1 < found.length ? found[k + 1].at : body.length;
       list.forEach(function (r) {
         if (r.code !== f.code) return;
         r.text = body.slice(f.at, end).trim();
