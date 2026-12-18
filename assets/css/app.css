@@ -853,3 +853,10 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .set-card-empty .set-line{align-items:center;gap:10px}
 .set-card-empty .set-name{font-size:12.5px;color:var(--ink-2,#3a4356)}
 .set-card-empty .btn-ghost{flex:0 0 auto;font-size:11.5px;padding:3px 9px;border:1px solid var(--line,#e3e6ee)}
+
+/* املأ المكتبة: one box, one number, one progress line */
+.fill-box{margin-block-end:12px}
+.fill-line{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.fill-line b{font-size:13px}
+.fill-num{width:64px;text-align:center;padding-block:5px;font-size:13px}
+.fill-note{margin-block-start:6px}

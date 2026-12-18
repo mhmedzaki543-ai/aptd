@@ -2928,6 +2928,76 @@ function check(name, cond, extra) {
   check("a stored part folds into its statement card, and nothing of his is deleted",
     stmtRun.oldKept === 2 && stmtRun.oldCard === false && /^3 /.test(stmtRun.stmtCount), stmtRun);
 
+  /* --- fill the library: one button, one number, resumable --- */
+  const fillAllRun = await evalJs(`(async function(){
+    var out = {};
+    try { localStorage.clear(); } catch (e) {}
+    Store._testSession('local', null);
+    App.s.user = { name:'T', login:'t@example.com' };
+    Gemini.setKey('stub-key');
+    Bank.clear();
+    try { await Archive.clear(); } catch (e) {}
+    var st = window.TAXONOMY.statements, NL = String.fromCharCode(10);
+    var lines = ['Contents'];
+    st.forEach(function (r, i) { lines.push((10 + i) + ' ' + r.code + ' — ' + r.en + ' ' + (20 + i)); });
+    st.forEach(function (r) {
+      lines.push(r.code + ' ' + r.en);
+      lines.push('The handbook sentence for this statement in plain words about the work and its practice.');
+    });
+    var text = lines.join(NL);
+    await Store.saveBookText(text, 'TDBoK-assigned.pdf');
+    try { localStorage.setItem('aptd.book.name.v1', 'TDBoK-assigned.pdf'); } catch (e) {}
+    if (window.Archive) { try { await Archive.put({ name:'__book__', label:'TDBoK-assigned.pdf', text:text }); } catch (e) {} }
+    if (window.Shared && Shared.bookInfoReset) Shared.bookInfoReset();
+    var n = 0;
+    window.fetch = function (url, opts) {
+      n++;
+      var it = { stem: 'Fill question ' + n + ' about a team that keeps missing its targets after training.',
+        options: ['Check whether the cause is a skill gap at all','Repeat the same week of training','Add a second week of training','Change the sales targets'],
+        answer: 0,
+        why: ['A gap that is not about skill will not close with training','Repeating the same content repeats the same result','More of the wrong solution costs more and fixes nothing','Changing the target hides the problem instead of solving it'],
+        concept: 'Before designing any solution, find out whether the gap is skill, environment or expectation.',
+        keys: [{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why it exists'},{term:'measure',gloss:'how you know'},{term:'intervention',gloss:'what you do about it'},{term:'review',gloss:'checking it later'}],
+        domain: 'professional', stmt: '2.1.1', tip: 'When the situation names a gap, check the cause before acting.' };
+      var body = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [it] }) }] } }] });
+      return new Promise(function (r) { setTimeout(function () { r({ ok:true, text: function () { return Promise.resolve(body); } }); }, 20); });
+    };
+    App.s.one.phase = 'setup'; App.go('sets'); App.render();
+    var inp = document.getElementById('fillTarget');
+    if (inp) inp.value = '1';
+    var startBtn = document.querySelector('[data-act="sets:fillstart"]');
+    out.hadStart = !!startBtn;
+    if (startBtn) startBtn.click();
+    await new Promise(function (r) { setTimeout(r, 4200); });
+    var f = App.s.one.fill || {};
+    out.idx = f.idx; out.written = f.written; out.code = f.code;
+    out.mid = { on: f.on, note: f.note, fails: f.fails, idx: f.idx, written: f.written };
+    /* the library's own count of statement cards that hold questions */
+    App.render();
+    out.cards = (App.s.one.setOrder || []).filter(function (k) { return /^stmt:/.test(k); }).length;
+    out.progress = !!document.querySelector('.fill-line');
+    var stopBtn = document.querySelector('[data-act="sets:fillstop"]');
+    if (stopBtn) stopBtn.click();
+    await new Promise(function (r) { setTimeout(r, 300); });
+    out.stopped = !(App.s.one.fill || {}).on;
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem('aptd.fill.v1') || 'null'); } catch (e) { saved = null; }
+    out.savedIdx = saved ? saved.idx : -1;
+    /* it carries on from where it stopped */
+    App.s.one.fill.on = true; App.s.one.fill.idx = out.savedIdx;
+    var before = App.s.one.fill.idx, beforeW = App.s.one.fill.written || 0;
+    App.fillKick();
+    await new Promise(function (r) { setTimeout(r, 2600); });
+    out.resumed = (App.s.one.fill.idx > before) || ((App.s.one.fill.written || 0) > beforeW);
+    App.s.one.fill.on = false;
+    try { localStorage.removeItem('aptd.fill.v1'); } catch (e) {}
+    Bank.clear();
+    return out;
+  })()`);
+  check("filling the library walks the statements, says where it is, stops, and picks up where it stopped",
+    fillAllRun.idx >= 2 && fillAllRun.written >= 2 && fillAllRun.progress === true &&
+    fillAllRun.stopped === true && fillAllRun.savedIdx >= 2 && fillAllRun.resumed === true, fillAllRun);
+
   /* --- the matcher against text shaped like the browser's own PDF extraction --- */
   const roughRun = await evalJs(`(function(){
     var st = window.TAXONOMY.statements || [];

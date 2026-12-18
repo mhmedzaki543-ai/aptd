@@ -594,6 +594,126 @@
     return '<div class="q-list">' + rows + "</div>";
   }
 
+  /* ---------------------------------------------------- fill the library
+     One button and one number: how many questions he wants for each statement.
+     It walks the 44 statements and then the whole curriculum, tops each up to
+     the number without repeating anything already saved, says where it is, and
+     stops when he says stop. The place it reached is kept on the device, so
+     closing the page and coming back carries on from there. */
+  var FILL_LS = "aptd.fill.v1";
+  var fillBusy = false, fillTimer = null;
+  function fillState() {
+    var o = one();
+    if (!o.fill) {
+      var saved = null;
+      try { saved = JSON.parse(localStorage.getItem(FILL_LS) || "null"); } catch (e) { saved = null; }
+      o.fill = (saved && typeof saved === "object") ? saved
+        : { on: false, target: 0, idx: 0, done: 0, left: 0, code: "", written: 0, fails: 0, note: "" };
+    }
+    return o.fill;
+  }
+  function fillSave() {
+    try { localStorage.setItem(FILL_LS, JSON.stringify(fillState())); } catch (e) {}
+  }
+  function fillName(st) {
+    return st.code + " — " + String(st.en || "").replace(/\s+/g, " ").slice(0, 70);
+  }
+  function fillKick() {
+    if (!fillState().on || fillBusy || fillTimer) return;
+    fillTimer = setTimeout(function () { fillTimer = null; fillTick(); }, 600);
+  }
+  function fillTick() {
+    var o = one(), f = fillState();
+    if (!f.on || fillBusy) return;
+    if (!window.Gemini || !Gemini.hasKey()) {
+      f.on = false; f.note = tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."); fillSave(); paint(); return;
+    }
+    var stmts = (window.TAXONOMY && TAXONOMY.statements) || [];
+    var target = Math.max(1, Math.min(200, f.target || 10));
+    var step = null;
+    while (f.idx < stmts.length + 1) {
+      if (f.idx < stmts.length) {
+        var st = stmts[f.idx], nm = fillName(st);
+        var have = (window.Bank && Bank.count(nm)) || 0;
+        if (have < target) { step = { kind: "stmt", code: st.code, name: nm, need: target - have }; break; }
+        f.idx++; f.done++;
+      } else {
+        var bookN = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
+        var haveB = bookN ? ((window.Bank && Bank.count(bookN)) || 0) : 0;
+        if (bookN && haveB < target) { step = { kind: "book", name: bookN, need: target - haveB }; break; }
+        f.idx++; f.done++;
+      }
+    }
+    if (!step) { f.on = false; f.note = "done"; fillSave(); paint(); return; }
+    f.code = step.name;
+    f.left = Math.max(0, stmts.length + 1 - f.idx);
+    fillSave();
+    fillBusy = true;
+    paint();
+    var textP = Shared.bookText().then(function (b) {
+      var text = (b && b.text) || "";
+      if (!text || step.kind === "book") return text;
+      var sl = A.bookSlices(text), hit = null;
+      ((sl && sl.list) || []).forEach(function (r) { if (r.code === step.code) hit = r; });
+      return (hit && hit.text) || "";
+    });
+    textP.then(function (text) {
+      if (!text) throw new Error(tr("That statement is not in the book.", "البيان ده مش موجود في الكتاب."));
+      var job = {
+        chunks: Gemini.chunks(text, 6000), items: [], seen: {}, index: 0, failed: [],
+        level: o.level, count: step.need, outLang: outLang(o),
+        file: step.name, seed: Date.now(), spread: true, cover: step.kind === "stmt",
+        avoid: recentStems(step.name), avoidAll: allStems(step.name), note: "",
+        integrate: step.kind === "book" ? Math.max(0, Math.round(step.need * 0.25)) : 0,
+        sourceId: "fill-" + step.kind + "-" + Date.now().toString(36), sourceName: step.name
+      };
+      return Gemini.run(job, function () { paint(); }).then(function (out) {
+        var added = (window.Bank && Bank.add) ? Bank.add(out.items, o.level) : 0;
+        f.written = (f.written || 0) + added;
+        f.fails = 0;
+        /* nothing new came back: this one is as full as the text allows */
+        if (!added) { f.idx++; f.done++; }
+        fillSave();
+      });
+    }).then(function () {
+      fillBusy = false; fillSave(); paint();
+      if (fillState().on) setTimeout(fillTick, 500);
+    }).catch(function (err) {
+      fillBusy = false;
+      f.fails = (f.fails || 0) + 1;
+      f.note = (err && err.message) || String(err);
+      fillSave(); paint();
+      /* the provider is throttling or the network blinked: wait, then carry on
+         from the same statement rather than failing the whole run */
+      if (f.fails >= 5) { f.on = false; fillSave(); paint(); return; }
+      setTimeout(fillTick, 45000);
+    });
+  }
+  A.fillKick = fillKick;
+
+  function fillBox() {
+    var f = fillState();
+    if (f.on) {
+      return '<div class="card fill-box"><div class="fill-line">' +
+        '<b>' + tr("Filling the library", "بيتولّد في المكتبة") + "</b>" +
+        '<span class="tiny muted" dir="auto">' + A.esc(tr(f.code || "", f.code || "")) + "</span>" +
+        '<span class="tiny muted">' + A.esc(tr("done " + f.done + " · " + f.written + " written · " + f.left + " left",
+                                                "خلّص " + f.done + " · كتب " + f.written + " · فاضل " + f.left)) + "</span>" +
+        '<button class="btn btn-sm" data-act="sets:fillstop">' + tr("Stop", "وقّف") + "</button>" +
+        "</div>" + (f.note && f.note !== "done" ? '<div class="tiny muted fill-note">' + A.esc(f.note) + "</div>" : "") + "</div>";
+    }
+    return '<div class="card fill-box"><div class="fill-line">' +
+      '<b>' + tr("Fill the library", "املأ المكتبة") + "</b>" +
+      '<label class="tiny muted" for="fillTarget">' + tr("Questions for each statement", "أسئلة لكل بيان") + "</label>" +
+      '<input class="input fill-num" id="fillTarget" type="text" inputmode="numeric" autocomplete="off" dir="ltr" value="' +
+        (f.target || 10) + '" aria-label="' + tr("Questions for each statement", "أسئلة لكل بيان") + '">' +
+      '<button class="btn btn-primary btn-sm" data-act="sets:fillstart">' + tr("Start", "ابدأ") + "</button>" +
+      '<span class="tiny muted">' + A.esc(f.note === "done"
+        ? tr("Every statement is filled to the number you set.", "كل بيان اتملى للعدد اللي حددته.")
+        : tr("Uses your key. It can be stopped and picked up later.", "بيستخدم مفتاحك. ينفع توقفه وتكمّله بعدين.")) + "</span>" +
+      "</div></div>";
+  }
+
   A.viewSets = function () {
     var o = one();
     /* the library is its own screen now, so it fetches the bank and the pool
@@ -617,6 +737,7 @@
         repaintQuiet();
       }).catch(function () { o.slicesLoading = false; });
     }
+    fillKick();
     var rows = setRows();
     /* the delete inside the pool is the owner's, and only his: a member never
        sees the list at all, even on a device the owner has used */
@@ -704,6 +825,7 @@
         '<p>' + tr("Every set you generated, ready to sit. Nothing here is shared with anyone.",
                    "كل مجموعة ولّدتها، جاهزة تمتحن فيها. مفيش حاجة هنا بتتشارك مع حد.") + "</p></div>" +
         '<button class="btn btn-primary" data-act="nav:builder">' + A.icon("plus") + " " + tr("New exam", "اختبار جديد") + "</button></div>" +
+      fillBox() +
       setBox(o) +
       (rows.length
         ? '<div class="stack">' + grouped + "</div>"
@@ -1737,6 +1859,23 @@
     /* starting the ticked cards needs no single card, so it runs before the
        index is resolved (the button carries no index) */
     if (p[1] === "startsel") { startSelected(); return; }
+    if (p[1] === "fillstart") {
+      var f1 = fillState();
+      var box = document.getElementById("fillTarget");
+      var want = parseInt(String((box && box.value) || "").replace(/[^0-9]/g, ""), 10);
+      if (!want || want < 1) { A.toast(tr("Write how many questions you want for each statement.", "اكتب عايز كام سؤال لكل بيان.")); return; }
+      f1.on = true; f1.target = Math.max(1, Math.min(200, want));
+      f1.idx = 0; f1.done = 0; f1.left = 0; f1.written = 0; f1.fails = 0; f1.note = ""; f1.code = "";
+      fillSave(); A.render();
+      setTimeout(fillTick, 300);
+      return;
+    }
+    if (p[1] === "fillstop") {
+      var f2 = fillState();
+      f2.on = false; f2.note = "";
+      fillSave(); A.render();
+      return;
+    }
     var row = setRows()[parseInt(p[2], 10)];
     if (!row) return;
     var file = row.file;
