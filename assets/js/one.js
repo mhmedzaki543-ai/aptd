@@ -713,63 +713,35 @@
   }
   A.fillKick = fillKick;
 
-  /* the picker: the same three domain groups, in the same outline order, closed
-     until he opens one, with the same search that matches a code or a title */
-  function stmtPicker(actPrefix, sel, qid) {
-    var stmts = (window.TAXONOMY && TAXONOMY.statements) || [];
-    var groups = STMT_DOMAINS.map(function (dom) {
-      var rows = stmts.filter(function (st) { return st.domain === dom; });
-      if (!rows.length) return "";
-      var open = !!sel && rows.some(function (st) { return st.code === sel; });
-      var body = rows.map(function (st) {
-        return '<button type="button" class="stmt-row stmt-pick' + (sel === st.code ? " is-on" : "") +
-          '" data-act="' + actPrefix + A.esc(st.code) + '" data-q="' +
-          A.esc((st.code + " " + (st.en || "") + " " + (st.ar || "")).toLowerCase()) + '">' +
-          '<span class="stmt-code" dir="ltr">' + A.esc(st.code) + "</span>" +
-          '<span class="stmt-name" dir="' + A.dirOf(st.en) + '">' + A.esc(st.en || "") + "</span></button>";
-      }).join("");
-      return '<details class="stmt-group"' + (open ? " open" : "") + '><summary class="stmt-group-head"><b>' +
-        A.esc(Engine.domainName(dom)) + '</b><span class="tiny muted">' + rows.length + "</span></summary>" +
-        '<div class="stmt-rows">' + body + "</div></details>";
-    }).join("");
-    return '<div class="stmt-search"><input class="input" id="' + qid + '" type="search" autocomplete="off" spellcheck="false"' +
-      ' dir="auto" data-bind="fillQ" placeholder="' + tr("Search a code or a title", "ابحث بكود أو عنوان") + '" aria-label="' +
-      tr("Search the statements", "ابحث في البيانات") + '"></div><div class="stmt-groups fill-pick">' + groups + "</div>";
+  /* the number and the button sit on the row itself, next to «ولّد», so filling
+     one statement is one tap where he is looking; the one line above the groups
+     is the same run aimed at every statement at once. */
+  function rowFill(code) {
+    var n = (one().fillN && one().fillN[code]) || 10;
+    return '<span class="row-fill">' +
+      '<input class="input row-num" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" dir="ltr" value="' +
+        n + '" data-bind="fillN:' + A.esc(code) + '" aria-label="' + tr("Questions to add", "أسئلة تتضاف") + '">' +
+      '<button class="btn btn-sm" type="button" data-act="sets:fillone:' + A.esc(code) + '">' +
+        tr("Generate", "ولّد") + "</button></span>";
   }
 
-  function fillBox() {
+  function fillLine() {
     var f = fillState();
     if (f.on) {
-      return '<div class="card fill-box"><div class="fill-line">' +
-        '<b>' + tr("Filling the library", "بيتولّد في المكتبة") + "</b>" +
+      return '<div class="fill-line">' +
+        '<b>' + tr("Filling", "بيتولّد") + "</b>" +
         '<span class="tiny muted" dir="auto">' + A.esc(f.code || "") + "</span>" +
         '<span class="tiny muted">' + A.esc(tr("done " + f.done + " · " + f.written + " written · " + f.left + " left",
                                                 "خلّص " + f.done + " · كتب " + f.written + " · فاضل " + f.left)) + "</span>" +
         '<button class="btn btn-sm" data-act="sets:fillstop">' + tr("Stop", "وقّف") + "</button>" +
-        "</div>" + (f.note && f.note !== "done" ? '<div class="tiny muted fill-note">' + A.esc(f.note) + "</div>" : "") + "</div>";
+        "</div>";
     }
-    var oneScope = f.scope === "one";
-    var picked = "";
-    if (oneScope && f.pick) {
-      var st0 = null;
-      ((window.TAXONOMY && TAXONOMY.statements) || []).forEach(function (st) { if (st.code === f.pick) st0 = st; });
-      if (st0) picked = '<div class="tiny fill-picked" dir="auto">' + A.esc(tr("Filling ", "بيتولّد للبيان ") + fillName(st0)) + "</div>";
-    }
-    return '<div class="card fill-box"><div class="fill-line">' +
-      '<b>' + tr("Fill the library", "املأ المكتبة") + "</b>" +
-      '<div class="seg seg-sm">' +
-        '<button data-act="sets:fillscope:all" aria-pressed="' + (!oneScope) + '">' + tr("Every statement", "كل البيانات") + "</button>" +
-        '<button data-act="sets:fillscope:one" aria-pressed="' + oneScope + '">' + tr("One statement", "بيان واحد") + "</button>" +
-      "</div>" +
-      '<label class="tiny muted" for="fillTarget">' + tr("Questions for each", "أسئلة لكل بيان") + "</label>" +
-      '<input class="input fill-num" id="fillTarget" type="text" inputmode="numeric" autocomplete="off" dir="ltr" value="' +
+    return '<div class="fill-line">' +
+      '<label class="tiny muted" for="fillAllN">' + tr("Fill every statement with", "املأ الكل بـ") + "</label>" +
+      '<input class="input fill-num" id="fillAllN" type="text" inputmode="numeric" autocomplete="off" dir="ltr" value="' +
         (f.target || 10) + '" aria-label="' + tr("Questions for each statement", "أسئلة لكل بيان") + '">' +
-      '<button class="btn btn-primary btn-sm" data-act="sets:fillstart">' + tr("Start", "ابدأ") + "</button>" +
-      '<span class="tiny muted">' + A.esc(f.note === "done"
-        ? tr("Done to the number you set.", "خلص للعدد اللي حددته.")
-        : tr("Uses your key. It can be stopped and picked up later.", "بيستخدم مفتاحك. ينفع توقفه وتكمّله بعدين.")) + "</span>" +
-      "</div>" +
-      (oneScope ? picked + stmtPicker("sets:fillpick:", f.pick, "fillQ") : "") +
+      '<button class="btn btn-sm" data-act="sets:fillall">' + tr("Fill all", "املأ الكل") + "</button>" +
+      (f.note === "done" ? '<span class="tiny muted">' + A.esc(tr("Done to the number you set.", "خلص للعدد اللي حددته.")) + "</span>" : "") +
       "</div>";
   }
 
@@ -819,10 +791,11 @@
             ? '<button class="btn btn-sm btn-ghost" data-act="sets:q" aria-expanded="' + (o.poolOpen ? "true" : "false") + '">' +
               (o.poolOpen ? tr("Hide questions", "اخفي الأسئلة") : tr("Show questions", "اعرض الأسئلة")) + "</button>"
             : "") +
-          '<button class="btn btn-sm" data-act="sets:more:' + i + '">' +
+          (r.kind === "stmt"
+            ? rowFill(r.code)
+            : '<button class="btn btn-sm" data-act="sets:more:' + i + '">' +
               (whole ? tr("Generate more for the whole curriculum", "ولّد أسئلة أكتر للمنهج كامل")
-                     : (r.kind === "stmt" ? tr("Generate more from this statement", "ولّد أسئلة أكتر من البيان ده")
-                                          : tr("Generate more for this part", "ولّد أسئلة أكتر للجزء ده"))) + "</button>" +
+                     : tr("Generate more for this part", "ولّد أسئلة أكتر للجزء ده")) + "</button>") +
           (r.kind === "file" || r.kind === "stmt"
             ? '<button class="btn btn-sm btn-ghost" data-act="sets:del:' + i + '" aria-label="' + tr("Delete this set", "احذف المجموعة دي") + '">' + A.icon("trash", 15) + "</button>"
             : "") +
@@ -841,13 +814,11 @@
     rows.forEach(function (r, i) { if (r.kind === "stmt") stmtByCode[r.code] = cardHtml(r, i); });
     function emptyCard(st) {
       var name = st.code + " — " + String(st.en || "").replace(/\s+/g, " ").slice(0, 70);
-      return '<div class="card set-card set-card-empty" data-act="one:stmt:' + A.esc(st.code) + '" title="' +
-          A.esc(tr("Generate questions for this statement", "ولّد أسئلة للبيان ده")) + '">' +
+      return '<div class="card set-card set-card-empty">' +
         '<div class="set-line">' +
           '<div class="set-name" dir="' + A.dirOf(name) + '">' + A.esc(name) + "</div>" +
           '<div class="set-count">' + A.esc(tr("no questions yet", "مفيش أسئلة لسه")) + "</div>" +
-          '<span class="btn btn-sm btn-ghost">' + A.icon("plus", 13) + " " +
-            A.esc(tr("Generate", "ولّد")) + "</span>" +
+          rowFill(st.code) +
         "</div></div>";
     }
     var top = [], groups = { personal: [], professional: [], organizational: [] }, other = [];
@@ -884,14 +855,15 @@
         '<p>' + tr("Every set you generated, ready to sit. Nothing here is shared with anyone.",
                    "كل مجموعة ولّدتها، جاهزة تمتحن فيها. مفيش حاجة هنا بتتشارك مع حد.") + "</p></div>" +
         '<button class="btn btn-primary" data-act="nav:builder">' + A.icon("plus") + " " + tr("New exam", "اختبار جديد") + "</button></div>" +
-      fillBox() +
+      (function () { var f0 = fillState(); return (f0.on || (window.Gemini && Gemini.hasKey && Gemini.hasKey()))
+        ? '<div class="card fill-box">' + fillLine() + "</div>"
+        : '<div class="card fill-box"><div class="fill-line"><span class="tiny muted">' +
+            A.esc(tr("Add your Gemini key in Settings to fill the library.", "ضيف مفتاح Gemini من الإعدادات عشان تملأ المكتبة.")) +
+            '</span></div></div>'; })() +
       setBox(o) +
-      (rows.length
-        ? '<div class="stack">' + grouped + "</div>"
-        : '<div class="card"><div class="empty"><b>' + tr("Nothing generated yet.", "مفيش حاجة اتولدت لسه.") + "</b>" +
-          '<p class="small muted">' + tr("Upload a part, or generate from the whole curriculum, and it appears here.",
-                                          "ارفع جزء، أو ولّد من المنهج كامل، وهيظهر هنا.") + "</p>" +
-          '<button class="btn btn-primary" data-act="nav:builder">' + tr("New exam", "اختبار جديد") + "</button></div></div>");
+      /* the outline is always on the page: an empty library still shows all 44
+         statements, dimmed, so there is always a place to start from */
+      '<div class="stack">' + grouped + "</div>";
   };
 
   A.oneBody = function () {
@@ -1932,29 +1904,24 @@
       oT.setTimeMin = p[2] === "custom" ? (oT.setTimeMin > 0 ? oT.setTimeMin : 30) : 0;
       A.render(); return;
     }
-    if (p[1] === "fillscope") {
-      var fs1 = fillState();
-      fs1.scope = p[2] === "one" ? "one" : "all";
-      fs1.idx = 0; fs1.done = 0; fs1.written = 0; fs1.note = "";
-      fillSave(); A.render(); return;
+    if (p[1] === "fillall") {
+      var fa = fillState();
+      var boxA = document.getElementById("fillAllN");
+      var nA = parseInt(String((boxA && boxA.value) || "").replace(/[^0-9]/g, ""), 10);
+      fa.on = true; fa.target = Math.max(1, Math.min(200, nA || 10));
+      fa.scope = "all"; fa.pick = "";
+      fa.idx = 0; fa.done = 0; fa.left = 0; fa.written = 0; fa.fails = 0; fa.note = ""; fa.code = "";
+      fillSave(); A.render();
+      setTimeout(fillTick, 300);
+      return;
     }
-    if (p[1] === "fillpick") {
-      var fs2 = fillState();
-      fs2.pick = p[2] || "";
-      fs2.scope = "one";
-      fs2.idx = 0; fs2.done = 0; fs2.written = 0; fs2.note = "";
-      fillSave(); A.render(); return;
-    }
-    if (p[1] === "fillstart") {
-      var f1 = fillState();
-      var box = document.getElementById("fillTarget");
-      var want = parseInt(String((box && box.value) || "").replace(/[^0-9]/g, ""), 10);
-      if (!want || want < 1) { A.toast(tr("Write how many questions you want for each statement.", "اكتب عايز كام سؤال لكل بيان.")); return; }
-      if (f1.scope === "one" && !f1.pick) {
-        A.toast(tr("Pick the statement first.", "اختار البيان الأول.")); return;
-      }
-      f1.on = true; f1.target = Math.max(1, Math.min(200, want));
-      f1.idx = 0; f1.done = 0; f1.left = 0; f1.written = 0; f1.fails = 0; f1.note = ""; f1.code = "";
+    if (p[1] === "fillone") {
+      var fo = fillState();
+      var codeOne = p[2] || "";
+      var nO = (one().fillN && one().fillN[codeOne]) || 10;
+      fo.on = true; fo.target = Math.max(1, Math.min(200, nO));
+      fo.scope = "one"; fo.pick = codeOne;
+      fo.idx = 0; fo.done = 0; fo.left = 0; fo.written = 0; fo.fails = 0; fo.note = ""; fo.code = "";
       fillSave(); A.render();
       setTimeout(fillTick, 300);
       return;
@@ -2153,6 +2120,15 @@
       if (sdig !== e.target.value) e.target.value = sdig;
       var sn = parseInt(sdig, 10);
       one().setWant = (!isNaN(sn) && sn >= 1) ? Math.min(500, sn) : 0;   /* empty means all */
+      return;
+    }
+    if (bind && bind.indexOf("fillN:") === 0) {
+      var codeN = bind.slice(6);
+      var vN = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 3);
+      if (vN !== e.target.value) e.target.value = vN;
+      var nN = parseInt(vN, 10);
+      one().fillN = one().fillN || {};
+      one().fillN[codeN] = (!isNaN(nN) && nN >= 1) ? Math.min(200, nN) : 10;
       return;
     }
     if (bind === "setTimeMin") {

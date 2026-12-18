@@ -2879,14 +2879,15 @@ function check(name, cond, extra) {
       var n = c.querySelector('.set-name').textContent; return /^2\.1\.1 — /.test(n);
     })[0];
     out.stmtCount = stmtCard ? stmtCard.querySelector('.set-count').textContent : '';
-    /* an empty statement is one tap away from being filled */
-    var empty = document.querySelector('.set-card-empty');
-    var emptyCode = empty ? String(empty.getAttribute('data-act') || '').replace('one:stmt:', '') : '';
+    /* an empty statement is one tap away from being generated */
+    var empty = document.querySelector('.set-card-empty [data-act^="sets:fillone:"]');
+    var emptyCode = empty ? String(empty.getAttribute('data-act') || '').replace('sets:fillone:', '') : '';
     App.s.one.count = 1;
     if (empty) empty.click();
-    out.fillCode = App.s.one.stmtCode;
+    out.fillCode = (App.s.one.fill || {}).pick;
     out.fillView = App.s.view;
-    out.fillFiles = (App.s.one.files || []).map(function (f) { return f.name; }).join(' + ');
+    out.fillFiles = (App.s.one.fill || {}).target;
+    App.s.one.fill.on = false; App.s.one.fill = null;   /* leave no run going for the next check */
     for (var k5 = 0; k5 < 120 && App.s.one.phase === 'gen'; k5++) await new Promise(function (r) { setTimeout(r, 100); });
     Bank.clear();
     try { localStorage.removeItem('aptd.book.name.v1'); } catch(e) {}
@@ -2924,17 +2925,18 @@ function check(name, cond, extra) {
   check("the library lists all 44 statements, closed under three headings, and an empty one fills on tap",
     stmtRun.emptyCards === 40 && stmtRun.groupCount === 4 && stmtRun.groupOpen === 1 &&
     /2 of 9 have questions/.test(stmtRun.personalHead) &&
-    stmtRun.fillCode === '1.1.5' && stmtRun.fillView === 'builder' && /^1\.1\.5 — /.test(stmtRun.fillFiles), stmtRun);
+    stmtRun.fillCode === '1.1.5' && stmtRun.fillView === 'sets' && stmtRun.fillFiles === 10, stmtRun);
   check("a stored part folds into its statement card, and nothing of his is deleted",
     stmtRun.oldKept === 2 && stmtRun.oldCard === false && /^3 /.test(stmtRun.stmtCount), stmtRun);
 
-  /* --- fill the library: one button, one number, resumable --- */
+  /* --- filling the library from the rows --- */
   const fillAllRun = await evalJs(`(async function(){
     var out = {};
     try { localStorage.clear(); } catch (e) {}
     Store._testSession('local', null);
     App.s.user = { name:'T', login:'t@example.com' };
     Gemini.setKey('stub-key');
+    App.s.one.fill = null;
     Bank.clear();
     try { await Archive.clear(); } catch (e) {}
     var st = window.TAXONOMY.statements, NL = String.fromCharCode(10);
@@ -2963,62 +2965,53 @@ function check(name, cond, extra) {
       return new Promise(function (r) { setTimeout(function () { r({ ok:true, text: function () { return Promise.resolve(body); } }); }, 20); });
     };
     App.s.one.phase = 'setup'; App.go('sets'); App.render();
-    var inp = document.getElementById('fillTarget');
-    if (inp) inp.value = '1';
-    var startBtn = document.querySelector('[data-act="sets:fillstart"]');
-    out.hadStart = !!startBtn;
-    if (startBtn) startBtn.click();
-    await new Promise(function (r) { setTimeout(r, 4200); });
+    /* no big fill card: one small line, and a number and a button on every row */
+    out.bigCard = !!document.querySelector('.fill-box .seg');
+    out.lineInput = !!document.getElementById('fillAllN');
+    out.lineBtn = !!document.querySelector('[data-act="sets:fillall"]');
+    out.rowNums = document.querySelectorAll('.set-card .row-num').length;
+    out.rowBtns = document.querySelectorAll('[data-act^="sets:fillone:"]').length;
+    /* one row's number, then fill that row only */
+    var rowInp = document.querySelector('[data-bind="fillN:1.2.1"]');
+    if (rowInp) { rowInp.value = '2'; rowInp.dispatchEvent(new Event('input', { bubbles: true })); }
+    out.rowValue = (App.s.one.fillN || {})['1.2.1'];
+    var oneBtn = document.querySelector('[data-act="sets:fillone:1.2.1"]');
+    if (oneBtn) oneBtn.click();
+    await new Promise(function (r) { setTimeout(r, 2200); });
     var f = App.s.one.fill || {};
-    out.idx = f.idx; out.written = f.written; out.code = f.code;
-    out.mid = { on: f.on, note: f.note, fails: f.fails, idx: f.idx, written: f.written };
-    /* the library's own count of statement cards that hold questions */
-    App.render();
-    out.cards = (App.s.one.setOrder || []).filter(function (k) { return /^stmt:/.test(k); }).length;
-    out.progress = !!document.querySelector('.fill-line');
-    var stopBtn = document.querySelector('[data-act="sets:fillstop"]');
-    if (stopBtn) stopBtn.click();
-    await new Promise(function (r) { setTimeout(r, 300); });
+    out.oneOn = f.on; out.onePick = f.pick; out.oneTarget = f.target; out.oneIdx = f.idx;
+    out.oneWritten = f.written; out.oneDone = f.note === 'done';
+    var stop = document.querySelector('[data-act="sets:fillstop"]');
+    out.hadStop = !!stop;
+    if (stop) stop.click();
+    await new Promise(function (r) { setTimeout(r, 250); });
     out.stopped = !(App.s.one.fill || {}).on;
-    var saved = null;
-    try { saved = JSON.parse(localStorage.getItem('aptd.fill.v1') || 'null'); } catch (e) { saved = null; }
-    out.savedIdx = saved ? saved.idx : -1;
-    /* it carries on from where it stopped */
-    App.s.one.fill.on = true; App.s.one.fill.idx = out.savedIdx;
-    var before = App.s.one.fill.idx, beforeW = App.s.one.fill.written || 0;
-    App.fillKick();
-    await new Promise(function (r) { setTimeout(r, 2600); });
-    out.resumed = (App.s.one.fill.idx > before) || ((App.s.one.fill.written || 0) > beforeW);
-    App.s.one.fill.on = false;
-    /* one statement: the same three groups, and a run that touches only it */
-    App.s.one.fill.scope = 'all'; App.s.one.fill.pick = '';
-    App.render();
-    document.querySelector('[data-act="sets:fillscope:one"]').click();
+    /* and the one line above the groups fills everything */
+    App.s.one.fill.on = false; App.render();
+    var allInp = document.getElementById('fillAllN');
+    if (allInp) allInp.value = '1';
+    document.querySelector('[data-act="sets:fillall"]').click();
+    await new Promise(function (r) { setTimeout(r, 3200); });
+    var g = App.s.one.fill || {};
+    out.allOn = g.on; out.allScope = g.scope; out.allIdx = g.idx; out.allWritten = g.written;
+    out.progress = !!document.querySelector('.fill-line');
+    document.querySelector('[data-act="sets:fillstop"]').click();
     await new Promise(function (r) { setTimeout(r, 200); });
-    out.pickGroups = document.querySelectorAll('.fill-pick .stmt-group').length;
-    out.pickRows = document.querySelectorAll('.fill-pick .stmt-row').length;
-    var pickBtn = document.querySelector('[data-act="sets:fillpick:1.2.1"]');
-    out.hadPick = !!pickBtn;
-    if (pickBtn) pickBtn.click();
-    await new Promise(function (r) { setTimeout(r, 200); });
-    out.picked = App.s.one.fill.pick;
-    out.pickScope = App.s.one.fill.scope;
-    var before2 = App.s.one.fill.idx;
-    document.querySelector('[data-act="sets:fillstart"]').click();
-    await new Promise(function (r) { setTimeout(r, 1600); });
-    out.oneIdx = App.s.one.fill.idx;
-    out.oneDone = App.s.one.fill.note === 'done';
     App.s.one.fill.on = false;
     try { localStorage.removeItem('aptd.fill.v1'); } catch (e) {}
     Bank.clear();
     return out;
   })()`);
-  check("the fill can be aimed at one statement, from the same three groups",
-    fillAllRun.pickGroups === 3 && fillAllRun.pickRows === 44 && fillAllRun.hadPick === true &&
-    fillAllRun.picked === '1.2.1' && fillAllRun.pickScope === 'one' && fillAllRun.oneDone === true, fillAllRun);
-  check("filling the library walks the statements, says where it is, stops, and picks up where it stopped",
-    fillAllRun.idx >= 2 && fillAllRun.written >= 2 && fillAllRun.progress === true &&
-    fillAllRun.stopped === true && fillAllRun.savedIdx >= 2 && fillAllRun.resumed === true, fillAllRun);
+  check("the fill lives on the rows: a number and a button on every statement, and one line above for all of them",
+    fillAllRun.bigCard === false && fillAllRun.lineInput === true && fillAllRun.lineBtn === true &&
+    fillAllRun.rowNums >= 44 && fillAllRun.rowBtns >= 44 && fillAllRun.rowValue === 2, fillAllRun);
+  check("a row's fill tops that statement only, to the number typed on the row",
+    fillAllRun.onePick === '1.2.1' && fillAllRun.oneTarget === 2 &&
+    fillAllRun.oneDone === true && fillAllRun.oneWritten >= 1 &&
+    fillAllRun.stopped === true, fillAllRun);
+  check("the line above the groups fills every statement from one place",
+    fillAllRun.allOn === true && fillAllRun.allScope === 'all' && fillAllRun.allIdx >= 2 &&
+    fillAllRun.allWritten >= 2 && fillAllRun.progress === true, fillAllRun);
 
   /* --- the matcher against text shaped like the browser's own PDF extraction --- */
   const roughRun = await evalJs(`(function(){

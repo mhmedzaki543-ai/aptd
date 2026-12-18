@@ -861,8 +861,6 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .fill-num{width:64px;text-align:center;padding-block:5px;font-size:13px}
 .fill-note{margin-block-start:6px}
 /* the fill box's own statement picker, same groups as «جزء معين» */
-.fill-pick{margin-block-start:6px}
-.stmt-pick{width:100%;background:none;border:0;text-align:start;cursor:pointer;font:inherit;color:inherit}
-.stmt-pick:hover{background:var(--surface-2,#f6f7fb)}
-.stmt-pick.is-on{background:var(--brand-soft,#eef1ff);border-radius:8px}
-.fill-picked{margin-block-start:8px}
+/* the number and the button on each statement row */
+.row-fill{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto}
+.row-num{width:52px;text-align:center;padding-block:4px;font-size:12.5px}
