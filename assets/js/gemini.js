@@ -33,7 +33,10 @@ window.Gemini = (function () {
      the saved (lite) default, medium and hard by the stronger model, with the
      rest of MODELS kept as the fallback order behind it. */
   var STRONG_MODEL = "gemini-3.5-flash";
-  function modelFor(level) { return (level === "medium" || level === "hard") ? STRONG_MODEL : model(); }
+  /* a mixed set contains hard and medium items, so it is written by the strong
+     model too: one request must not quietly mean a weaker model for the two
+     levels that need it most */
+  function modelFor(level) { return (level === "medium" || level === "hard" || level === "mixed") ? STRONG_MODEL : model(); }
   function modelOrder(level) {
     var first = modelFor(level);
     return [first].concat(MODELS.map(function (m) { return m.id; }).filter(function (id) { return id !== first; }));
@@ -488,16 +491,26 @@ window.Gemini = (function () {
       "STATEMENT CODES (choose the one the item actually tests):",
       stmts,
       "",
-      "DIFFICULTY, CALIBRATED TO THE EXAM'S OWN SPREAD:",
-      "- Easy: a definition or single-concept question, one clearly best action, three options the",
-      "  material's reader rules out at once.",
-      "- Medium: a short workplace situation asking which action is best, with three plausible wrong ones.",
-      "- Hard: competing constraints (time, budget, stakeholders) and two actions that would each be",
-      "  defensible elsewhere; the right one needs the material's reasoning, the others are the right idea",
-      "  at the wrong stage or for the wrong cause.",
+      /* a mixed set gets the same three levels spelled out once, below, as the
+         level each item must be tagged with; printing the spread twice was
+         paying for the same words twice in every request */
+      (level === "mixed" && opts.mix ? "" :
+        "DIFFICULTY, CALIBRATED TO THE EXAM'S OWN SPREAD:\n" +
+        "- Easy: a definition or single-concept question, one clearly best action, three options the\n" +
+        "  material's reader rules out at once.\n" +
+        "- Medium: a short workplace situation asking which action is best, with three plausible wrong ones.\n" +
+        "- Hard: competing constraints (time, budget, stakeholders) and two actions that would each be\n" +
+        "  defensible elsewhere; the right one needs the material's reasoning, the others are the right idea\n" +
+        "  at the wrong stage or for the wrong cause.\n"),
       "",
-      LEVELS[level] || LEVELS.medium,
-      trapRule(level),
+      (level === "mixed" && opts.mix
+        ? "DIFFICULTY: one mixed set in this single call — " + opts.mix.hard + " hard, " +
+          opts.mix.medium + " medium, " + opts.mix.easy + " easy.\n" +
+          "Write each item to its own level, and put that level in the item's own `level` field:\n" +
+          "  \"hard\", \"medium\" or \"easy\".\n" +
+          LEVELS.hard + "\n" + LEVELS.medium + (opts.mix.easy ? "\n" + LEVELS.easy : "")
+        : (LEVELS[level] || LEVELS.medium)),
+      trapRule(level === "mixed" ? "hard" : level),
       "",
       exemplarBlock(),
       "",
@@ -837,7 +850,11 @@ window.Gemini = (function () {
     /* one run is a mix: about 50% hard, 30% medium, 20% easy, whatever level the
        exam screen shows. The level is stored on each item so an exam can
        choose by it later; nothing generated is thrown away for its level. */
-    var mixPlan = (function () {
+    var mixPlan = (job.mixPlan && typeof job.mixPlan === "object") ? {
+      hard: Math.max(0, +job.mixPlan.hard || 0),
+      medium: Math.max(0, +job.mixPlan.medium || 0),
+      easy: Math.max(0, +job.mixPlan.easy || 0)
+    } : (function () {
       var tot = Math.max(1, job.count || 10), w = { hard: 0.5, medium: 0.3, easy: 0.2 };
       var out = { hard: 0, medium: 0, easy: 0 }, rem = [];
       Object.keys(w).forEach(function (k) { out[k] = Math.floor(tot * w[k]); rem.push({ k: k, r: tot * w[k] - out[k] }); });
@@ -846,10 +863,48 @@ window.Gemini = (function () {
       for (var z = 0; z < left; z++) out[rem[z % 3].k]++;
       return out;
     })();
+    /* the same 50/30/20, rounded to what one call asks for */
+    function mixFor(want) {
+      var w = Math.max(1, want || 1), out = { hard: 0, medium: 0, easy: 0 }, rem = [], W = { hard: 0.5, medium: 0.3, easy: 0.2 };
+      Object.keys(W).forEach(function (k) { out[k] = Math.floor(w * W[k]); rem.push({ k: k, r: w * W[k] - out[k] }); });
+      var left = w - out.hard - out.medium - out.easy;
+      rem.sort(function (a, b) { return b.r - a.r; });
+      for (var z = 0; z < left; z++) out[rem[z % 3].k]++;
+      return out;
+    }
     var gotBy = { hard: 0, medium: 0, easy: 0 };
     job.stats.levels = job.stats.levels || { hard: 0, medium: 0, easy: 0 };
     job.stats.models = job.stats.models || {};
     job.stats.gate = job.stats.gate || { hard: { checked: 0, failed: 0, repaired: 0, dropped: 0 }, medium: { checked: 0, failed: 0, repaired: 0, dropped: 0 }, rules: {} };
+    /* one request holds the whole mix up to this many items; above it the run
+       goes back to one request per level, because a single call cannot hold a
+       large set without thinning every item */
+    var SPLIT_AT = 12;
+    var oneCall = Math.max(1, job.count || 10) < SPLIT_AT;
+
+    /* the mix one call asks for: what this run still owes its plan, so the ask
+       and the count can never disagree */
+    function planMixFor(want) {
+      var left = {
+        hard: Math.max(0, mixPlan.hard - gotBy.hard),
+        medium: Math.max(0, mixPlan.medium - gotBy.medium),
+        easy: Math.max(0, mixPlan.easy - gotBy.easy)
+      };
+      var tot = left.hard + left.medium + left.easy;
+      if (!tot) return mixFor(want);
+      var n = Math.min(Math.max(1, want || 1), tot);
+      var out = { hard: 0, medium: 0, easy: 0 }, taken = 0;
+      while (taken < n) {
+        var best = "";
+        ["hard", "medium", "easy"].forEach(function (k) {
+          if (left[k] > out[k] && (!best || (left[k] - out[k]) > (left[best] - out[best]))) best = k;
+        });
+        if (!best) break;
+        out[best]++; taken++;
+      }
+      return out;
+    }
+
     /* each level is asked for its share first, so a level the gate keeps
        refusing cannot starve the others; whatever is still short afterwards
        is asked for again in the later rounds */
@@ -868,7 +923,7 @@ window.Gemini = (function () {
       }
       return best || "hard";
     }
-    var TEMP = { easy: 0.7, medium: 0.4, hard: 0.4 };
+    var TEMP = { easy: 0.7, medium: 0.4, hard: 0.4, mixed: 0.4 };
     var tryState = { model: "", attempt: 0, at: Date.now() };
     function onTry(id, tries) {
       tryState = { model: id, attempt: tries, at: Date.now() };
@@ -919,6 +974,21 @@ window.Gemini = (function () {
     }
 
     /* one gate for every item, wherever it came from: a fresh batch or a repair */
+    /* the level an item says it is, or "" when it does not say a real one */
+    function itemLevel(q) {
+      var lv = String((q && q.level) || "").toLowerCase();
+      return (lv === "hard" || lv === "medium" || lv === "easy") ? lv : "";
+    }
+    /* the level the plan still owes most, for an item that does not name one */
+    function nextBucket() {
+      var best = "hard", need = -1;
+      ["hard", "medium", "easy"].forEach(function (k) {
+        var n = mixPlan[k] - gotBy[k];
+        if (n > need) { need = n; best = k; }
+      });
+      return best;
+    }
+
     function accept(q, idx, level) {
       /* name the rule that refused it, and send it to the repair pass. The old
          order binned every one of these as "not a valid item", which hid the
@@ -939,6 +1009,19 @@ window.Gemini = (function () {
       if (near) { job.stats.dupes++; return { kind: "dup" }; }
       /* the level gate: only on the hard and medium share of a run */
       var lvl = level || "easy";
+      /* no item is ever stored with a level that is not hard, medium or easy.
+         A mixed batch names a set, not a level, so the item's own valid level
+         wins; an item that names none is sent to repair for its tag instead of
+         being relabelled. Guessing a level here would change what the exam can
+         sit without anyone seeing it. */
+      if (lvl !== "hard" && lvl !== "medium" && lvl !== "easy") {
+        lvl = itemLevel(q) || "";
+        if (!lvl) {
+          var noLv = ["LEVEL: the item does not name hard, medium or easy"];
+          note(noLv);
+          return { kind: "format", reasons: noLv };
+        }
+      }
       if (!bad.length && !window.__noLevelGate && (lvl === "hard" || lvl === "medium")) {
         var g = job.stats.gate[lvl];
         g.checked++;
@@ -969,8 +1052,9 @@ window.Gemini = (function () {
       return { kind: "kept" };
     }
 
-    function guide(idx, extra, level) {
+    function guide(idx, extra, level, mix) {
       return styleGuide(level || job.level, job.outLang, {
+        mix: mix || null,
         avoid: job.avoid, focus: focusFor((job.seed || 0) + idx), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
         cover: !!job.spread && !job.integrate,
         integrate: job.integrate || 0,
@@ -978,12 +1062,16 @@ window.Gemini = (function () {
       }) + extra;
     }
 
-    function promptFor(idx, want, tail, level) {
+    function promptFor(idx, want, tail, level, mixAsk) {
+      var mix = mixAsk || null;
       return guide(idx,
         "\n\nMATERIAL (excerpt " + (idx + 1) + " of " + total + "):\n\"\"\"\n" + chunks[idx] + "\n\"\"\"\n\n" +
-        "Write " + want + " items from this excerpt only, at the difficulty stated above.\n" +
+        (mix
+          ? "Write " + want + " items from this excerpt only, in one set: " + mix.hard + " hard, " +
+            mix.medium + " medium, " + mix.easy + " easy. Put each item's own level in its `level` field.\n"
+          : "Write " + want + " items from this excerpt only, at the difficulty stated above.\n") +
         (job.outLang === "ar" ? "Every word you write must be Arabic (Modern Standard, professional): stem, options, why lines, concept, key words.\n" : "Every word you write must be English.\n") +
-        "Return JSON." + (tail ? "\n" + tail : ""), level);
+        "Return JSON." + (tail ? "\n" + tail : ""), level, mix);
     }
 
     /* the repair pass: the same items back, with the exact rule each one broke */
@@ -1008,8 +1096,19 @@ window.Gemini = (function () {
       var keptNow = 0, keptGated = 0;
       return call(bodyOf(repairPrompt(list, level), 0.4), { onTry: onTry, want: list.length, timeoutMs: job.timeoutMs, run: job.stats.tokens, level: level }).then(function (res) {
         var fixed = (JSON.parse(textOf(res) || "{}").items) || [];
-        fixed.slice(0, list.length).forEach(function (q) {
-          var r = accept(q, idx, level);
+        fixed.slice(0, list.length).forEach(function (q, i) {
+          /* a repair keeps the difficulty the item already had. The mixed batch
+             asks for a set, not for one level, so the level comes from the item
+             that was sent to repair, and from the repaired copy only when the
+             original never named a valid one. Nothing is guessed: an item whose
+             level cannot be established is refused here, counted as dropped, and
+             never relabelled to medium or to "mixed" - Bank reads anything that
+             is not hard or easy as medium, and a made-up level would quietly
+             change what the exam can sit. */
+          var src = (list[i] && list[i].item) || null;
+          var own = (level === "mixed") ? (itemLevel(src) || itemLevel(q)) : level;
+          if (!own) return;
+          var r = accept(q, idx, own);
           if (r.kind === "kept") { job.stats.repaired++; keptNow++; }
         });
       }).catch(function () { /* repair is best effort; what already passed is kept */ }).then(function () {
@@ -1028,13 +1127,59 @@ window.Gemini = (function () {
       job.stats.retried++;
       var tail = "Your last set repeated questions that already exist. Write " + want +
         " items on ground this material has not been tested on yet: different statements, different situations, a different angle.";
+      var dupesBefore = job.stats.dupes;
       return call(bodyOf(promptFor(idx, want, tail, level), Math.min(0.5, TEMP[level] || 0.5)), { onTry: onTry, want: want, timeoutMs: job.timeoutMs, run: job.stats.tokens, level: level }).then(function (res) {
         var got = (JSON.parse(textOf(res) || "{}").items) || [];
-        got.forEach(function (q) { accept(q, idx, level); });
+        var kept = 0;
+        got.forEach(function (q) { if (accept(q, idx, level).kind === "kept") kept++; });
+        /* the different-angle ask came back as repeats too: stop asking */
+        if (got.length && !kept && (job.stats.dupes - dupesBefore) >= got.length) job.dupesOnly = true;
       }).catch(function () { /* best effort */ });
     }
 
+    /* one request for the whole mix: the model writes hard, medium and easy
+       items together, each tagged with its own level, and the gate then reads
+       each item by that level exactly as before */
+    function batchMix(idx, pos) {
+      var askMix = planMixFor(wantFor(pos));
+      var want = Math.max(1, askMix.hard + askMix.medium + askMix.easy);
+      return call(bodyOf(promptFor(idx, want, "", "mixed", askMix), TEMP.mixed), { onTry: onTry, want: want, timeoutMs: job.timeoutMs, run: job.stats.tokens, level: "mixed" }).then(function (res) {
+        if (res.__model) job.stats.models.mixed = res.__model;
+        if (res.__model && res.__model !== model()) { try { localStorage.setItem("aptd.gemini.lastmodel", res.__model); } catch (e) {} }
+        var got = (JSON.parse(textOf(res) || "{}").items) || [];
+        var repair = [], kept = 0, dupesBefore = job.stats.dupes;
+        got.forEach(function (q) {
+          q.level = itemLevel(q) || nextBucket();
+          var r = accept(q, idx, q.level);
+          if (r.kind === "kept") kept++;
+          else if (r.kind === "format") repair.push({ item: q, problems: r.reasons });
+        });
+        if (repair.length) return repairBatch(repair.slice(0, BATCH_WANT_MAX), idx, "mixed");
+        /* everything it wrote is already saved: one more ask from a different
+           angle, and if that is all repeats too the run stops and says so
+           instead of spending a round of requests on it */
+        if (!kept && got.length && (job.stats.dupes - dupesBefore) >= got.length) {
+          if (!job.dupesRetry) { job.dupesRetry = true; return harder(idx, want, "mixed"); }
+          job.dupesOnly = true;
+          return null;
+        }
+        if (!kept && got.length) return harder(idx, want, "mixed");
+        return null;
+      }).catch(function (err) {
+        job.failed = job.failed || [];
+        var code = (err && err.code) || "";
+        job.failed.push({ index: idx, message: err.message || String(err), code: code });
+        if (code === "no-key" || code === "quota" || code === "model" || code === "request" || code === "timeout") {
+          job.stats.fatal = err.message || String(err);
+          job.stats.fatalCode = code;
+        }
+        if (err && (err.status === 429 || err.status === 503)) inFlight = 1;
+        emit({ phase: "batch-failed", message: err.message || String(err) });
+      });
+    }
+
     function batch(idx, pos) {
+      if (oneCall) return batchMix(idx, pos);
       var level = nextLevel();
       var want = Math.max(1, Math.min(wantFor(pos), Math.max(1, mixPlan[level] - Math.min(gotBy[level], askedBy[level]))));
       askedBy[level] += want;
@@ -1073,7 +1218,7 @@ window.Gemini = (function () {
       if (i >= slots.length) {
         var short = target - items.length;
         var rounds = job.topUps || 0;
-        if (short > 0 && rounds < 3 && total > 0 && !job.stats.fatal) {
+        if (short > 0 && rounds < 3 && total > 0 && !job.stats.fatal && !job.dupesOnly) {
           job.topUps = rounds + 1;
           i = 0;
         } else {

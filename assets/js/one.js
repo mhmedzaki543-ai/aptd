@@ -235,21 +235,93 @@
 
 
   /* ---------------------------------------------------------------- generating */
+  /* Arabic counts seconds in three shapes: one, two, and the plural that runs
+     from three to ten; eleven and up take the singular again */
+  function secsWord(n) {
+    n = Math.max(0, Math.round(n || 0));
+    if (n === 0) return tr("0 seconds", "0 ثانية");
+    if (n === 1) return tr("1 second", "ثانية واحدة");
+    if (n === 2) return tr("2 seconds", "ثانيتين");
+    if (n <= 10) return tr(n + " seconds", n + " ثواني");
+    return tr(n + " seconds", n + " ثانية");
+  }
   A.oneGen = function () {
     var o = one();
-    var pct = o.total ? Math.round((o.index / o.total) * 100) : 0;
+    var failed = !!(o.genFill && o.genFail);
+    /* the part-side run keeps its own counters on the fill state; the page
+       reads them here so the numbers on it are the run's, not a guess */
+    if (o.genFill) {
+      var f = fillState();
+      /* what this run has already saved, plus what the statement in flight has
+         kept so far: the model reports its kept items as they land, so the page
+         moves inside a single statement too */
+      o.items = (f.written || 0) + (o.genGot || 0);
+      o.index = f.done || 0;
+      o.total = Math.max(1, ((f.only || f.picks || []).length) || 1);
+      /* the bar counts the questions this run actually wrote, not the
+         statements it walked: a run that came back short never reads as a
+         finished bar */
+      o.genPct = Math.max(0, Math.min(100, Math.round((o.items / Math.max(1, o.genTarget || o.items || 1)) * 100)));
+    }
+    var pct = o.genFill ? (o.genPct || 0) : (o.total ? Math.round((o.index / o.total) * 100) : 0);
+    var genLine = (function () {
+      if (!o.genFill || failed) return "";
+      var tgt = Math.max(1, o.genTarget || o.items || 0);
+      var got = o.items || 0;
+      var secs = Math.max(0, o.elapsed || 0);
+      if (got < 1 || secs < 2) {
+        return '<div class="tiny muted" style="margin-block-start:6px">' +
+          A.esc(tr("Still working: " + secsWord(secs) + " so far, the estimate starts once the first question is in.",
+                   "لسه بيشتغل: عدّى " + secsWord(secs) + "، والتقدير يبدأ لما أول سؤال يخلص.")) + "</div>";
+      }
+      /* a run can write past the count it was given when a round came back
+         short: the page says both numbers rather than hiding the overshoot
+         behind the asked-for count */
+      if (got >= tgt) {
+        return '<div class="tiny muted" style="margin-block-start:6px">' +
+          A.esc(tr(got + " written · " + tgt + " asked for · putting the exam together…",
+                   "اتكتب " + got + " سؤال · المطلوب " + tgt + " · بجهّز الامتحان…")) + "</div>";
+      }
+      var left = Math.max(0, tgt - got);
+      var secsLeft = Math.round((secs / got) * left);
+      var label = secsLeft < 60 ? secsWord(secsLeft)
+        : tr(Math.max(1, Math.round(secsLeft / 30) / 2) + " min", Math.max(1, Math.round(secsLeft / 30) / 2) + " دقيقة");
+      return '<div class="tiny muted" style="margin-block-start:6px">' +
+        A.esc(tr(got + " of " + tgt + " written · about " + label + " left",
+                 got + " من " + tgt + " اتكتبوا · فاضل حوالي " + label)) + "</div>";
+    })();
+    /* a run that stopped keeps its page: the reason, what it managed to write,
+       and one way out. «وقّف» is his own choice and leaves at once; a failure is
+       the app's and stays until he presses Back */
+    var errLine = failed
+      ? '<div class="fill-err" style="margin-block-start:10px"><span class="small" dir="auto">' +
+        A.esc(o.genErr || tr("The run stopped before it wrote anything.", "التجهيز وقف قبل ما يكتب أي سؤال.")) + "</span></div>" +
+        (o.items ? '<div class="tiny muted" style="margin-block-start:6px">' +
+          A.esc(tr(o.items + " written and saved before it stopped.", "اتكتب " + o.items + " واتحفظوا قبل ما يقف.")) + "</div>" : "")
+      : "";
     return '<div class="one-card">' +
-      "<h1>" + tr("Writing your questions", "بيجهّز أسئلتك") + "</h1>" +
-      '<p class="sub">' + tr("This runs on the material you uploaded.", "بيشتغل على المادة اللي رفعتها.") + "</p>" +
+      "<h1>" + tr(failed ? "The run stopped" : "Writing your questions", failed ? "التجهيز وقف" : "بيجهّز أسئلتك") + "</h1>" +
+      '<p class="sub">' + (failed
+        ? tr("What it wrote is saved. This is why it stopped.", "اللي اتكتب محفوظ. ده السبب إنه وقف.")
+        : (o.genFill
+          ? tr("This runs on the statements you ticked.", "بيشتغل على البيانات اللي علّمت عليها.")
+          : tr("This runs on the material you uploaded.", "بيشتغل على المادة اللي رفعتها."))) + "</p>" +
       '<div class="bar" style="margin-block-start:16px"><span style="width:' + pct + '%"></span></div>' +
+      (o.genFill ? '<div class="tiny muted" style="text-align:end;margin-block-start:4px"><span dir="ltr">' + pct + "%</span></div>" : "") +
       '<div class="row-wrap" style="justify-content:space-between;margin-block-start:8px">' +
-        '<span class="tiny muted">' + (o.total ? tr("part " + Math.min(o.index, o.total) + " of " + o.total, "جزء " + Math.min(o.index, o.total) + " من " + o.total) : tr("reading the files…", "بيقرأ الملفات…")) +
+        '<span class="tiny muted">' + A.esc(o.genFill
+          ? (o.total > 1
+              ? tr("statement " + Math.min(o.index, o.total) + " of " + o.total, "بيان " + Math.min(o.index, o.total) + " من " + o.total)
+              : tr("one statement", "بيان واحد"))
+          : (o.total ? tr("part " + Math.min(o.index, o.total) + " of " + o.total, "جزء " + Math.min(o.index, o.total) + " من " + o.total) : tr("reading the files…", "بيقرأ الملفات…"))) +
           ' · <span class="js-gen-live">' + A.esc(tr("working…", "بيشتغل…")) + "</span>" +
-          (o.elapsed ? ' · ' + tr(o.elapsed + "s", o.elapsed + " ثانية") : "") +
+          (o.elapsed ? ' · ' + A.esc(secsWord(o.elapsed)) : "") +
           (o.model ? ' · ' + A.esc(String(o.model).replace(/-/g, " ")) + (o.attempt ? tr(" (retry)", " (إعادة)") : "") : "") +
           (o.models && Object.keys(o.models).length
             ? ' · <span dir="ltr">' + A.esc(["hard", "medium", "easy"].filter(function (k) { return o.models[k]; }).map(function (k) { return k + ": " + o.models[k]; }).join(" · ")) + "</span>"
             : "") + "</span>" +
+        (o.genFill && !failed ? '<button class="btn btn-sm" data-act="fill:stop">' + tr("Stop", "وقّف") + "</button>" : "") +
+        (failed ? '<button class="btn btn-sm" data-act="fill:back">' + tr("Back", "رجوع") + "</button>" : "") +
         '<span class="tiny"><b>' + (o.items || 0) + "</b> " + tr("questions", "سؤال") +
           (o.repaired ? ' <span class="muted">· ' + tr(o.repaired + " repaired", o.repaired + " اتصلحوا") + "</span>" : "") +
           (o.rejected ? ' <span class="muted">· ' + tr(o.rejected + " rejected", o.rejected + " مرفوض") +
@@ -259,6 +331,7 @@
               : (o.reasons && o.reasons.length
                   ? " (" + o.reasons.map(function (x) { return A.esc(x.reason) + " ×" + x.count; }).join(", ") + ")"
                   : "")) + "</span>" : "") + "</span></div>" +
+      errLine + genLine +
       (function () {
         if (!window.Gemini || !Gemini.usageState) return "";
         var u = Gemini.usageState();
@@ -588,7 +661,20 @@
          never spins on the same statement: a model that keeps repeating itself
          would otherwise keep the run going for ever and the exam never start */
       var tried = f.attempts[it.code] || 0;
-      if (have < target && tried < 2) { step = { kind: "stmt", code: it.code, name: nm, need: target - have }; break; }
+      /* «ابدأ» means new questions, even for a statement that already holds
+         some: what is saved is only there to keep the new ones from repeating.
+         Each run asks for the full count again; the count on the line is what
+         this run wrote, not what the statement holds. */
+      var wrote = (f.byCode && f.byCode[it.code]) || 0;
+      /* one run per statement per press, and a second only when the first came
+         back short of the count; what is already saved never stops a run */
+      if (tried < 1 || (tried < 2 && wrote < target)) {
+        /* the retry asks for what this run is still short, not the whole count
+           again: a first run that wrote four of five is followed by a request
+           for one, never another five. Saved stock is not subtracted either */
+        step = { kind: "stmt", code: it.code, name: nm, need: tried < 1 ? target : Math.max(1, target - wrote) };
+        break;
+      }
       f.idx++; f.done++;
     }
     if (!step) {
@@ -597,7 +683,19 @@
       if (!f.written && f.why) { f.note = causeLine(f.why, f.whyMsg); f.error = true; }
       else { f.note = "done"; f.error = false; }
       fillSave();
+      A.stopFillPage();
+      /* a run that failed keeps its own page: the reason, what it wrote, and
+         Back. «وقّف» is his choice and leaves at once; this is the app's */
+      var short = (f.written || 0) < Math.max(1, o.genTarget || 0);
+      if (o.genFill && f.why && short) {
+        o.genFail = true;
+        o.genErr = runStopLine(f.why);
+        o.elapsed = Math.round((Date.now() - (o.genAt || Date.now())) / 1000);
+        paint(); return;
+      }
       if (f.thenStart) { f.thenStart = false; f.only = null; fillSave(); beginFromTicks(); return; }
+      o.genFill = false; o.genFail = false; o.genErr = "";
+      o.phase = "setup";
       paint(); return;
     }
     f.code = step.name;
@@ -624,21 +722,37 @@
       var job = {
         chunks: Gemini.chunks(text, 6000), items: [], seen: {}, index: 0, failed: [],
         level: o.level, count: step.need, outLang: outLang(o),
+        /* this statement's share of the run's 50/30/20, dealt once in partStart
+           so the one mixed request asks for its own levels */
+        mixPlan: (f.plans || {})[step.code] || null,
         file: step.name, seed: Date.now(), spread: true, cover: true,
         avoid: recentStems(step.name), avoidAll: allStems(step.name), note: "",
         integrate: 0,
         sourceId: "fill-stmt-" + Date.now().toString(36), sourceName: step.name
       };
-      return Gemini.run(job, function () { paint(); }).then(function (out) {
-        var added = (window.Bank && Bank.add) ? Bank.add(out.items, o.level) : 0;
+      return Gemini.run(job, function (ev) {
+        if (o.genFill && ev) {
+          o.genGot = Math.max(0, ev.items || 0);
+          o.genSlot = ev.index || 0; o.genSlots = ev.total || 0;
+        }
+        paint();
+      }).then(function (out) {
+        o.genGot = 0; o.genSlot = 0; o.genSlots = 0;
+        /* the count is what he asked for, not a ceiling to overshoot: anything
+           past what this statement still needs is dropped here, never saved,
+           never handed to the exam and never counted twice against his tokens */
+        var already = (f.byCode && f.byCode[step.code]) || 0;
+        var room = Math.max(0, Math.max(1, f.target || o.count || 10) - already);
+        var keep = (out && out.items || []).filter(function (q) { return q && q.stem; }).slice(0, room);
+        var added = (window.Bank && Bank.add && keep.length) ? Bank.add(keep, o.level) : 0;
         f.written = (f.written || 0) + added;
         /* the run's own items, kept for the exam that opens next: the library
            groups a statement card by the codes inside its questions, so a
            freshly written set can sit under another statement's card and the
            ticked statements then look empty even though it was saved */
         f.fresh = f.fresh || []; f.byCode = f.byCode || {};
-        (out && out.items || []).forEach(function (q) { if (q && q.stem) f.fresh.push(q); });
-        f.byCode[step.code] = (out && out.items || []).length;
+        keep.forEach(function (q) { f.fresh.push(q); });
+        f.byCode[step.code] = already + added;
         f.fails = 0;
         f.attempts = f.attempts || {};
         f.attempts[step.code] = (f.attempts[step.code] || 0) + 1;
@@ -702,6 +816,14 @@
     return { en: hit[0], ar: hit[1] };
   }
   function causeLine(code) { var p = causePair(code); return tr(p.en, p.ar); }
+  /* the app already classified the refusal; the run page says only that the
+     request stopped and that what was written is kept. It does not decide how
+     long it lasts or what kind of refusal it was */
+  function runStopLine(code) {
+    if (code === "quota") return tr("Gemini stopped this request for now. What it wrote is saved.",
+      "Gemini وقف الطلب ده مؤقتًا. اللي اتكتب محفوظ.");
+    return causeLine(code);
+  }
   /* one line when a level holds fewer than the exam asked for: said plainly,
      never quietly filled from another level */
   function levelPair(short, got, want) {
@@ -739,13 +861,20 @@
     if (ranFresh && !fresh) {
       f.note = f.why ? causeLine(f.why, f.whyMsg)
         : tr("No questions came back for the ticked statements.", "مرجعتش أسئلة للبيانات اللي علّمت عليها.");
-      f.error = true; fillSave(); paint(); return;
+      f.error = true;
+      A.stopFillPage();
+      if (o.genFill) { o.genFail = true; o.genErr = f.note; o.elapsed = Math.round((Date.now() - (o.genAt || Date.now())) / 1000); }
+      else { o.phase = "setup"; }
+      fillSave(); paint(); return;
     }
     var pool = fresh || tickedItems();
     if (!pool.length) {
       f.note = f.why ? causeLine(f.why, f.whyMsg)
         : tr("No questions came back for the ticked statements.", "مرجعتش أسئلة للبيانات اللي علّمت عليها.");
       f.error = true;
+      A.stopFillPage();
+      if (o.genFill) { o.genFail = true; o.genErr = f.note; o.elapsed = Math.round((Date.now() - (o.genAt || Date.now())) / 1000); }
+      else { o.phase = "setup"; }
       fillSave(); paint(); return;
     }
     /* the true number he asked for: statements that ran times the count, so a
@@ -760,10 +889,14 @@
       f.note = f.why ? causeLine(f.why, f.whyMsg)
         : tr("The ticked statements hold no questions at this level yet.", "البيانات اللي علّمت عليها مفيهاش أسئلة بالمستوى ده لسه.");
       f.error = true;
+      A.stopFillPage();
+      if (o.genFill) { o.genFail = true; o.genErr = f.note; o.elapsed = Math.round((Date.now() - (o.genAt || Date.now())) / 1000); }
+      else { o.phase = "setup"; }
       fillSave(); paint(); return;
     }
     var notice = levelLine(lv.short, lv.items.length, want0);
     f.note = ""; f.error = false; fillSave();
+    o.genFill = false; o.genFail = false; o.genErr = "";
     /* the run's own total, so three statements at two each sit six, not two */
     A.oneBegin(lv.items, notice, lv.items.length);
   }
@@ -779,10 +912,41 @@
     }
     f.on = true; f.thenStart = true; f.only = empties;
     f.target = Math.max(1, Math.min(200, o.count || 10));
+    /* the 50/30/20 is planned once for the whole run and then dealt across the
+       statements, so three statements at two each plan 3 hard, 2 medium and 1
+       easy between them instead of 1 hard and 1 medium three times. One call
+       per statement then asks for exactly its own share. */
+    (function () {
+      var picksN = Math.max(1, empties.length), tot = f.target * picksN;
+      var g = { hard: Math.floor(tot * 0.5), medium: Math.floor(tot * 0.3), easy: Math.floor(tot * 0.2) };
+      var leftN = tot - g.hard - g.medium - g.easy;
+      var rem = [{ k: "hard", r: tot * 0.5 - g.hard }, { k: "medium", r: tot * 0.3 - g.medium }, { k: "easy", r: tot * 0.2 - g.easy }]
+        .sort(function (a, b) { return b.r - a.r; });
+      for (var z = 0; z < leftN; z++) g[rem[z % 3].k]++;
+      var seq = [];
+      for (var a1 = 0; a1 < g.hard; a1++) seq.push("hard");
+      for (var a2 = 0; a2 < g.medium; a2++) seq.push("medium");
+      for (var a3 = 0; a3 < g.easy; a3++) seq.push("easy");
+      f.plans = {};
+      empties.forEach(function (code, i) {
+        var pl = { hard: 0, medium: 0, easy: 0 };
+        for (var k = i; k < seq.length; k += picksN) pl[seq[k]]++;
+        f.plans[code] = pl;
+      });
+    })();
+    f.startedAt = Date.now();
     f.idx = 0; f.done = 0; f.written = 0; f.fails = 0; f.note = ""; f.code = "";
     f.why = ""; f.whyMsg = ""; f.error = false; f.attempts = {};
     f.fresh = []; f.byCode = {};
     f.left = empties.length;
+    /* the run gets its own page from the first second: the builder is for
+       choosing, this page is for waiting */
+    o.genFill = true;
+    o.phase = "gen";
+    o.index = 0; o.total = empties.length; o.items = 0; o.elapsed = 0;
+    o.genGot = 0; o.genSlot = 0; o.genSlots = 0; o.genFail = false; o.genErr = "";
+    o.genAt = Date.now(); o.genTarget = Math.max(1, f.target) * empties.length;
+    A.startFillPage();
     fillSave(); paint();
     setTimeout(fillTick, 200);
   }
@@ -997,6 +1161,19 @@
     A.genTickId = setInterval(A.genTick, 1000);
   };
 
+  /* the part-side run page: one repaint a second, so the seconds and the
+     estimate move even while one model call is in flight */
+  A.startFillPage = function () {
+    clearInterval(A.fillPageId);
+    A.fillPageId = setInterval(function () {
+      var o = one();
+      if (!o.genFill || !fillState().on) { clearInterval(A.fillPageId); A.fillPageId = null; return; }
+      o.elapsed = Math.round((Date.now() - (o.genAt || Date.now())) / 1000);
+      paint();
+    }, 1000);
+  };
+  A.stopFillPage = function () { clearInterval(A.fillPageId); A.fillPageId = null; };
+
   A.startOneTimer = function () {
     clearInterval(A.oneTimerId);
     if (!s.one.timer) return;
@@ -1042,6 +1219,9 @@
        disagree */
     one().scope = one().kind === "part" ? "part" : "curriculum";
     var o = one();
+    /* the file path is its own card: nothing left over from a part run shows
+       through it */
+    o.genFill = false; o.genFail = false; o.genErr = "";
 
     /* option 2: generate new items from the files he uploaded */
     /* the whole curriculum is the book in the centre: if nothing is attached,
@@ -1125,6 +1305,16 @@
           var job = {
             chunks: cs, items: [], seen: {}, index: 0, failed: [],
             level: o.level, count: Math.max(1, need),
+            /* this run's own 50/30/20, so the single mixed request knows what
+               to ask for instead of asking one level */
+            mixPlan: (function () {
+              var t = Math.max(1, need), out = { hard: Math.floor(t * 0.5), medium: Math.floor(t * 0.3), easy: Math.floor(t * 0.2) };
+              var leftN = t - out.hard - out.medium - out.easy;
+              var rem = [{ k: "hard", r: t * 0.5 - out.hard }, { k: "medium", r: t * 0.3 - out.medium }, { k: "easy", r: t * 0.2 - out.easy }]
+                .sort(function (a, b) { return b.r - a.r; });
+              for (var z = 0; z < leftN; z++) out[rem[z % 3].k]++;
+              return out;
+            })(),
             outLang: outLang(o),
             file: fileLabel,
             seed: seed + gi * 7,
@@ -2078,6 +2268,7 @@
         return;
       }
       f.only = null; f.thenStart = false;
+      o2.genFill = false; o2.genFail = false; o2.genErr = "";
       f.on = true; f.target = Math.max(1, Math.min(200, o2.count || 10));
       f.idx = 0; f.done = 0; f.written = 0; f.fails = 0; f.note = ""; f.code = "";
       f.why = ""; f.whyMsg = ""; f.error = false; f.attempts = {};
@@ -2086,7 +2277,21 @@
       setTimeout(fillTick, 300);
       return;
     }
-    if (p[1] === "stop") { f.on = false; f.thenStart = false; f.only = null; f.note = ""; f.error = false; fillSave(); paint(); return; }
+    if (p[1] === "back") {
+      var ob = one();
+      A.stopFillPage();
+      ob.genFill = false; ob.genFail = false; ob.genErr = "";
+      if (ob.phase === "gen") ob.phase = "setup";
+      f.note = ""; f.error = false; fillSave(); paint(); return;
+    }
+    if (p[1] === "stop") {
+      f.on = false; f.thenStart = false; f.only = null; f.note = ""; f.error = false;
+      A.stopFillPage();
+      var os = one();
+      os.genFill = false; os.genFail = false; os.genErr = "";
+      if (os.phase === "gen") os.phase = "setup";
+      fillSave(); paint(); return;
+    }
   });
 
   document.addEventListener("click", function (e) {
