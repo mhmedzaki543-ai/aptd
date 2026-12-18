@@ -628,16 +628,11 @@
   function fillName(st) {
     return st.code + " — " + String(st.en || "").replace(/\s+/g, " ").slice(0, 70);
   }
-  /* what this run walks: every statement and the whole curriculum, or the one
-     statement he picked. The same three domain groups and the same outline
-     order as «جزء معين», never a second list. */
+  /* what this run walks: every statement and then the whole curriculum. The
+     same three domain groups and the same outline order as «جزء معين», never a
+     second list. It is the only generation control the library has. */
   function fillQueue(f) {
     var stmts = (window.TAXONOMY && TAXONOMY.statements) || [];
-    if (f.scope === "one" && f.pick) {
-      var one1 = null;
-      stmts.forEach(function (st) { if (st.code === f.pick) one1 = st; });
-      return one1 ? [{ kind: "stmt", code: one1.code, st: one1 }] : [];
-    }
     var q = stmts.map(function (st) { return { kind: "stmt", code: st.code, st: st }; });
     q.push({ kind: "book" });
     return q;
@@ -713,18 +708,11 @@
   }
   A.fillKick = fillKick;
 
-  /* the number and the button sit on the row itself, next to «ولّد», so filling
-     one statement is one tap where he is looking; the one line above the groups
-     is the same run aimed at every statement at once. */
-  function rowFill(code) {
-    var n = (one().fillN && one().fillN[code]) || 10;
-    return '<span class="row-fill">' +
-      '<input class="input row-num" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" dir="ltr" value="' +
-        n + '" data-bind="fillN:' + A.esc(code) + '" aria-label="' + tr("Questions to add", "أسئلة تتضاف") + '">' +
-      '<button class="btn btn-sm" type="button" data-act="sets:fillone:' + A.esc(code) + '">' +
-        tr("Generate", "ولّد") + "</button></span>";
-  }
-
+  /* Generating lives in one place only: «جزء معين», where he picks one of the
+     44 statements and types the count. The library therefore carries no number
+     and no generate button on any row; its single generation control is the one
+     line above the groups, and an empty row is a way in to «جزء معين» instead of
+     a dead end. */
   function fillLine() {
     var f = fillState();
     if (f.on) {
@@ -776,7 +764,8 @@
     o.setOrder = rows.map(function (r) { return r.key; });
     function cardHtml(r, i) {
       var name = setName(r);
-      var whole = r.kind === "mine" || r.kind === "shared";
+      /* a card sits, shows its questions, and can be deleted: it does not
+         generate, because generation lives in one place */
       /* a statement card is a part card: same look, same controls */
       return '<div class="card set-card set-card-' + (r.kind === "stmt" ? "file stmt" : r.kind) + '">' +
         '<div class="set-line">' +
@@ -791,11 +780,6 @@
             ? '<button class="btn btn-sm btn-ghost" data-act="sets:q" aria-expanded="' + (o.poolOpen ? "true" : "false") + '">' +
               (o.poolOpen ? tr("Hide questions", "اخفي الأسئلة") : tr("Show questions", "اعرض الأسئلة")) + "</button>"
             : "") +
-          (r.kind === "stmt"
-            ? rowFill(r.code)
-            : '<button class="btn btn-sm" data-act="sets:more:' + i + '">' +
-              (whole ? tr("Generate more for the whole curriculum", "ولّد أسئلة أكتر للمنهج كامل")
-                     : tr("Generate more for this part", "ولّد أسئلة أكتر للجزء ده")) + "</button>") +
           (r.kind === "file" || r.kind === "stmt"
             ? '<button class="btn btn-sm btn-ghost" data-act="sets:del:' + i + '" aria-label="' + tr("Delete this set", "احذف المجموعة دي") + '">' + A.icon("trash", 15) + "</button>"
             : "") +
@@ -806,19 +790,25 @@
     var cards = {};
     rows.forEach(function (r, i) { cards[r.key] = cardHtml(r, i); });
     /* Every statement in the outline appears here, not only the ones that hold
-       questions: an empty statement is dimmed, says so, and one tap starts
-       generating for it. The three domain groups are closed by default, so the
-       page stays short even with all 44 inside them. */
+       questions: an empty statement is dimmed, says so, and one tap opens it in
+       «جزء معين». The three domain groups are closed by default, so the page
+       stays short even with all 44 inside them. */
     var statements = (window.TAXONOMY && TAXONOMY.statements) || [];
     var stmtByCode = {};
     rows.forEach(function (r, i) { if (r.kind === "stmt") stmtByCode[r.code] = cardHtml(r, i); });
+    /* an empty statement is not a dead end and not a second generator: the row
+       opens «جزء معين» with that statement already picked, so the count is typed
+       in the one place that generates */
     function emptyCard(st) {
       var name = st.code + " — " + String(st.en || "").replace(/\s+/g, " ").slice(0, 70);
-      return '<div class="card set-card set-card-empty">' +
+      return '<div class="card set-card set-card-empty" data-act="sets:pick:' + A.esc(st.code) + '"' +
+        ' role="button" tabindex="0" aria-label="' +
+        A.esc(tr("Open " + st.code + " in a specific part to generate questions for it",
+                 "افتح " + st.code + " في جزء معين عشان تولّد أسئلة منه")) + '">' +
         '<div class="set-line">' +
           '<div class="set-name" dir="' + A.dirOf(name) + '">' + A.esc(name) + "</div>" +
           '<div class="set-count">' + A.esc(tr("no questions yet", "مفيش أسئلة لسه")) + "</div>" +
-          rowFill(st.code) +
+          '<span class="set-open" aria-hidden="true">' + A.icon("left", 15) + "</span>" +
         "</div></div>";
     }
     var top = [], groups = { personal: [], professional: [], organizational: [] }, other = [];
@@ -1879,6 +1869,16 @@
     }
   });
 
+  /* a row that is a button by role (an empty statement in the library) answers
+     the keyboard the same way a real button does */
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var node = e.target && e.target.closest ? e.target.closest('[role="button"][data-act]') : null;
+    if (!node) return;
+    e.preventDefault();
+    node.click();
+  });
+
   document.addEventListener("click", function (e) {
     var node = e.target.closest("[data-act]");
     if (!node) return;
@@ -1915,15 +1915,20 @@
       setTimeout(fillTick, 300);
       return;
     }
-    if (p[1] === "fillone") {
-      var fo = fillState();
-      var codeOne = p[2] || "";
-      var nO = (one().fillN && one().fillN[codeOne]) || 10;
-      fo.on = true; fo.target = Math.max(1, Math.min(200, nO));
-      fo.scope = "one"; fo.pick = codeOne;
-      fo.idx = 0; fo.done = 0; fo.left = 0; fo.written = 0; fo.fails = 0; fo.note = ""; fo.code = "";
-      fillSave(); A.render();
-      setTimeout(fillTick, 300);
+    /* an empty row in the library opens «جزء معين» on that statement: the count
+       is typed there, in the one place that generates */
+    if (p[1] === "pick") {
+      var pk = p[2] || "";
+      o.kind = "part"; o.scope = "part";
+      o.stmtCode = ""; o.stmtNote = null;
+      o.stmtQ = pk;
+      o.message = "";
+      o.phase = "setup";
+      A.go("builder");
+      setTimeout(function () {
+        var rowEl = document.querySelector(".stmt-row:not([style*='display:none'])");
+        if (rowEl && rowEl.scrollIntoView) rowEl.scrollIntoView({ block: "center" });
+      }, 80);
       return;
     }
     if (p[1] === "fillstop") {
@@ -2021,73 +2026,14 @@
       });
       return;
     }
-    if (p[1] === "more") {
-      if (row.kind === "stmt") {
-        o.stmtCode = row.code;
-        o.kind = "part"; o.scope = "part";
-        o.src = "new"; o.srcTouched = true; o.files = []; o.message = ""; o.phase = "setup";
-        A.go("builder");
-        var putSlice = function (sl) {
-          var hit = null;
-          ((sl && sl.list) || []).forEach(function (x) { if (x.code === row.code) hit = x; });
-          if (!hit || !hit.found || !hit.text) {
-            o.message = { en: "That statement is not in the book, so it cannot be generated from.",
-                          ar: "البيان ده مش موجود في الكتاب، فمينفعش يتولّد منه." };
-            A.render(); return;
-          }
-          o.files = [{ name: row.file, text: hit.text }];
-          A.render();
-        };
-        if (o.slices) { putSlice(o.slices); return; }
-        Shared.bookText().then(function (b) {
-          o.slices = (b && b.text) ? A.bookSlices(b.text) : null;
-          putSlice(o.slices);
-        }).catch(function () { A.render(); });
-        return;
-      }
-      o.kind = isBook ? "curriculum" : "part";
-      o.scope = o.kind === "part" ? "part" : "curriculum";
-      o.src = "new"; o.srcTouched = true; o.files = []; o.message = ""; o.phase = "setup";
-      A.go("builder");
-      if (isBook) {
-        Shared.bookText().then(function (b) {
-          if (b && b.text) { o.files = [{ name: b.name || file, text: b.text }]; }
-          else { o.message = { en: "The book is not in the centre yet.", ar: "المنهج لسه مش في المركز." }; }
-          A.render();
-        });
-        return;
-      }
-      if (window.Archive) {
-        Archive.get(file).then(function (rec) {
-          if (rec && rec.text) o.files = [{ name: rec.name || file, text: rec.text }];
-          else o.message = { en: "Upload that part again to generate more from it.", ar: "ارفع الجزء ده تاني عشان تولّد منه أكتر." };
-          A.render();
-        }).catch(function () { A.render(); });
-      }
-      return;
-    }
+    /* generating more for a set is not offered here: generation lives in one
+       place, and the library carries no button of its own for it */
   });
 
   /* the note is typed freely, so keep it on every keystroke rather than on blur */
   document.addEventListener("input", function (e) {
     var bind = e.target && e.target.getAttribute && e.target.getAttribute("data-bind");
     if (bind === "oneNote") { one().note = e.target.value || ""; return; }
-    if (bind === "fillQ") {
-      var fq = flat(e.target.value || "").toLowerCase();
-      Array.prototype.forEach.call(document.querySelectorAll(".fill-pick .stmt-group"), function (g) {
-        var any = 0;
-        Array.prototype.forEach.call(g.querySelectorAll(".stmt-row"), function (r) {
-          var hay = String(r.getAttribute("data-q") || "");
-          var hit = !fq || hay.indexOf(fq) >= 0;
-          r.style.display = hit ? "" : "none";
-          if (hit) any++;
-        });
-        g.style.display = any ? "" : "none";
-        if (fq) { if (any) g.setAttribute("open", ""); }
-        else g.removeAttribute("open");
-      });
-      return;
-    }
     if (bind === "stmtQ") {
       /* filter the rows in place rather than re-render, so typing never loses
          the caret; a search opens the domain groups that hold a match and
@@ -2120,15 +2066,6 @@
       if (sdig !== e.target.value) e.target.value = sdig;
       var sn = parseInt(sdig, 10);
       one().setWant = (!isNaN(sn) && sn >= 1) ? Math.min(500, sn) : 0;   /* empty means all */
-      return;
-    }
-    if (bind && bind.indexOf("fillN:") === 0) {
-      var codeN = bind.slice(6);
-      var vN = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 3);
-      if (vN !== e.target.value) e.target.value = vN;
-      var nN = parseInt(vN, 10);
-      one().fillN = one().fillN || {};
-      one().fillN[codeN] = (!isNaN(nN) && nN >= 1) ? Math.min(200, nN) : 10;
       return;
     }
     if (bind === "setTimeMin") {

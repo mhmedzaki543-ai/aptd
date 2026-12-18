@@ -860,7 +860,9 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .fill-line b{font-size:13px}
 .fill-num{width:64px;text-align:center;padding-block:5px;font-size:13px}
 .fill-note{margin-block-start:6px}
-/* the fill box's own statement picker, same groups as «جزء معين» */
-/* the number and the button on each statement row */
-.row-fill{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto}
-.row-num{width:52px;text-align:center;padding-block:4px;font-size:12.5px}
+/* an empty statement row opens «جزء معين» on that statement: the arrow is the
+   whole affordance, and there is no number and no button on the row */
+.set-card-empty .set-open{flex:0 0 auto;display:inline-flex;color:var(--muted,#667);margin-inline-start:2px}
+[dir="ltr"] .set-card-empty .set-open svg{transform:scaleX(-1)}   /* the arrow points the way the page reads */
+.set-card-empty:hover .set-open{color:var(--ink,#1c2333)}
+.set-card-empty:focus-visible{outline:2px solid var(--brand,#2b6cb0);outline-offset:2px}

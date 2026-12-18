@@ -2879,16 +2879,26 @@ function check(name, cond, extra) {
       var n = c.querySelector('.set-name').textContent; return /^2\.1\.1 — /.test(n);
     })[0];
     out.stmtCount = stmtCard ? stmtCard.querySelector('.set-count').textContent : '';
-    /* an empty statement is one tap away from being generated */
-    var empty = document.querySelector('.set-card-empty [data-act^="sets:fillone:"]');
-    var emptyCode = empty ? String(empty.getAttribute('data-act') || '').replace('sets:fillone:', '') : '';
+    /* an empty statement carries no number and no generate button of its own,
+       and one tap takes him to «جزء معين» with that statement already picked */
+    var empty = document.querySelector('.set-card-empty');
+    out.pickCode = empty ? String(empty.getAttribute('data-act') || '').replace('sets:pick:', '') : '';
+    out.emptyOwnControls = empty ? empty.querySelectorAll('.row-num, .row-fill, [data-act^="sets:fillone"]').length : -1;
+    out.emptyText = empty ? empty.querySelector('.set-count').textContent : '';
     App.s.one.count = 1;
     if (empty) empty.click();
-    out.fillCode = (App.s.one.fill || {}).pick;
-    out.fillView = App.s.view;
-    out.fillFiles = (App.s.one.fill || {}).target;
-    App.s.one.fill.on = false; App.s.one.fill = null;   /* leave no run going for the next check */
-    for (var k5 = 0; k5 < 120 && App.s.one.phase === 'gen'; k5++) await new Promise(function (r) { setTimeout(r, 100); });
+    out.pickView = App.s.view;
+    out.pickKind = App.s.one.kind;
+    out.pickQ = App.s.one.stmtQ;
+    var visRows = Array.prototype.filter.call(document.querySelectorAll('.stmt-row'), function (r) {
+      return r.style.display !== 'none';
+    });
+    out.pickRows = visRows.length;
+    out.pickRowCode = visRows.length ? visRows[0].querySelector('.stmt-code').textContent : '';
+    out.pickGenBtn = visRows.length ? !!visRows[0].querySelector('[data-act^="one:stmt:"]') : false;
+    out.pickGroupsOpen = document.querySelectorAll('.stmt-group[open]').length;
+    out.pickKey = document.getElementById('stmtQ') ? document.getElementById('stmtQ').value : '';
+    App.s.one.stmtQ = ''; App.go('sets');
     Bank.clear();
     try { localStorage.removeItem('aptd.book.name.v1'); } catch(e) {}
     return out;
@@ -2922,10 +2932,13 @@ function check(name, cond, extra) {
     stmtRun.bookHidden === true, stmtRun);
   check("the library groups the cards under the three domains, and a card made later lands in its place",
     stmtRun.headsOk === true && stmtRun.lateOrder === '1.2.1,1.3.1,2.1.1,3.1.2,Notes', stmtRun);
-  check("the library lists all 44 statements, closed under three headings, and an empty one fills on tap",
+  check("the library lists all 44 statements, closed under three headings, and an empty row opens «جزء معين» on it",
     stmtRun.emptyCards === 40 && stmtRun.groupCount === 4 && stmtRun.groupOpen === 1 &&
     /2 of 9 have questions/.test(stmtRun.personalHead) &&
-    stmtRun.fillCode === '1.1.5' && stmtRun.fillView === 'sets' && stmtRun.fillFiles === 10, stmtRun);
+    stmtRun.pickCode === '1.1.5' && stmtRun.emptyOwnControls === 0 &&
+    stmtRun.pickView === 'builder' && stmtRun.pickKind === 'part' && stmtRun.pickQ === '1.1.5' &&
+    stmtRun.pickKey === '1.1.5' && stmtRun.pickRows === 1 && stmtRun.pickRowCode === '1.1.5' &&
+    stmtRun.pickGenBtn === true && stmtRun.pickGroupsOpen === 1, stmtRun);
   check("a stored part folds into its statement card, and nothing of his is deleted",
     stmtRun.oldKept === 2 && stmtRun.oldCard === false && /^3 /.test(stmtRun.stmtCount), stmtRun);
 
@@ -2965,29 +2978,23 @@ function check(name, cond, extra) {
       return new Promise(function (r) { setTimeout(function () { r({ ok:true, text: function () { return Promise.resolve(body); } }); }, 20); });
     };
     App.s.one.phase = 'setup'; App.go('sets'); App.render();
-    /* no big fill card: one small line, and a number and a button on every row */
+    /* the library carries no number and no generate button on any row: one
+       line above the groups is the whole of its generation */
     out.bigCard = !!document.querySelector('.fill-box .seg');
     out.lineInput = !!document.getElementById('fillAllN');
     out.lineBtn = !!document.querySelector('[data-act="sets:fillall"]');
-    out.rowNums = document.querySelectorAll('.set-card .row-num').length;
-    out.rowBtns = document.querySelectorAll('[data-act^="sets:fillone:"]').length;
-    /* one row's number, then fill that row only */
-    var rowInp = document.querySelector('[data-bind="fillN:1.2.1"]');
-    if (rowInp) { rowInp.value = '2'; rowInp.dispatchEvent(new Event('input', { bubbles: true })); }
-    out.rowValue = (App.s.one.fillN || {})['1.2.1'];
-    var oneBtn = document.querySelector('[data-act="sets:fillone:1.2.1"]');
-    if (oneBtn) oneBtn.click();
-    await new Promise(function (r) { setTimeout(r, 2200); });
-    var f = App.s.one.fill || {};
-    out.oneOn = f.on; out.onePick = f.pick; out.oneTarget = f.target; out.oneIdx = f.idx;
-    out.oneWritten = f.written; out.oneDone = f.note === 'done';
-    var stop = document.querySelector('[data-act="sets:fillstop"]');
-    out.hadStop = !!stop;
-    if (stop) stop.click();
-    await new Promise(function (r) { setTimeout(r, 250); });
-    out.stopped = !(App.s.one.fill || {}).on;
-    /* and the one line above the groups fills everything */
-    App.s.one.fill.on = false; App.render();
+    out.lineCount = document.querySelectorAll('.fill-box .fill-line').length;
+    out.rowNums = document.querySelectorAll('.row-num, .row-fill').length;
+    out.rowBtns = document.querySelectorAll('[data-act^="sets:fillone"]').length;
+    out.genInRows = document.querySelectorAll('.set-group [data-act^="sets:fillall"], .set-group .fill-num').length;
+    out.numbersOnPage = document.querySelectorAll('.set-group input[type="text"]').length;
+    /* the only number outside the settings box is the one on the fill line */
+    out.fillInputs = document.querySelectorAll('#fillAllN').length;
+    /* an empty statement row is a way in, not a generator */
+    out.emptyRows = document.querySelectorAll('.set-card-empty[data-act^="sets:pick:"]').length;
+    /* and no card carries a generate button of its own either */
+    out.cardGen = document.querySelectorAll('.set-card [data-act^="sets:more"]').length;
+    out.fillBtns = document.querySelectorAll('[data-act="sets:fillall"]').length;
     var allInp = document.getElementById('fillAllN');
     if (allInp) allInp.value = '1';
     document.querySelector('[data-act="sets:fillall"]').click();
@@ -3002,13 +3009,11 @@ function check(name, cond, extra) {
     Bank.clear();
     return out;
   })()`);
-  check("the fill lives on the rows: a number and a button on every statement, and one line above for all of them",
+  check("the library has one generation control: the line above the groups, and no number on any row",
     fillAllRun.bigCard === false && fillAllRun.lineInput === true && fillAllRun.lineBtn === true &&
-    fillAllRun.rowNums >= 44 && fillAllRun.rowBtns >= 44 && fillAllRun.rowValue === 2, fillAllRun);
-  check("a row's fill tops that statement only, to the number typed on the row",
-    fillAllRun.onePick === '1.2.1' && fillAllRun.oneTarget === 2 &&
-    fillAllRun.oneDone === true && fillAllRun.oneWritten >= 1 &&
-    fillAllRun.stopped === true, fillAllRun);
+    fillAllRun.lineCount === 1 && fillAllRun.rowNums === 0 && fillAllRun.rowBtns === 0 &&
+    fillAllRun.genInRows === 0 && fillAllRun.numbersOnPage === 0 && fillAllRun.fillInputs === 1 &&
+    fillAllRun.emptyRows >= 40 && fillAllRun.cardGen === 0 && fillAllRun.fillBtns === 1, fillAllRun);
   check("the line above the groups fills every statement from one place",
     fillAllRun.allOn === true && fillAllRun.allScope === 'all' && fillAllRun.allIdx >= 2 &&
     fillAllRun.allWritten >= 2 && fillAllRun.progress === true, fillAllRun);
