@@ -412,7 +412,7 @@ function check(name, cond, extra) {
   // --- saved sources: a list with counts, and one part of one file ---
   const srcRun = await evalJs(`(function(){
     try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
-    function it(file, part, stem, n){ return {file:file, part:part, partTotal:2, stem:stem, options:['First option text','Second option text','Third option text','Fourth option text'], answer:0, why:['It fits the material','It misses the point','It is too early','It is unrelated'], concept:'A concept sentence long enough to pass the format check.', keys:[{term:'a', gloss:'the meaning of a in this situation'},{term:'b', gloss:'the meaning of b in this situation'},{term:'c', gloss:'the meaning of c in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}], domain:'professional', stmt:'2.1.'+n, tip:'When the situation names a performance gap, check the cause before choosing any solution.'}; }
+    function it(file, part, stem, n){ return {file:file, part:part, partTotal:2, stem:stem, options:['First option text','Second option text','Third option text','Fourth option text'], answer:0, why:['It fits the material','It misses the point','It is too early','It is unrelated'], concept:'A concept sentence long enough to pass the format check.', keys:[{term:'a', gloss:'the meaning of a in this situation'},{term:'b', gloss:'the meaning of b in this situation'},{term:'c', gloss:'the meaning of c in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}], domain:'professional', stmt:'', tip:'When the situation names a performance gap, check the cause before choosing any solution.'}; }
     Bank.add([
       it('curriculum-book.pdf',1,'Which part of the handbook opens the needs assessment chapter?',0),
       it('a.pdf',1,'Which step comes first when a team scopes a new learning need in practice?',1),
@@ -2845,25 +2845,49 @@ function check(name, cond, extra) {
        the statement cards are ordinary part cards, as they are for him */
     try { localStorage.setItem('aptd.book.name.v1','TDBoK-assigned.pdf'); } catch(e){}
     Bank.add([mk('b1','TDBoK-assigned.pdf'), mk('b2','TDBoK-assigned.pdf')], 'medium');
-    Bank.add([mk('o1','3.1.2 — Organizational one')], 'medium');
+    Bank.add([mk('o1','3.1.2 — Organizational one','3.1.2')], 'medium');
     /* a stored part from before the statements: its questions were written for
        one statement, so they show on that statement's card, none deleted */
     Bank.add([mk('old1','Old part.pdf'), mk('old2','Old part.pdf')], 'medium');
     /* a part whose questions belong to no single statement keeps its own card */
     Bank.add([mk('mix1','Mixed.pdf','1.3.1'), mk('mix2','Mixed.pdf','3.1.2')], 'medium');
-    Bank.add([mk('p1','1.2.1 — Personal one')], 'medium');
+    Bank.add([mk('p1','1.2.1 — Personal one','1.2.1')], 'medium');
     Bank.add([mk('r1','2.1.1 — Professional one')], 'medium');
     Bank.add([mk('n1','Notes.pdf','none')], 'medium');   /* belongs to no statement: keeps its card */
     App.s.one.phase = 'setup'; App.s.one.setSel = {};
     App.go('sets'); App.render();
     out.cardOrder = Array.prototype.map.call(document.querySelectorAll('.set-card-file .set-name'), function (x) { return x.textContent; }).join(' | ');
     out.bookHidden = document.querySelectorAll('.set-card-file .set-name').length === 5;
+    out.mixedFiled = Array.prototype.some.call(document.querySelectorAll('.set-card-file .set-name'), function (x) { return x.textContent === 'Mixed.pdf'; }) === false;
+    /* the same three headings as the picker, and a card made later lands in its place */
+    out.headsOk = (function () {
+      var heads = Array.prototype.map.call(document.querySelectorAll('.set-group-head b'), function (x) { return x.textContent; });
+      return heads.length === 4 && heads[0] === Engine.domainName('personal') &&
+        heads[1] === Engine.domainName('professional') && heads[2] === Engine.domainName('organizational');
+    })();
+    Bank.add([mk('late1','1.3.1 — Added later','1.3.1')], 'medium');
+    App.render();
+    out.lateOrder = Array.prototype.map.call(document.querySelectorAll('.set-card-file .set-name'), function (x) {
+      return x.textContent.slice(0, 5); }).join(',');
+    out.emptyCards = document.querySelectorAll('.set-card-empty').length;
+    out.groupCount = document.querySelectorAll('.set-group').length;
+    out.groupOpen = document.querySelectorAll('.set-group[open]').length;
+    out.personalHead = (document.querySelector('.set-group .set-group-head') || {}).textContent || '';
     out.oldKept = Bank.items().filter(function (q) { return q.file === 'Old part.pdf'; }).length;
     out.oldCard = Array.prototype.some.call(document.querySelectorAll('.set-card-file .set-name'), function (x) { return x.textContent === 'Old part.pdf'; });
     var stmtCard = Array.prototype.filter.call(document.querySelectorAll('.set-card-file'), function (c) {
       var n = c.querySelector('.set-name').textContent; return /^2\.1\.1 — /.test(n);
     })[0];
     out.stmtCount = stmtCard ? stmtCard.querySelector('.set-count').textContent : '';
+    /* an empty statement is one tap away from being filled */
+    var empty = document.querySelector('.set-card-empty');
+    var emptyCode = empty ? String(empty.getAttribute('data-act') || '').replace('one:stmt:', '') : '';
+    App.s.one.count = 1;
+    if (empty) empty.click();
+    out.fillCode = App.s.one.stmtCode;
+    out.fillView = App.s.view;
+    out.fillFiles = (App.s.one.files || []).map(function (f) { return f.name; }).join(' + ');
+    for (var k5 = 0; k5 < 120 && App.s.one.phase === 'gen'; k5++) await new Promise(function (r) { setTimeout(r, 100); });
     Bank.clear();
     try { localStorage.removeItem('aptd.book.name.v1'); } catch(e) {}
     return out;
@@ -2893,10 +2917,69 @@ function check(name, cond, extra) {
     stmtRun.thinRows === 3 && stmtRun.thinCount === 2 && stmtRun.thinMsg === true &&
     stmtRun.thinShown === true, stmtRun);
   check("the library lists the statement cards in outline order, then the rest",
-    /^1\.2\.1 — [^|]+ \| 2\.1\.1 — [^|]+ \| 3\.1\.2 — [^|]+ \| Mixed\.pdf \| Notes\.pdf$/.test(stmtRun.cardOrder) &&
+    /^1\.2\.1 — [^|]+ \| 1\.3\.1 — [^|]+ \| 2\.1\.1 — [^|]+ \| 3\.1\.2 — [^|]+ \| Notes\.pdf$/.test(stmtRun.cardOrder) &&
     stmtRun.bookHidden === true, stmtRun);
+  check("the library groups the cards under the three domains, and a card made later lands in its place",
+    stmtRun.headsOk === true && stmtRun.lateOrder === '1.2.1,1.3.1,2.1.1,3.1.2,Notes', stmtRun);
+  check("the library lists all 44 statements, closed under three headings, and an empty one fills on tap",
+    stmtRun.emptyCards === 40 && stmtRun.groupCount === 4 && stmtRun.groupOpen === 1 &&
+    /2 of 9 have questions/.test(stmtRun.personalHead) &&
+    stmtRun.fillCode === '1.1.5' && stmtRun.fillView === 'builder' && /^1\.1\.5 — /.test(stmtRun.fillFiles), stmtRun);
   check("a stored part folds into its statement card, and nothing of his is deleted",
     stmtRun.oldKept === 2 && stmtRun.oldCard === false && /^3 /.test(stmtRun.stmtCount), stmtRun);
+
+  /* --- the matcher against text shaped like the browser's own PDF extraction --- */
+  const roughRun = await evalJs(`(function(){
+    var st = window.TAXONOMY.statements || [];
+    var NB = String.fromCharCode(160), FF = String.fromCharCode(12), NL = String.fromCharCode(10);
+    var FI = String.fromCharCode(0xFB01);
+    var lines = ['Contents'];
+    st.forEach(function (r, i) { lines.push((10 + i) + ' ' + r.code + ' — ' + r.en + ' ' + (20 + i)); });
+    lines.push('Chapter 1');
+    st.forEach(function (r, i) {
+      var code = r.code;
+      if (i % 9 === 0) code = code.slice(0, -1) + NL + code.slice(-1);      /* a code split across a line */
+      lines.push((i % 7 === 0 ? FF : '') + code + NB + NB + r.en.replace(/fi/g, FI));
+      lines.push('The handbook sentence for this statement, hyphenated at the end of a line inter-' + NL + 'national in scope.');
+      if (i === 3) lines.push('See [See 3.3.5.3] for the related statement, which is not a heading.');
+    });
+    var sl = App.bookSlices(lines.join(NL));
+    var by = {};
+    sl.list.forEach(function (r) { by[r.code] = r; });
+    var cross = sl.list.filter(function (r) { return r.found && r.text.indexOf('See [See 3.3.5.3]') === 0; }).length;
+    var contents = sl.list.filter(function (r) { return r.found && r.text.indexOf('Contents') >= 0; }).length;
+    var hyphen = sl.list.filter(function (r) { return r.found && r.text.indexOf('inter-national') >= 0; }).length;
+    return { found: sl.found, total: sl.total, missing: sl.missing.slice(0, 6).join(','),
+             cross: cross, contents: contents, hyphen: hyphen, why: JSON.stringify(sl.why) };
+  })()`);
+  check("the matcher cuts all 44 out of text shaped like the browser's extraction",
+    roughRun.found === 44 && roughRun.cross === 0 && roughRun.contents === 0 && roughRun.hyphen === 0, roughRun);
+
+  /* --- a statement that cannot be cut says which kind of failure it is --- */
+  const whyRun = await evalJs(`(function(){
+    var st = window.TAXONOMY.statements || [];
+    var NL = String.fromCharCode(10);
+    var lines = ['Contents'];
+    st.forEach(function (r, i) {
+      if (i === 0) return;                                   /* absent from the text entirely */
+      lines.push((10 + i) + ' ' + r.code + ' — ' + r.en + ' ' + (20 + i));
+    });
+    lines.push('Chapter 1');
+    /* every statement is a heading except the first two */
+    st.forEach(function (r, i) {
+      if (i < 2) return;
+      lines.push(r.code + ' ' + r.en);
+      lines.push('The handbook sentence for this statement in plain words about the work.');
+    });
+    /* the second one is only ever mentioned inside a paragraph, in the body */
+    lines.push('Somewhere in a paragraph the code ' + st[1].code + ' is mentioned inline.');
+    var sl = App.bookSlices(lines.join(NL));
+    var by = {};
+    sl.list.forEach(function (r) { by[r.code] = r; });
+    return { found: sl.found, a: (by[st[0].code] || {}).why, b: (by[st[1].code] || {}).why };
+  })()`);
+  check("a statement that cannot be cut says whether the code is missing, on the contents page, or not a heading",
+    whyRun.found === 42 && whyRun.a === 'absent' && whyRun.b === 'inline', whyRun);
 
   /* --- ticking several cards and sitting one exam across them, the assistant
      answering with his own key, and the sounds --- */

@@ -467,20 +467,20 @@
     function stmtName(code) {
       return code + " — " + String(titleOf[code] || "").replace(/\s+/g, " ").slice(0, 70);
     }
-    /* which statement a stored part belongs to, if any: by its own name when
-       the name carries a code, otherwise by the statement its questions were
-       written for. A part that maps to nothing keeps its own card. */
-    function codeOfFile(f, items) {
-      var m = String(f || "").match(/^(\d+(?:\.\d+)+)\s*[\u2014\u2013-]/);
-      if (m && idx[m[1]] != null) return m[1];
-      var only = "";
+    /* which statement a stored part belongs to, if any. It is decided by the
+       statement codes inside its own questions, never by its file name: a card
+       whose questions mostly carry one code belongs under that statement, and
+       only a card whose questions carry no code at all stays unclassified. */
+    function codeOfFile(items) {
+      var tally = {}, best = "", n = 0;
       (items || []).forEach(function (q) {
         var c = String((q && q.stmt) || "");
         if (!c || idx[c] == null) return;
-        if (!only) only = c;
-        else if (only !== c) only = "-";
+        tally[c] = (tally[c] || 0) + 1;
+        n++;
+        if (tally[c] > (tally[best] || 0)) best = c;
       });
-      return only && only !== "-" ? only : "";
+      return (best && tally[best] * 2 >= n) ? best : "";
     }
     var groups = {}, order = [];
     (window.Bank ? Bank.items() : []).forEach(function (q) {
@@ -494,7 +494,7 @@
     var stmtRows = {}, loose = [];
     order.forEach(function (f) {
       var g = groups[f];
-      var code = codeOfFile(f, g.items);
+      var code = codeOfFile(g.items);
       if (!code) { loose.push(g); return; }
       var row = stmtRows[code] ||
         (stmtRows[code] = { key: "stmt:" + code, kind: "stmt", code: code, file: stmtName(code), count: 0, files: [] });
@@ -607,12 +607,22 @@
         if (pending && pending.then) pending.then(function () { repaintQuiet(); }).catch(function () {});
       } catch (e) {}
     }
+    /* the library lists every statement, so it needs the book's slices here
+       too: an empty statement is filled from this page */
+    if (!o.slices && !o.slicesLoading && window.Shared && Shared.bookText) {
+      o.slicesLoading = true;
+      Shared.bookText().then(function (b) {
+        o.slices = (b && b.text) ? A.bookSlices(b.text) : { list: [], missing: [], found: 0, total: 0 };
+        o.slicesLoading = false;
+        repaintQuiet();
+      }).catch(function () { o.slicesLoading = false; });
+    }
     var rows = setRows();
     /* the delete inside the pool is the owner's, and only his: a member never
        sees the list at all, even on a device the owner has used */
     var owner = !!(window.Shared && Shared.isAdmin && Shared.isAdmin());
     o.setOrder = rows.map(function (r) { return r.key; });
-    var cards = rows.map(function (r, i) {
+    function cardHtml(r, i) {
       var name = setName(r);
       var whole = r.kind === "mine" || r.kind === "shared";
       /* a statement card is a part card: same look, same controls */
@@ -639,14 +649,64 @@
         "</div>" +
         (r.kind === "shared" && owner && o.poolOpen ? poolQuestions(o) : "") +
         "</div>";
-    }).join("");
+    }
+    var cards = {};
+    rows.forEach(function (r, i) { cards[r.key] = cardHtml(r, i); });
+    /* Every statement in the outline appears here, not only the ones that hold
+       questions: an empty statement is dimmed, says so, and one tap starts
+       generating for it. The three domain groups are closed by default, so the
+       page stays short even with all 44 inside them. */
+    var statements = (window.TAXONOMY && TAXONOMY.statements) || [];
+    var stmtByCode = {};
+    rows.forEach(function (r, i) { if (r.kind === "stmt") stmtByCode[r.code] = cardHtml(r, i); });
+    function emptyCard(st) {
+      var name = st.code + " — " + String(st.en || "").replace(/\s+/g, " ").slice(0, 70);
+      return '<div class="card set-card set-card-empty" data-act="one:stmt:' + A.esc(st.code) + '" title="' +
+          A.esc(tr("Generate questions for this statement", "ولّد أسئلة للبيان ده")) + '">' +
+        '<div class="set-line">' +
+          '<div class="set-name" dir="' + A.dirOf(name) + '">' + A.esc(name) + "</div>" +
+          '<div class="set-count">' + A.esc(tr("no questions yet", "مفيش أسئلة لسه")) + "</div>" +
+          '<span class="btn btn-sm btn-ghost">' + A.icon("plus", 13) + " " +
+            A.esc(tr("Generate", "ولّد")) + "</span>" +
+        "</div></div>";
+    }
+    var top = [], groups = { personal: [], professional: [], organizational: [] }, other = [];
+    rows.forEach(function (r) {
+      if (r.kind === "mine" || r.kind === "shared") { top.push(r); return; }
+      if (r.kind === "stmt") return;               /* placed with its statement below */
+      other.push(r);
+    });
+    statements.forEach(function (st) {
+      var g = groups[st.domain];
+      if (g) g.push(st);
+    });
+    function section(title, body, ready, total, open) {
+      if (!total) return "";
+      var count = ready + " " + tr("of", "من") + " " + total + " " + tr("have questions", "عندها أسئلة");
+      return '<details class="set-group"' + (open ? " open" : "") + '><summary class="set-group-head">' +
+        "<b>" + A.esc(title) + '</b><span class="tiny muted">' + A.esc(count) + "</span></summary>" +
+        '<div class="stack">' + body + "</div></details>";
+    }
+    function domSection(dom) {
+      var list = groups[dom] || [];
+      var ready = list.filter(function (st) { return !!stmtByCode[st.code]; }).length;
+      var body = list.map(function (st) {
+        return stmtByCode[st.code] || emptyCard(st);
+      }).join("");
+      return section(Engine.domainName(dom), body, ready, list.length, false);
+    }
+    var otherBody = other.map(function (r) { return cards[r.key]; }).join("");
+    var grouped =
+      top.map(function (r) { return cards[r.key]; }).join("") +
+      STMT_DOMAINS.map(domSection).join("") +
+      section(tr("Not tied to a statement", "مش مرتبطة ببيان"), otherBody, other.length, other.length, true);
     return '<div class="page-head"><div><h1>' + tr("Library", "المكتبة") + "</h1>" +
         '<p>' + tr("Every set you generated, ready to sit. Nothing here is shared with anyone.",
                    "كل مجموعة ولّدتها، جاهزة تمتحن فيها. مفيش حاجة هنا بتتشارك مع حد.") + "</p></div>" +
         '<button class="btn btn-primary" data-act="nav:builder">' + A.icon("plus") + " " + tr("New exam", "اختبار جديد") + "</button></div>" +
       setBox(o) +
       (rows.length
-        ? '<div class="stack">' + cards + "</div>"
+        ? '<div class="stack">' + grouped + "</div>"
         : '<div class="card"><div class="empty"><b>' + tr("Nothing generated yet.", "مفيش حاجة اتولدت لسه.") + "</b>" +
           '<p class="small muted">' + tr("Upload a part, or generate from the whole curriculum, and it appears here.",
                                           "ارفع جزء، أو ولّد من المنهج كامل، وهيظهر هنا.") + "</p>" +
@@ -916,51 +976,118 @@
   function normBook(t) {
     return String(t || "")
       .replace(/\r\n?/g, "\n")
+      /* form feeds and control characters sit in front of some headings */
       .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
-      .replace(/[ \t\u00A0]+/g, " ");
+      /* the browser's own extraction uses no-break spaces and zero-width marks */
+      .replace(/[\u00A0\u2007\u202F\u2009\u2028]/g, " ")
+      .replace(/[\u200B-\u200D\uFEFF]/g, "")
+      /* ligatures, which some extractions keep as one glyph */
+      .replace(/\uFB00/g, "ff").replace(/\uFB01/g, "fi").replace(/\uFB02/g, "fl")
+      .replace(/\uFB03/g, "ffi").replace(/\uFB04/g, "ffl")
+      /* a word hyphenated across a line end, and a code split across one */
+      .replace(/([A-Za-z])-\n\s*([a-z])/g, "$1$2")
+      .replace(/(\d+(?:\.\d+)*\.)\n\s*(\d)/g, "$1$2")
+      .replace(/[ \t]{2,}/g, " ");
   }
   function flat(t) {
     return String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
   }
+  function codeRe(code) {
+    return new RegExp("(^|[^0-9.])" + String(code).replace(/\./g, "\\.") + "(?![0-9])");
+  }
+  /* The book cut into the 44 outline statements, on this device.
+     The handbook prints each statement as a heading: the code at the start of a
+     line, then its own sentence. What arrives from the browser's PDF reader is
+     rougher than a clean text file, so the heading is matched as a code at the
+     start of a line rather than by the sentence after it, and three things are
+     handled: no-break spaces and ligatures, a code split across a line break,
+     and the contents pages at the front, which list every code with a dash.
+     A cross-reference like "[See 3.3.5.3]" never starts a line, so it never
+     starts a slice. */
   A.bookSlices = function (text) {
     var body = normBook(text);
     var rows = (window.TAXONOMY && TAXONOMY.statements) || [];
-    var found = [];
-    rows.forEach(function (st) {
-      var code = String(st.code || "");
-      if (!code) return;
-      var head = flat(st.en || "").slice(0, 48);
-      var from = 0, at = -1;
-      while (from < body.length) {
-        var i = body.indexOf(code, from);
-        if (i < 0) break;
-        var next = body.slice(i + code.length, i + code.length + 2);
-        var before = body.slice(Math.max(0, i - 40), i);
-        var dashAfter = /^\s*[\u2014\u2013-]/.test(next);         /* a contents entry */
-        var inBracket = /\[[^\]]*$/.test(before);                  /* a cross-reference */
-        var tail = flat(body.slice(i + code.length, i + code.length + 180));
-        var sentenceOk = !head || tail.indexOf(head) >= 0;
-        if (!dashAfter && !inBracket && sentenceOk) { at = i; break; }
-        from = i + code.length;
+    var known = {};
+    rows.forEach(function (st) { known[st.code] = st; });
+
+    var lines = [], pos = 0;
+    body.split("\n").forEach(function (ln) { lines.push({ text: ln, at: pos }); pos += ln.length + 1; });
+
+    /* a heading is a line that opens with a known code and carries its sentence
+       either on the same line or on the next one; a contents entry is the same
+       code followed by a dash, and a bare code with nothing after it is not a
+       heading at all */
+    function headAt(k) {
+      var ln = String(lines[k] ? lines[k].text : "");
+      var cands = [ln];
+      var nxtLine = String(lines[k + 1] ? lines[k + 1].text : "").trim();
+      /* the reader sometimes breaks a code across two lines, anywhere in it.
+         Only when the line holds nothing but the fragment, or a heading that
+         really says 2.2.1 would be read as the longer 2.2.13 below it. */
+      if (/^\s*\d{1,2}(?:\.\d{1,2}){1,2}\.?\s*$/.test(ln) && /^\d/.test(nxtLine)) {
+        cands.push(ln + nxtLine);
       }
-      if (at >= 0) found.push({ code: code, title: st.en || "", at: at, lang: "en" });
-    });
+      var m = null, used = ln, bestLen = 0;
+      for (var ci = 0; ci < cands.length; ci++) {
+        var mm = cands[ci].match(/^\s*(\d{1,2}(?:\.\d{1,2}){2})\.?(?=\s|$)/);
+        if (mm && known[mm[1]] && mm[1].length > bestLen) { m = mm; used = cands[ci]; bestLen = mm[1].length; }
+      }
+      if (!m) return null;
+      var rest = String(used).slice(m[0].length).trim();
+      if (/^[\u2014\u2013-]/.test(rest)) return null;
+      if (rest.length < 12) {
+        var nxt = lines[k + 1] ? String(lines[k + 1].text).trim() : "";
+        if (nxt.length < 12 || /^[\u2014\u2013-]/.test(nxt)) return null;
+      }
+      return { code: m[1] };
+    }
+
+    /* everything before the first real heading is front matter: the contents */
+    var firstHead = -1;
+    for (var i = 0; i < lines.length; i++) { if (headAt(i)) { firstHead = i; break; } }
+    if (firstHead < 0) firstHead = 0;
+
+    var found = [], seen = {};
+    for (var k = firstHead; k < lines.length; k++) {
+      var h = headAt(k);
+      if (!h || seen[h.code]) continue;
+      seen[h.code] = 1;
+      found.push({ code: h.code, at: lines[k].at });
+    }
     found.sort(function (a, b) { return a.at - b.at; });
+
+    /* why a statement could not be cut, in words he can act on */
+    var why = {};
+    rows.forEach(function (st) {
+      if (seen[st.code]) return;
+      if (!codeRe(st.code).test(body)) { why[st.code] = "absent"; return; }
+      var onlyContents = true, anywhereHeading = false;
+      for (var j = 0; j < lines.length; j++) {
+        if (String(lines[j].text).indexOf(st.code) < 0) continue;
+        var hh = headAt(j);
+        if (hh && hh.code === st.code) anywhereHeading = true;
+        if (j >= firstHead) onlyContents = false;
+      }
+      why[st.code] = anywhereHeading ? "twice" : (onlyContents ? "contents" : "inline");
+    });
+
     var list = rows.map(function (st) {
       var hit = null;
       found.forEach(function (f) { if (f.code === st.code) hit = f; });
       return { code: st.code, title: st.en || "", ar: st.ar || "", domain: st.domain || "",
-               found: !!hit, at: hit ? hit.at : -1, text: "", chars: 0 };
+               found: !!hit, at: hit ? hit.at : -1, text: "", chars: 0, why: why[st.code] || "" };
     });
-    /* each slice runs to the next statement that was found, in book order */
-    found.forEach(function (f, k) {
-      var end = k + 1 < found.length ? found[k + 1].at : body.length;
-      var row = null;
-      list.forEach(function (r) { if (r.code === f.code) row = r; });
-      if (row) { row.text = body.slice(f.at, end).trim(); row.chars = row.text.length; }
+    /* each slice runs to the next heading in the document, in book order */
+    found.forEach(function (f, idx2) {
+      var end = idx2 + 1 < found.length ? found[idx2 + 1].at : body.length;
+      list.forEach(function (r) {
+        if (r.code !== f.code) return;
+        r.text = body.slice(f.at, end).trim();
+        r.chars = r.text.length;
+      });
     });
     var missing = list.filter(function (r) { return !r.found; }).map(function (r) { return r.code; });
-    return { list: list, missing: missing, found: list.length - missing.length, total: list.length };
+    return { list: list, missing: missing, found: list.length - missing.length, total: list.length, why: why };
   };
 
   /* «جزء معين» also offers the book's own 44 statements, so a part can be a
@@ -1008,6 +1135,15 @@
         if (r.found) ready++;
         var hit = stmtMatch(r, q);
         if (hit && q) open = true;
+        var whyLine = "";
+        if (!r.found) {
+          var w = r.why;
+          whyLine = '<span class="stmt-why tiny muted" dir="auto">' + A.esc(
+            w === "absent" ? tr("the code is not in the file's text at all", "الكود مش موجود في نص الملف خالص")
+            : w === "contents" ? tr("it appears only on the contents page", "بيظهر في صفحة المحتويات بس")
+            : w === "twice" ? tr("it appears more than once, but never as a heading", "بيظهر أكتر من مرة، بس مش كعنوان")
+            : tr("it appears in the text, but not as a heading", "بيظهر في النص، بس مش كعنوان")) + "</span>";
+        }
         var thin = r.found && r.chars > 0 && r.chars < STMT_THIN;
         var note = thin
           ? '<span class="stmt-size tiny muted" dir="auto">' + A.esc(tr(r.chars + " characters · up to " + stmtCap(r.chars) + " questions",
@@ -1016,7 +1152,7 @@
         return '<div class="stmt-row' + (r.found ? "" : " is-missing") + '"' +
           (hit ? "" : ' style="display:none"') + ' data-q="' + A.esc(stmtHay(r).toLowerCase()) + '">' +
           '<span class="stmt-code" dir="ltr">' + A.esc(r.code) + "</span>" +
-          '<span class="stmt-name" dir="' + A.dirOf(r.title) + '">' + A.esc(r.title) + note + "</span>" +
+          '<span class="stmt-name" dir="' + A.dirOf(r.title) + '">' + A.esc(r.title) + note + whyLine + "</span>" +
           (r.found
             ? '<button class="btn btn-sm" data-act="one:stmt:' + A.esc(r.code) + '">' + tr("Generate from this", "ولّد من البيان ده") + "</button>"
             : '<span class="badge warn tiny">' + tr("not in the book", "مش موجود في الكتاب") + "</span>") +
@@ -1039,7 +1175,9 @@
           : "") +
         (sl.missing.length
           ? '<div class="tiny muted stmt-missing">' + tr("Not found in this book: " + sl.missing.join(", "),
-                                                         "مش موجودين في الكتاب ده: " + sl.missing.join(", ")) + "</div>"
+                                                         "مش موجودين في الكتاب ده: " + sl.missing.join(", ")) +
+            '<button class="btn btn-sm btn-ghost" data-act="one:stmtreport">' +
+              tr("Copy a report on the missing ones", "انسخ تقرير بالبيانات الناقصة") + "</button></div>"
           : "") +
         '<div class="stmt-groups">' + groups + "</div></div>";
   }
@@ -1504,7 +1642,29 @@
         o.message = { en: "Add your Gemini key first.", ar: "ضيف مفتاح Gemini الأول." };
         paint(); return;
       }
+      if (s.view !== "builder") A.go("builder");
       A.oneStart();
+      return;
+    }
+    /* the evidence, in his hand: which codes are missing, why, and the text
+       around each one, so the matcher can be fixed against his own file */
+    if (p[1] === "stmtreport") {
+      Shared.bookText().then(function (b) {
+        var txt = (b && b.text) || "";
+        var sl = A.bookSlices(txt);
+        var out = [];
+        sl.missing.forEach(function (code) {
+          var row = null;
+          sl.list.forEach(function (r) { if (r.code === code) row = r; });
+          var at = txt.indexOf(code);
+          var snip = at < 0 ? "not in the text" : txt.slice(Math.max(0, at - 40), at + code.length + 40).replace(/\s+/g, " ");
+          out.push(code + " | " + ((row && row.why) || "absent") + " | " + snip);
+        });
+        var report = "APTD statements: " + sl.missing.length + " of " + sl.total + " not cut" +
+          "\n" + out.join("\n");
+        try { navigator.clipboard.writeText(report); A.toast(tr("Copied.", "اتنسخ.")); }
+        catch (e) { A.toast(report.slice(0, 140)); }
+      }).catch(function () { A.toast(tr("Could not read the book.", "مقدرتش أقرأ الكتاب.")); });
       return;
     }
     if (p[1] === "book") {

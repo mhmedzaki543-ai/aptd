@@ -829,3 +829,27 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .stmt-group .stmt-rows{max-height:none;overflow:visible;margin-block-start:2px}
 .stmt-group .stmt-row:last-child{border-block-end:0}
 .stmt-size{display:block;margin-block-start:2px;font-size:11.5px}
+
+/* المكتبة grouped by domain, the same headings as «جزء معين» */
+.set-group{margin-block-start:14px;border-block-start:1px solid var(--line,#eef0f5);padding-block-start:10px}
+.set-group:first-child{border-block-start:0;padding-block-start:0}
+.set-group-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:6px 2px;
+  cursor:pointer;list-style:none;margin-block-end:8px}
+.set-group-head::-webkit-details-marker{display:none}
+.set-group-head b{font-size:13.5px;font-weight:700;color:var(--ink,#1c2333)}
+.set-group-head::after{content:"";flex:0 0 auto;width:7px;height:7px;border-inline-end:1.6px solid var(--muted,#667);
+  border-block-end:1.6px solid var(--muted,#667);transform:rotate(45deg);transition:transform .15s;margin-inline-start:2px}
+.set-group[open] .set-group-head::after{transform:rotate(-135deg)}
+/* a statement with nothing in it yet: dimmed, and one tap starts generating */
+.set-card-empty{opacity:.72;cursor:pointer;border-style:dashed}
+.set-card-empty:hover{opacity:.95}
+.set-card-empty .set-count{color:var(--muted,#667)}
+.set-card-empty .btn-ghost{pointer-events:none}
+/* why a statement could not be cut: its own line under the title */
+.stmt-why{display:block;margin-block-start:3px;font-size:11.5px;line-height:1.4}
+.stmt-missing{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.stmt-missing .btn{font-size:11.5px;padding:3px 8px}
+.set-card-empty{padding-block:9px}
+.set-card-empty .set-line{align-items:center;gap:10px}
+.set-card-empty .set-name{font-size:12.5px;color:var(--ink-2,#3a4356)}
+.set-card-empty .btn-ghost{flex:0 0 auto;font-size:11.5px;padding:3px 9px;border:1px solid var(--line,#e3e6ee)}
