@@ -2671,6 +2671,205 @@ function check(name, cond, extra) {
     poolDel.memberView === "sets" && poolDel.memberPool === 4 && poolDel.memberToggle === false &&
     poolDel.memberDeletes === 0, poolDel);
 
+  /* --- the book cut into its 44 statements, and a set generated from one --- */
+  const stmtRun = await evalJs(`(async function(){
+    var out = {};
+    Store._testSession('local', null);
+    App.s.user = { name:'T', login:'t@example.com' };
+    Gemini.setKey('stub-key');
+    Bank.clear();
+    var ff = String.fromCharCode(12);
+    var st = {};
+    (window.TAXONOMY.statements || []).forEach(function (r) { st[r.code] = r.en; });
+    var book = [
+      'Contents',
+      '1.1.5 — Skill in conceiving, developing, and delivering information 12',
+      '2.1.1 — Knowledge of the foundational learning theories 34',
+      '2.1.2 — Knowledge of the principles and applications of cognitive science 38',
+      'Chapter 2',
+      '2.1.1 ' + st['2.1.1'],
+      'Body about behaviourism, cognitivism and constructivism as three families of theory here.',
+      ff + '2.1.2 ' + st['2.1.2'],
+      'Body about cognitive load, retrieval practice and spacing of the material.',
+      '1.1.5 ' + st['1.1.5'],
+      'Body about choosing a format that fits the audience and the message.'
+    ].join(String.fromCharCode(10));
+    var sl = App.bookSlices(book);
+    var by = {};
+    sl.list.forEach(function (r) { by[r.code] = r; });
+    out.total = sl.total; out.found = sl.found; out.missing = sl.missing.length;
+    out.tocNotTaken = by['2.1.1'].text.indexOf('Contents') < 0 && by['2.1.1'].text.indexOf('—') !== 0;
+    out.stopsAtNext = by['2.1.1'].text.indexOf('Body about cognitive load') < 0;
+    out.formFeed = by['2.1.2'].text.indexOf('Body about cognitive load') >= 0;
+    out.codes = ['1.1.5','2.1.1','2.1.2'].every(function (c) { return by[c] && by[c].found; });
+
+    /* the part side lists them under the three domains, closed, with a search */
+    App.s.one.slices = sl; App.s.one.kind = 'part'; App.s.one.files = []; App.s.one.phase = 'setup';
+    App.s.one.stmtQ = '';
+    App.go('builder'); App.render();
+    out.rows = document.querySelectorAll('.stmt-row').length;
+    out.missingRows = document.querySelectorAll('.stmt-row.is-missing').length;
+    out.buttons = document.querySelectorAll('[data-act^="one:stmt:"]').length;
+    out.missingNoButton = !document.querySelector('.stmt-row.is-missing [data-act^="one:stmt:"]');
+    out.thinRows = document.querySelectorAll('.stmt-size').length;
+    out.groups = document.querySelectorAll('.stmt-group').length;
+    out.groupsOpen = document.querySelectorAll('.stmt-group[open]').length;
+    out.groupOrder = Array.prototype.map.call(document.querySelectorAll('.stmt-group'), function (g) {
+      return g.getAttribute('data-dom'); }).join(',');
+    function shown(sel) {
+      return Array.prototype.filter.call(document.querySelectorAll(sel), function (r) { return r.style.display !== 'none'; });
+    }
+    var box = document.getElementById('stmtQ');
+    box.value = '2.1.2'; box.dispatchEvent(new Event('input', { bubbles: true }));
+    var vis = shown('.stmt-row');
+    out.searchRows = vis.length;
+    out.searchHit = vis.length === 1 && vis[0].querySelector('.stmt-code').textContent === '2.1.2';
+    out.searchGroups = shown('.stmt-group').length;
+    out.searchOpen = document.querySelectorAll('.stmt-group[open]').length;
+    box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true }));
+    out.searchCleared = document.querySelectorAll('.stmt-group[open]').length === 0 &&
+      shown('.stmt-row').length === out.rows;
+
+    /* generating from one uses that slice, names the set for it, and a second
+       run on the same statement adds to the same card, never a new one */
+    var calls = 0, prompts = [], round = 0;
+    var stems = [
+      'A team keeps missing its targets after a full week of training. Which action comes first here?',
+      'Six months after a leadership course the new habits have faded away. What should be checked first?',
+      'A team keeps missing its targets after a full week of training. Which action comes first here?'
+    ];
+    function itemFor(stem) {
+      return { stem: stem,
+        options: ['Check whether the cause is a skill gap at all','Repeat the same week of training','Add a second week of training','Change the sales targets'],
+        answer: 0,
+        why: ['A gap that is not about skill will not close with training','Repeating the same content repeats the same result','More of the wrong solution costs more and fixes nothing','Changing the target hides the problem instead of solving it'],
+        concept: 'Before designing any solution, find out whether the gap is skill, environment or expectation.',
+        keys: [{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why it exists'},{term:'measure',gloss:'how you know'},{term:'intervention',gloss:'what you do about it'},{term:'review',gloss:'checking it later'}],
+        domain: 'professional', stmt: '2.1.1', tip: 'When the situation names a gap, check the cause before acting.' };
+    }
+    window.fetch = function (url, opts) {
+      calls++;
+      prompts.push(JSON.parse(opts.body).contents[0].parts[0].text);
+      var body = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [itemFor(stems[Math.min(round, stems.length - 1)])] }) }] } }] });
+      return new Promise(function (r) { setTimeout(function () { r({ ok: true, text: function () { return Promise.resolve(body); } }); }, 60); });
+    };
+    async function runOnceLong() {
+      App.s.one.phase = 'setup';
+      App.oneStart();
+      for (var k3 = 0; k3 < 120 && App.s.one.phase === 'gen'; k3++) await new Promise(function (r) { setTimeout(r, 100); });
+    }
+    async function runOnce() {
+      App.s.one.phase = 'setup';
+      App.go('builder'); App.render();
+      document.querySelector('[data-act="one:stmt:2.1.1"]').click();
+      for (var k = 0; k < 100 && App.s.one.phase === 'gen'; k++) await new Promise(function (r) { setTimeout(r, 100); });
+    }
+    App.s.one.count = 1;
+    round = 0; await runOnce();
+    out.promptHasSlice = (prompts[0] || '').indexOf('behaviourism, cognitivism and constructivism') >= 0;
+    out.promptHasOther = (prompts[0] || '').indexOf('cognitive load') >= 0;
+    out.savedName = (Bank.sources()[0] || {}).file || '';
+    out.n1 = Bank.count(out.savedName);
+    out.cards1 = Bank.sources().filter(function (x) { return /^2\.1\.1 — /.test(x.file); }).length;
+    var mark = prompts.length;
+    round = 1; await runOnce();
+    out.n2 = Bank.count(out.savedName);
+    out.cards2 = Bank.sources().filter(function (x) { return /^2\.1\.1 — /.test(x.file); }).length;
+    out.prompt2Avoids = (prompts[mark] || '').indexOf('A team keeps missing its targets') >= 0;
+    round = 2; await runOnce();          /* the same question again: it must not double */
+    out.n3 = Bank.count(out.savedName);
+    out.genCalls = calls;
+
+    /* a long statement is covered end to end, not sampled from the front */
+    var filler = function (tag) { return tag + ' ' + new Array(60).join('The statement explains the practice in plain words about the work. '); };
+    var longText = filler('MARKONE') + filler('MARKTWO') + filler('MARKTHREE');
+    App.s.one.stmtCode = '2.1.1';
+    App.s.one.files = [{ name: '2.1.1 — Long statement', text: longText }];
+    App.s.one.count = 3;
+    var beforeSpread = prompts.length;
+    round = 1;
+    await runOnceLong();
+    out.chunks = (window.Gemini && Gemini.chunks) ? Gemini.chunks(longText, 6000).length : 0;
+    out.spreadCalls = prompts.length - beforeSpread;
+    out.spreadSeen = prompts.slice(beforeSpread).join(' ').indexOf('MARKTHREE') >= 0;
+    out.coverPrompt = (prompts[beforeSpread] || '').indexOf('COVERAGE OF THIS STATEMENT') >= 0 &&
+      (prompts[beforeSpread] || '').indexOf('sub-topic') >= 0;
+
+    /* a short statement offers a count it can fill, and says why */
+    App.s.one.count = 5; App.s.one.message = ''; App.s.one.phase = 'setup';
+    App.go('builder'); App.render();
+    document.querySelector('[data-act="one:stmt:2.1.1"]').click();
+    out.thinCount = App.s.one.count;
+    out.thinMsg = !!(App.s.one.stmtNote && /characters/.test(App.s.one.stmtNote.en || ''));
+    for (var k2 = 0; k2 < 100 && App.s.one.phase === 'gen'; k2++) await new Promise(function (r) { setTimeout(r, 100); });
+    App.s.one.phase = 'setup'; App.go('builder'); App.render();
+    out.thinShown = !!document.querySelector('.stmt-note');
+
+    /* the library sorts by the outline, not by date or size */
+    Bank.clear();
+    function mk(id, file, code) {
+      return { id:id, file:file, part:1, partTotal:1, lang:'en', level:'medium',
+        stem:'A question about ' + id + ' in practice for the whole team here.',
+        options:['RIGHT one','wrong two','wrong three','wrong four'], answer:0,
+        why:['because it is right','because two','because three','because four'],
+        concept:'A concept sentence long enough to pass the format check.',
+        keys:[{term:'a',gloss:'x y'},{term:'b',gloss:'x y'},{term:'c',gloss:'x y'},{term:'d',gloss:'x y'},{term:'e',gloss:'x y'}],
+        domain:'professional', stmt: code || '2.1.1', tip:'t' };
+    }
+    /* the centre's book is named, so the book bucket stays the curriculum and
+       the statement cards are ordinary part cards, as they are for him */
+    try { localStorage.setItem('aptd.book.name.v1','TDBoK-assigned.pdf'); } catch(e){}
+    Bank.add([mk('b1','TDBoK-assigned.pdf'), mk('b2','TDBoK-assigned.pdf')], 'medium');
+    Bank.add([mk('o1','3.1.2 — Organizational one')], 'medium');
+    /* a stored part from before the statements: its questions were written for
+       one statement, so they show on that statement's card, none deleted */
+    Bank.add([mk('old1','Old part.pdf'), mk('old2','Old part.pdf')], 'medium');
+    /* a part whose questions belong to no single statement keeps its own card */
+    Bank.add([mk('mix1','Mixed.pdf','1.3.1'), mk('mix2','Mixed.pdf','3.1.2')], 'medium');
+    Bank.add([mk('p1','1.2.1 — Personal one')], 'medium');
+    Bank.add([mk('r1','2.1.1 — Professional one')], 'medium');
+    Bank.add([mk('n1','Notes.pdf','none')], 'medium');   /* belongs to no statement: keeps its card */
+    App.s.one.phase = 'setup'; App.s.one.setSel = {};
+    App.go('sets'); App.render();
+    out.cardOrder = Array.prototype.map.call(document.querySelectorAll('.set-card-file .set-name'), function (x) { return x.textContent; }).join(' | ');
+    out.bookHidden = document.querySelectorAll('.set-card-file .set-name').length === 5;
+    out.oldKept = Bank.items().filter(function (q) { return q.file === 'Old part.pdf'; }).length;
+    out.oldCard = Array.prototype.some.call(document.querySelectorAll('.set-card-file .set-name'), function (x) { return x.textContent === 'Old part.pdf'; });
+    var stmtCard = Array.prototype.filter.call(document.querySelectorAll('.set-card-file'), function (c) {
+      var n = c.querySelector('.set-name').textContent; return /^2\.1\.1 — /.test(n);
+    })[0];
+    out.stmtCount = stmtCard ? stmtCard.querySelector('.set-count').textContent : '';
+    Bank.clear();
+    try { localStorage.removeItem('aptd.book.name.v1'); } catch(e) {}
+    return out;
+  })()`);
+  check("the book is cut into its 44 statements, and the contents pages are not slices",
+    stmtRun.total === 44 && stmtRun.found === 3 && stmtRun.missing === 41 && stmtRun.tocNotTaken === true &&
+    stmtRun.stopsAtNext === true && stmtRun.formFeed === true && stmtRun.codes === true, stmtRun);
+  check("the part side groups the statements under the three domains, closed, and searches by code",
+    stmtRun.rows === 44 && stmtRun.missingRows === 41 && stmtRun.buttons === 3 &&
+    stmtRun.missingNoButton === true && stmtRun.groups === 3 && stmtRun.groupsOpen === 0 &&
+    stmtRun.groupOrder === 'personal,professional,organizational' &&
+    stmtRun.searchHit === true && stmtRun.searchRows === 1 && stmtRun.searchGroups === 1 &&
+    stmtRun.searchOpen === 1 && stmtRun.searchCleared === true, stmtRun);
+  check("generating from a statement sends that slice only, and names the set for it",
+    stmtRun.genCalls >= 1 && stmtRun.promptHasSlice === true && stmtRun.promptHasOther === false &&
+    /^2\.1\.1 — /.test(stmtRun.savedName) && stmtRun.n1 === 1, stmtRun);
+  check("a second run on the same statement adds to the same card, and a repeat question is dropped",
+    stmtRun.n2 === 2 && stmtRun.cards1 === 1 && stmtRun.cards2 === 1 &&
+    stmtRun.prompt2Avoids === true && stmtRun.n3 === 2, stmtRun);
+  check("a statement's questions are spread across its own chunks, end to end",
+    stmtRun.chunks >= 2 && stmtRun.spreadCalls >= 2 && stmtRun.spreadSeen === true &&
+    stmtRun.coverPrompt === true, stmtRun);
+  check("a short statement offers a count it can fill, and says why",
+    stmtRun.thinRows === 3 && stmtRun.thinCount === 2 && stmtRun.thinMsg === true &&
+    stmtRun.thinShown === true, stmtRun);
+  check("the library lists the statement cards in outline order, then the rest",
+    /^1\.2\.1 — [^|]+ \| 2\.1\.1 — [^|]+ \| 3\.1\.2 — [^|]+ \| Mixed\.pdf \| Notes\.pdf$/.test(stmtRun.cardOrder) &&
+    stmtRun.bookHidden === true, stmtRun);
+  check("a stored part folds into its statement card, and nothing of his is deleted",
+    stmtRun.oldKept === 2 && stmtRun.oldCard === false && /^3 /.test(stmtRun.stmtCount), stmtRun);
+
   /* --- ticking several cards and sitting one exam across them, the assistant
      answering with his own key, and the sounds --- */
   const nightRun = await evalJs(`(async function(){
@@ -2684,7 +2883,7 @@ function check(name, cond, extra) {
       why:['because it is right','because two','because three','because four'],
       concept:'A concept sentence long enough to pass the format check.',
       keys:[{term:'a',gloss:'x'},{term:'b',gloss:'x'},{term:'c',gloss:'x'},{term:'d',gloss:'x'},{term:'e',gloss:'x'}],
-      domain:'professional', stmt:'2.1.1', tip:'t' }; }
+      domain:'professional', tip:'t' }; }
     try { localStorage.setItem('aptd.book.name.v1','book.pdf'); } catch(e){}
     Bank.add([q('bk1','book.pdf'), q('bk2','book.pdf')], 'medium');
     Bank.add([q('p1','one.pdf'), q('p2','one.pdf'), q('p3','one.pdf')], 'medium');

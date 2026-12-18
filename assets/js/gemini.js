@@ -479,6 +479,17 @@ window.Gemini = (function () {
       (opts.stmtSlice && opts.stmtSlice.length
         ? "STATEMENTS TO DRAW FROM THIS RUN:\n" + opts.stmtSlice.join("\n")
         : ""),
+      (opts.cover
+        ? "COVERAGE OF THIS STATEMENT. What follows is one statement from the outline, and the items you\n" +
+          "write must cover the whole of it, not just its opening pages:\n" +
+          "- Walk the material from its first line to its last, and give every sub-topic inside it at least one\n" +
+          "  item before any sub-topic gets a second one.\n" +
+          "- Name the sub-headings or sub-topics each item draws on in a field `covers` (a short list), so it is\n" +
+          "  visible which parts of the statement the item came from.\n" +
+          "- Never concentrate on one part and leave another untouched: a section of this statement that appears\n" +
+          "  in no item is a gap the reader cannot see.\n" +
+          "- When the material gives a numbered list, a table or a sequence, test each of its parts somewhere."
+        : ""),
       (opts.pairTerms
         ? "BILINGUAL SOURCE: this material has an official Arabic version and an English one. Use the Arabic\n" +
           "version's own terminology, word for word, in the key words: put the official Arabic term in \"alt\"\n" +
@@ -721,6 +732,9 @@ window.Gemini = (function () {
        every excerpt was five calls and five full prompts for a five-item run. */
     var slots = (function () {
       var need = Math.max(1, Math.ceil(target / BATCH_WANT_MAX));
+      /* a statement is short enough to be covered end to end: every excerpt
+         gets its share before any excerpt gets a second one */
+      if (job.spread) need = Math.max(need, Math.min(total, target));
       var use = Math.min(total, need);
       var out = [];
       for (var k = 0; k < use; k++) {
@@ -778,6 +792,7 @@ window.Gemini = (function () {
     function guide(idx, extra) {
       return styleGuide(job.level, job.outLang, {
         avoid: job.avoid, focus: focusFor((job.seed || 0) + idx), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
+        cover: !!job.spread,
         capTarget: job.capTarget, domainTarget: job.domainTarget, capPlan: job.capPlan, note: job.note
       }) + extra;
     }

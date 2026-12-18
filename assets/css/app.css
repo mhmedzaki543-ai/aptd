@@ -802,3 +802,30 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 .set-pick{flex:0 0 auto;display:flex;align-items:center}
 .set-pick input{width:18px;height:18px;accent-color:#2f5bea}
 .set-line{align-items:center;gap:10px}
+
+/* the book's statements, ready to generate from */
+.stmt-list summary{cursor:pointer;list-style:none}
+.stmt-list summary::-webkit-details-marker{display:none}
+.stmt-rows{margin-block-start:8px;max-height:340px;overflow:auto;border-block-start:1px solid var(--line,#e3e6ee)}
+.stmt-row{display:flex;align-items:center;gap:10px;padding:7px 2px;border-block-end:1px solid var(--line,#eef0f5)}
+.stmt-row.is-missing{opacity:.62}
+.stmt-code{flex:0 0 auto;font-variant-numeric:tabular-nums;font-weight:650;font-size:12.5px;color:var(--muted,#667)}
+.stmt-name{flex:1 1 auto;min-width:0;font-size:13px;line-height:1.35}
+.stmt-missing{margin-block-start:8px}
+
+/* the statement picker: a search box, then the three domains closed */
+.stmt-search{margin-block-start:10px}
+.stmt-search .input{width:100%;font-size:13px;padding-block:7px}
+.stmt-groups{margin-block-start:6px}
+.stmt-group{border-block-end:1px solid var(--line,#eef0f5)}
+.stmt-group:last-child{border-block-end:0}
+.stmt-group-head{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;
+  gap:8px;padding:9px 2px;font-size:13px;color:var(--ink,#1c2333)}
+.stmt-group-head::-webkit-details-marker{display:none}
+.stmt-group-head b{font-weight:650}
+.stmt-group-head::after{content:"";flex:0 0 auto;width:7px;height:7px;border-inline-end:1.6px solid var(--muted,#667);
+  border-block-end:1.6px solid var(--muted,#667);transform:rotate(45deg);transition:transform .15s}
+.stmt-group[open] .stmt-group-head::after{transform:rotate(-135deg)}
+.stmt-group .stmt-rows{max-height:none;overflow:visible;margin-block-start:2px}
+.stmt-group .stmt-row:last-child{border-block-end:0}
+.stmt-size{display:block;margin-block-start:2px;font-size:11.5px}

@@ -178,6 +178,7 @@
         '<input type="file" id="oneFiles" class="hide" data-file="one" multiple accept=".pdf,.docx,.txt">'
         : "") +
 
+      (o.kind === "part" ? statementsBlock(o) : "") +
       (o.kind !== "part" ? bookList(o) : "") +
 
       /* what the exam will cover, said plainly on the whole-curriculum side */
@@ -456,20 +457,59 @@
     var bookFile = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
     var mine = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-mine") : [];
     var everyone = (window.Bank && Bank.poolItems) ? Bank.poolItems("curriculum-all") : [];
-    var by = {}, order = [];
+    /* the outline is the spine of the library: code -> its place, and the name
+       a statement card carries (the same name generation gives it) */
+    var idx = {}, titleOf = {};
+    ((window.TAXONOMY && TAXONOMY.statements) || []).forEach(function (st, i) {
+      idx[st.code] = i;
+      titleOf[st.code] = st.en || "";
+    });
+    function stmtName(code) {
+      return code + " — " + String(titleOf[code] || "").replace(/\s+/g, " ").slice(0, 70);
+    }
+    /* which statement a stored part belongs to, if any: by its own name when
+       the name carries a code, otherwise by the statement its questions were
+       written for. A part that maps to nothing keeps its own card. */
+    function codeOfFile(f, items) {
+      var m = String(f || "").match(/^(\d+(?:\.\d+)+)\s*[\u2014\u2013-]/);
+      if (m && idx[m[1]] != null) return m[1];
+      var only = "";
+      (items || []).forEach(function (q) {
+        var c = String((q && q.stmt) || "");
+        if (!c || idx[c] == null) return;
+        if (!only) only = c;
+        else if (only !== c) only = "-";
+      });
+      return only && only !== "-" ? only : "";
+    }
+    var groups = {}, order = [];
     (window.Bank ? Bank.items() : []).forEach(function (q) {
       var f = String((q && (q.file || q.sourceName)) || "").trim();
       /* the book is not a part: the whole curriculum has its own two cards */
       if (!f || f === bookFile) return;
-      if (!by[f]) { by[f] = { key: f, kind: "file", file: f, count: 0 }; order.push(f); }
-      by[f].count++;
+      if (!groups[f]) { groups[f] = { key: f, kind: "file", file: f, count: 0, items: [] }; order.push(f); }
+      groups[f].count++;
+      groups[f].items.push(q);
+    });
+    var stmtRows = {}, loose = [];
+    order.forEach(function (f) {
+      var g = groups[f];
+      var code = codeOfFile(f, g.items);
+      if (!code) { loose.push(g); return; }
+      var row = stmtRows[code] ||
+        (stmtRows[code] = { key: "stmt:" + code, kind: "stmt", code: code, file: stmtName(code), count: 0, files: [] });
+      row.count += g.count;
+      if (row.files.indexOf(f) < 0) row.files.push(f);
     });
     var rows = [];
-    /* his own whole-curriculum questions, then everyone's, then his parts */
+    /* his own whole-curriculum questions, then everyone's, then the statements
+       in outline order, then anything that belongs to no statement */
     if (mine.length) rows.push({ key: "__mine", kind: "mine", file: "", count: mine.length });
     if (everyone.length) rows.push({ key: "__shared", kind: "shared", file: "", count: everyone.length });
-    order.map(function (f) { return by[f]; })
-      .sort(function (a, b) { return b.count - a.count; })
+    Object.keys(stmtRows).map(function (c) { return stmtRows[c]; })
+      .sort(function (a, b) { return idx[a.code] - idx[b.code]; })
+      .forEach(function (r) { rows.push(r); });
+    loose.sort(function (a, b) { return b.count - a.count; })
       .forEach(function (r) { rows.push(r); });
     return rows;
   }
@@ -484,7 +524,10 @@
     if (!window.Bank) return [];
     if (r.kind === "mine") return Bank.poolItems("curriculum-mine");
     if (r.kind === "shared") return Bank.poolItems("curriculum-all");
-    return Bank.items().filter(function (q) { return String((q && (q.file || q.sourceName)) || "") === r.file; });
+    var names = r.kind === "stmt" ? (r.files || []) : [r.file];
+    return Bank.items().filter(function (q) {
+      return names.indexOf(String((q && (q.file || q.sourceName)) || "")) >= 0;
+    });
   }
 
   /* One small box for the whole page: the same controls the New exam screen
@@ -572,7 +615,8 @@
     var cards = rows.map(function (r, i) {
       var name = setName(r);
       var whole = r.kind === "mine" || r.kind === "shared";
-      return '<div class="card set-card set-card-' + r.kind + '">' +
+      /* a statement card is a part card: same look, same controls */
+      return '<div class="card set-card set-card-' + (r.kind === "stmt" ? "file stmt" : r.kind) + '">' +
         '<div class="set-line">' +
           '<label class="set-pick"><input type="checkbox" data-act="sets:toggle:' + i + '"' +
             (o.setSel && o.setSel[r.key] ? " checked" : "") + "></label>" +
@@ -587,8 +631,9 @@
             : "") +
           '<button class="btn btn-sm" data-act="sets:more:' + i + '">' +
               (whole ? tr("Generate more for the whole curriculum", "ولّد أسئلة أكتر للمنهج كامل")
-                     : tr("Generate more for this part", "ولّد أسئلة أكتر للجزء ده")) + "</button>" +
-          (r.kind === "file"
+                     : (r.kind === "stmt" ? tr("Generate more from this statement", "ولّد أسئلة أكتر من البيان ده")
+                                          : tr("Generate more for this part", "ولّد أسئلة أكتر للجزء ده"))) + "</button>" +
+          (r.kind === "file" || r.kind === "stmt"
             ? '<button class="btn btn-sm btn-ghost" data-act="sets:del:' + i + '" aria-label="' + tr("Delete this set", "احذف المجموعة دي") + '">' + A.icon("trash", 15) + "</button>"
             : "") +
         "</div>" +
@@ -754,7 +799,10 @@
           var have = 0;
           g.members.forEach(function (m) { have += Bank.count(m.name) || 0; });
           var want = Math.max(1, o.count || 10);
-          var need = want - have;
+          /* a statement is one card that grows: asking for 10 again on the same
+             statement adds 10 more that it does not already hold, rather than
+             reusing what is there and looking like nothing happened */
+          var need = o.stmtCode ? want : want - have;
           o.reused = (o.reused || 0) + Math.min(have, want);
           if (need <= 0) {
             var reuse = Bank.pickExam((function () { var m = {}; g.members.forEach(function (x) { m[x.name] = { all: true }; }); return m; })(),
@@ -773,6 +821,8 @@
             file: fileLabel,
             seed: seed + gi * 7,
             pairTerms: !!g.pair,
+            /* a statement covers its whole slice, not just its opening pages */
+            spread: !!o.stmtCode,
             avoid: recentStems(fileLabel),
             avoidAll: allStems(fileLabel),
             note: o.note || "",
@@ -854,6 +904,145 @@
       paint();
     });
   };
+
+  /* ------------------------------------------------------------------------
+     The book cut into the 44 outline statements, on this device.
+     The handbook prints each statement as a body heading: the code, then its
+     own ATD sentence. Three things have to be handled or the cut goes wrong:
+     form feeds and control characters sit in front of some headings, the
+     contents pages list every code with a dash (those are not headings), and a
+     cross-reference like "[See 3.3.5.3]" mentions a code without being one.
+     ---------------------------------------------------------------------- */
+  function normBook(t) {
+    return String(t || "")
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
+      .replace(/[ \t\u00A0]+/g, " ");
+  }
+  function flat(t) {
+    return String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+  A.bookSlices = function (text) {
+    var body = normBook(text);
+    var rows = (window.TAXONOMY && TAXONOMY.statements) || [];
+    var found = [];
+    rows.forEach(function (st) {
+      var code = String(st.code || "");
+      if (!code) return;
+      var head = flat(st.en || "").slice(0, 48);
+      var from = 0, at = -1;
+      while (from < body.length) {
+        var i = body.indexOf(code, from);
+        if (i < 0) break;
+        var next = body.slice(i + code.length, i + code.length + 2);
+        var before = body.slice(Math.max(0, i - 40), i);
+        var dashAfter = /^\s*[\u2014\u2013-]/.test(next);         /* a contents entry */
+        var inBracket = /\[[^\]]*$/.test(before);                  /* a cross-reference */
+        var tail = flat(body.slice(i + code.length, i + code.length + 180));
+        var sentenceOk = !head || tail.indexOf(head) >= 0;
+        if (!dashAfter && !inBracket && sentenceOk) { at = i; break; }
+        from = i + code.length;
+      }
+      if (at >= 0) found.push({ code: code, title: st.en || "", at: at, lang: "en" });
+    });
+    found.sort(function (a, b) { return a.at - b.at; });
+    var list = rows.map(function (st) {
+      var hit = null;
+      found.forEach(function (f) { if (f.code === st.code) hit = f; });
+      return { code: st.code, title: st.en || "", ar: st.ar || "", domain: st.domain || "",
+               found: !!hit, at: hit ? hit.at : -1, text: "", chars: 0 };
+    });
+    /* each slice runs to the next statement that was found, in book order */
+    found.forEach(function (f, k) {
+      var end = k + 1 < found.length ? found[k + 1].at : body.length;
+      var row = null;
+      list.forEach(function (r) { if (r.code === f.code) row = r; });
+      if (row) { row.text = body.slice(f.at, end).trim(); row.chars = row.text.length; }
+    });
+    var missing = list.filter(function (r) { return !r.found; }).map(function (r) { return r.code; });
+    return { list: list, missing: missing, found: list.length - missing.length, total: list.length };
+  };
+
+  /* «جزء معين» also offers the book's own 44 statements, so a part can be a
+     statement rather than a file he has to find. The list says which are in
+     this book and which are not, and the ones that are not are refused one by
+     one rather than quietly taking the whole book. 44 rows is too long to put
+     on the page, so they sit under the three domains in outline order, closed
+     until he opens one, with a search box that matches a code or a title. */
+  var STMT_DOMAINS = ["personal", "professional", "organizational"];
+  /* a statement of about 1,200 characters cannot carry ten good questions: the
+     count is suggested from the text itself rather than forced, and the reason
+     is said on the row and again when the count is lowered */
+  var STMT_THIN = 3000;
+  function stmtCap(chars) {
+    return Math.max(2, Math.min(10, Math.floor((chars || 0) / 450)));
+  }
+  function stmtHay(r) {
+    return String((r && r.code) || "") + " " + String((r && r.title) || "") + " " +
+      String((r && r.ar) || "");
+  }
+  function stmtMatch(r, q) { return !q || stmtHay(r).toLowerCase().indexOf(q) >= 0; }
+
+  function statementsBlock(o) {
+    if (!o.slices && !o.slicesLoading && window.Shared && Shared.bookText) {
+      o.slicesLoading = true;
+      Shared.bookText().then(function (b) {
+        o.slices = (b && b.text) ? A.bookSlices(b.text) : { list: [], missing: [], found: 0, total: 0 };
+        o.slicesLoading = false;
+        repaintQuiet();
+      }).catch(function () { o.slicesLoading = false; });
+    }
+    var sl = o.slices;
+    if (!sl) {
+      return '<div class="bank-list"><div class="bank-head">' + tr("From the book", "من الكتاب") + "</div>" +
+        '<div class="tiny muted" style="padding:8px 2px">' + tr("Reading the book…", "بيقرأ الكتاب…") + "</div></div>";
+    }
+    if (!sl.total) return "";
+    var q = flat(o.stmtQ || "").toLowerCase();
+    var groups = STMT_DOMAINS.map(function (dom) {
+      var rows = sl.list.filter(function (r) { return (r.domain || "") === dom; });
+      if (!rows.length) return "";
+      var ready = 0;
+      var open = false;
+      var body = rows.map(function (r) {
+        if (r.found) ready++;
+        var hit = stmtMatch(r, q);
+        if (hit && q) open = true;
+        var thin = r.found && r.chars > 0 && r.chars < STMT_THIN;
+        var note = thin
+          ? '<span class="stmt-size tiny muted" dir="auto">' + A.esc(tr(r.chars + " characters · up to " + stmtCap(r.chars) + " questions",
+                                                                       r.chars + " حرف · لحد " + stmtCap(r.chars) + " سؤال")) + "</span>"
+          : "";
+        return '<div class="stmt-row' + (r.found ? "" : " is-missing") + '"' +
+          (hit ? "" : ' style="display:none"') + ' data-q="' + A.esc(stmtHay(r).toLowerCase()) + '">' +
+          '<span class="stmt-code" dir="ltr">' + A.esc(r.code) + "</span>" +
+          '<span class="stmt-name" dir="' + A.dirOf(r.title) + '">' + A.esc(r.title) + note + "</span>" +
+          (r.found
+            ? '<button class="btn btn-sm" data-act="one:stmt:' + A.esc(r.code) + '">' + tr("Generate from this", "ولّد من البيان ده") + "</button>"
+            : '<span class="badge warn tiny">' + tr("not in the book", "مش موجود في الكتاب") + "</span>") +
+          "</div>";
+      }).join("");
+      return '<details class="stmt-group"' + (open ? " open" : "") + ' data-dom="' + dom + '">' +
+        '<summary class="stmt-group-head"><b>' + A.esc(Engine.domainName(dom)) + "</b>" +
+          '<span class="tiny muted">' + ready + " / " + rows.length + "</span></summary>" +
+        '<div class="stmt-rows">' + body + "</div></details>";
+    }).join("");
+    return '<div class="bank-list stmt-list">' +
+        '<div class="bank-head">' + tr("From the book: " + sl.found + " of " + sl.total + " statements ready",
+                                       "من الكتاب: " + sl.found + " من " + sl.total + " بيان جاهز") + "</div>" +
+        '<div class="stmt-search"><input class="input" id="stmtQ" type="search" autocomplete="off" spellcheck="false" dir="auto"' +
+          ' data-bind="stmtQ" value="' + A.esc(o.stmtQ || "") + '" placeholder="' +
+          tr("Search a code or a title", "ابحث بكود أو عنوان") + '" aria-label="' +
+          tr("Search the statements", "ابحث في البيانات") + '"></div>' +
+        (o.stmtNote
+          ? '<div class="tiny muted stmt-note" dir="auto">' + A.esc(tr(o.stmtNote.en || "", o.stmtNote.ar || "")) + "</div>"
+          : "") +
+        (sl.missing.length
+          ? '<div class="tiny muted stmt-missing">' + tr("Not found in this book: " + sl.missing.join(", "),
+                                                         "مش موجودين في الكتاب ده: " + sl.missing.join(", ")) + "</div>"
+          : "") +
+        '<div class="stmt-groups">' + groups + "</div></div>";
+  }
 
   /* the assigned parts, from the Settings box if he filled it, else the file */
   function scopeParts() {
@@ -1259,6 +1448,37 @@
       });
       return;
     }
+    if (p[1] === "stmt") {
+      var scode = p[2] || "";
+      var hit = null;
+      ((o.slices && o.slices.list) || []).forEach(function (r) { if (r.code === scode) hit = r; });
+      if (!hit || !hit.found || !hit.text) {
+        A.toast(tr("That statement is not in the book, so it cannot be generated from.",
+                   "البيان ده مش موجود في الكتاب، فمينفعش يتولّد منه."));
+        return;
+      }
+      o.kind = "part"; o.scope = "part";
+      o.stmtCode = scode;
+      var cap = stmtCap(hit.chars || hit.text.length);
+      if ((hit.chars || 0) < STMT_THIN && (o.count || 10) > cap) {
+        o.count = cap;
+        var cnt = document.getElementById("oneCount");
+        if (cnt) cnt.value = String(cap);
+        o.message = {
+          en: "This statement is short (" + (hit.chars || 0) + " characters), so the count is set to " + cap + ". You can raise it again if you want.",
+          ar: "البيان ده قصير (" + (hit.chars || 0) + " حرف)، فعدد الأسئلة اتحط على " + cap + ". تقدر ترفعه تاني لو عايز."
+        };
+        o.stmtNote = o.message;
+      } else { o.stmtNote = null; }
+      o.files = [{ name: scode + " — " + String(hit.title || "").replace(/\s+/g, " ").slice(0, 70), text: hit.text }];
+      if (!o.message || !o.message.en) o.message = "";
+      if (!window.Gemini || !Gemini.hasKey()) {
+        o.message = { en: "Add your Gemini key first.", ar: "ضيف مفتاح Gemini الأول." };
+        paint(); return;
+      }
+      A.oneStart();
+      return;
+    }
     if (p[1] === "book") {
       var bookName = (o.book && o.book.name) || "";
       if (!bookName) return;
@@ -1283,6 +1503,8 @@
       /* the whole curriculum, or one part of it. Nothing else changes. */
       o.kind = p[2] === "part" ? "part" : "curriculum";
       o.scope = o.kind === "part" ? "part" : "curriculum";
+      o.stmtCode = "";
+      o.stmtNote = null;
       o.message = "";
       paint(); return;
     }
@@ -1331,8 +1553,12 @@
     /* sit what is there, as it is: no model, no regeneration */
     function beginSet(wantN) {
       var want = Math.max(1, wantN || 1);
-      var got = row.kind === "file"
-        ? Bank.pickExam((function () { var m = {}; m[file] = { all: true }; return m; })(), want, o.level, outLang(o))
+      var got = (row.kind === "file" || row.kind === "stmt")
+        ? Bank.pickExam((function () {
+            var m = {};
+            (row.kind === "stmt" ? (row.files || []) : [file]).forEach(function (f) { m[f] = { all: true }; });
+            return m;
+          })(), want, o.level, outLang(o))
         : { items: [] };
       var items = (got && got.items) || [];
       /* the set is his own bank: if the picker's own filters come back empty,
@@ -1399,8 +1625,10 @@
                  "الأسئلة اللي في " + name + " هتتشال من حسابك. مفيش حاجة تانية هتتأثر."),
         ok: tr("Delete", "احذف"), danger: true,
         onOk: function () {
-          Bank.clearSource(file, { force: true });
-          if (window.Archive) Archive.del(file).catch(function () {});
+          (row.kind === "stmt" ? (row.files || []) : [file]).forEach(function (f) {
+            Bank.clearSource(f, { force: true });
+            if (window.Archive) Archive.del(f).catch(function () {});
+          });
           A.toast(tr("Deleted.", "اتحذفت."));
           A.render();
         }
@@ -1408,6 +1636,29 @@
       return;
     }
     if (p[1] === "more") {
+      if (row.kind === "stmt") {
+        o.stmtCode = row.code;
+        o.kind = "part"; o.scope = "part";
+        o.src = "new"; o.srcTouched = true; o.files = []; o.message = ""; o.phase = "setup";
+        A.go("builder");
+        var putSlice = function (sl) {
+          var hit = null;
+          ((sl && sl.list) || []).forEach(function (x) { if (x.code === row.code) hit = x; });
+          if (!hit || !hit.found || !hit.text) {
+            o.message = { en: "That statement is not in the book, so it cannot be generated from.",
+                          ar: "البيان ده مش موجود في الكتاب، فمينفعش يتولّد منه." };
+            A.render(); return;
+          }
+          o.files = [{ name: row.file, text: hit.text }];
+          A.render();
+        };
+        if (o.slices) { putSlice(o.slices); return; }
+        Shared.bookText().then(function (b) {
+          o.slices = (b && b.text) ? A.bookSlices(b.text) : null;
+          putSlice(o.slices);
+        }).catch(function () { A.render(); });
+        return;
+      }
       o.kind = isBook ? "curriculum" : "part";
       o.scope = o.kind === "part" ? "part" : "curriculum";
       o.src = "new"; o.srcTouched = true; o.files = []; o.message = ""; o.phase = "setup";
@@ -1435,6 +1686,26 @@
   document.addEventListener("input", function (e) {
     var bind = e.target && e.target.getAttribute && e.target.getAttribute("data-bind");
     if (bind === "oneNote") { one().note = e.target.value || ""; return; }
+    if (bind === "stmtQ") {
+      /* filter the rows in place rather than re-render, so typing never loses
+         the caret; a search opens the domain groups that hold a match and
+         closing it puts them all back to closed */
+      one().stmtQ = e.target.value || "";
+      var sq = flat(one().stmtQ).toLowerCase();
+      Array.prototype.forEach.call(document.querySelectorAll(".stmt-group"), function (g) {
+        var any = 0;
+        Array.prototype.forEach.call(g.querySelectorAll(".stmt-row"), function (r) {
+          var hay = String(r.getAttribute("data-q") || "");
+          var hit = !sq || hay.indexOf(sq) >= 0;
+          r.style.display = hit ? "" : "none";
+          if (hit) any++;
+        });
+        g.style.display = any ? "" : "none";
+        if (sq) { if (any) g.setAttribute("open", ""); }
+        else g.removeAttribute("open");
+      });
+      return;
+    }
     if (bind === "oneMinutes") {
       var dig = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 3);
       if (dig !== e.target.value) e.target.value = dig;
@@ -1508,6 +1779,7 @@
       var parts = files.filter(function (f) { return !isBook(f); });
       var refusedBook = parts.length !== files.length;
       one().files = parts.map(function (f) { return { name: f.name, file: f }; });
+      one().stmtCode = "";
       one().message = refusedBook
         ? tr("That is the book. It belongs to the whole curriculum, not to a part.",
              "ده كتاب المنهج. مكانه في المنهج كامل مش في جزء معين.")
