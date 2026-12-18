@@ -97,6 +97,29 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    /* الغرفة — one room for the whole group, no code. Every active account
+       reads it and joins; only the owner opens or closes the exam. A sitter
+       writes one join document under their own uid, and that is where his score
+       on the room's roster lives; his full result stays on his own account as
+       every other exam does. The exam travels inside the room document, so
+       joining never needs the model and never needs a key. */
+    match /room/{doc} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+      match /joins/{uid} {
+        allow read: if isActive();
+        allow create, update: if isActive() && request.auth.uid == uid;
+        allow delete: if isAdmin();
+      }
+    }
+
+    /* a closed room exam: its date, its roster and the scores, kept as history.
+       Only the owner writes it, and nobody can enter it again. */
+    match /roomHistory/{doc} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }
