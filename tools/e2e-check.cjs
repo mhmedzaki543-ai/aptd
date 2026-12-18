@@ -164,8 +164,9 @@ function check(name, cond, extra) {
   })()`);
   check("with no key, one small line points at Settings",
     noKey.line === true && noKey.toSettings === true && noKey.input === false, noKey);
-  check("the key field itself lives in Settings",
-    (await evalJs("Gemini.setKey('k'); App.go('settings'); !!document.getElementById('gk')")) === true);
+  /* the key lives on «My account» now; Settings only points there */
+  check("the key field itself lives on My account, and Settings points at it",
+    (await evalJs("Gemini.setKey('k'); App.go('settings'); App.render(); var a = !document.getElementById('gk') && !!document.querySelector('[data-act=\"nav:account\"]'); App.go('account'); a && !!document.getElementById('gk')")) === true);
   await evalJs("App.go('builder'); App.s.one.kind='part'; App.render()");
   check("start is disabled with no file", (await evalJs("document.querySelector('[data-act=\"one:start\"]').disabled")) === true);
 
@@ -348,7 +349,7 @@ function check(name, cond, extra) {
     await new Promise(function(r){setTimeout(r,400)});
     var reused = (App.s.exam && App.s.exam.questions.length) || 0;
     var secondCalls = calls;
-    App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.s.one.count=50; App.s.one.setWant=500; App.go('sets');
+    App.s.exam=null; App.s.oneExam=null; App.s.one.phase='setup'; App.s.one.count=500; App.go('sets');
     await new Promise(function(r){setTimeout(r,300)});
     calls=0;
     document.querySelector('[data-act="sets:test:0"]').click();
@@ -3018,6 +3019,82 @@ function check(name, cond, extra) {
     fillAllRun.allOn === true && fillAllRun.allScope === 'all' && fillAllRun.allIdx >= 2 &&
     fillAllRun.allWritten >= 2 && fillAllRun.progress === true, fillAllRun);
 
+  /* ------------------------------------------- the three from the audit */
+  const threeRun = await evalJs(`(async function(){
+    var out = {};
+    try { localStorage.clear(); } catch(e){}
+    Store._testSession('local', null);
+    localStorage.setItem('aptd.v1.users', JSON.stringify([
+      {id:'u-a',name:'Zaki',login:'mhmedzaki543@gmail.com',pass:'x',disabled:false,role:'admin'}]));
+    localStorage.setItem('aptd.v1.session', JSON.stringify('u-a'));
+    App.setLang('en');
+    Bank.clear();
+    function mk(id, file) { return { id:id, file:file, part:1, partTotal:1, lang:'en', level:'medium',
+      stem:'A question about ' + id + ' in practice for the whole team here.',
+      options:['RIGHT one','wrong two','wrong three','wrong four'], answer:0,
+      why:['because it is right','because two','because three','because four'],
+      concept:'A concept sentence long enough to pass the format check.',
+      keys:[{term:'a',gloss:'x'},{term:'b',gloss:'x'},{term:'c',gloss:'x'},{term:'d',gloss:'x'},{term:'e',gloss:'x'}],
+      domain:'professional', stmt:'2.1.1', tip:'t' }; }
+    Bank.add([mk('a1','2.1.1 — One'), mk('a2','2.1.1 — One'), mk('b1','1.2.1 — Two')], 'medium');
+    App.s.one.count = 10; App.s.one.setSel = {};
+    App.go('sets'); App.render();
+
+    /* one stored number, two fields */
+    out.libFields = document.querySelectorAll('#setCount').length;
+    var libField = document.getElementById('setCount');
+    libField.value = '37'; libField.dispatchEvent(new Event('input', { bubbles: true }));
+    out.libWrote = App.s.one.count;
+    App.go('builder'); App.render();
+    out.builderShows = (document.getElementById('oneCount') || {}).value;
+    var bf = document.getElementById('oneCount');
+    bf.value = '12'; bf.dispatchEvent(new Event('input', { bubbles: true }));
+    App.go('sets'); App.render();
+    out.libShows = (document.getElementById('setCount') || {}).value;
+    /* the steppers and the presets on the library box move the same number */
+    document.querySelector('.set-box [data-act="one:step:1"]').click();
+    out.afterStep = App.s.one.count;
+    document.querySelector('.set-box [data-act="one:count:100"]').click();
+    out.afterPreset = App.s.one.count;
+
+    /* the ticked button says how many are ticked, and is off at zero */
+    App.s.one.setSel = {}; App.go('sets'); App.render();
+    var b0 = document.querySelector('[data-act="sets:startsel"]');
+    out.zeroLabel = (b0.textContent || '').trim();
+    out.zeroOff = !!b0.disabled;
+    document.querySelector('[data-act="sets:toggle:0"]').click();
+    var b1 = document.querySelector('[data-act="sets:startsel"]');
+    out.oneLabel = (b1.textContent || '').trim();
+    out.oneOff = !!b1.disabled;
+    document.querySelector('[data-act="sets:toggle:1"]').click();
+    var b2 = document.querySelector('[data-act="sets:startsel"]');
+    out.twoLabel = (b2.textContent || '').trim();
+    out.testStill = !!document.querySelector('[data-act="sets:test:0"]');
+
+    /* the key lives on «My account»: Settings only points there */
+    App.go('settings'); App.render();
+    out.settingsKey = !!document.getElementById('gk');
+    out.settingsHasModel = !!document.getElementById('gm');
+    out.settingsLine = (document.querySelector('main').innerText || '').indexOf('My account') >= 0;
+    out.settingsBtn = !!document.querySelector('[data-act="nav:account"]');
+    App.go('account'); App.render();
+    out.accountKey = !!document.getElementById('gk');
+    out.accountSave = !!document.querySelector('[data-act="gem:save"]');
+    App.s.one.setSel = {}; Bank.clear();
+    return out;
+  })()`);
+  check("the count is one number: typing it in the library shows in «New exam» and back",
+    threeRun.libFields === 1 && threeRun.libWrote === 37 && threeRun.builderShows === '37' &&
+    threeRun.libShows === '12' && threeRun.afterStep === 13 && threeRun.afterPreset === 100, threeRun);
+  check("«ابدأ اللي علّمت عليه» counts the ticks and is off until there is one",
+    /^Start the ticked$/.test(threeRun.zeroLabel || '') && threeRun.zeroOff === true &&
+    /Start the ticked \(1\)/.test(threeRun.oneLabel || '') && threeRun.oneOff === false &&
+    /Start the ticked \(2\)/.test(threeRun.twoLabel || '') && threeRun.testStill === true, threeRun);
+  check("the Gemini key is on «My account» only, and Settings points there",
+    threeRun.settingsKey === false && threeRun.settingsHasModel === false &&
+    threeRun.settingsLine === true && threeRun.settingsBtn === true &&
+    threeRun.accountKey === true && threeRun.accountSave === true, threeRun);
+
   /* --- the matcher against text shaped like the browser's own PDF extraction --- */
   const roughRun = await evalJs(`(function(){
     var st = window.TAXONOMY.statements || [];
@@ -3089,7 +3166,7 @@ function check(name, cond, extra) {
     Bank.add([q('bk1','book.pdf'), q('bk2','book.pdf')], 'medium');
     Bank.add([q('p1','one.pdf'), q('p2','one.pdf'), q('p3','one.pdf')], 'medium');
     Bank.add([q('o1','two.pdf'), q('o2','two.pdf')], 'medium');
-    App.s.exam = null; App.s.one.phase = 'setup'; App.s.one.setSel = {}; App.s.one.setWant = 0;
+    App.s.exam = null; App.s.one.phase = 'setup'; App.s.one.setSel = {}; App.s.one.count = 10;
     App.go('sets'); App.render();
     out.cards = document.querySelectorAll('.set-card').length;
     out.picks = document.querySelectorAll('[data-act^="sets:toggle:"]').length;
@@ -3102,7 +3179,7 @@ function check(name, cond, extra) {
     }
     tick('__mine'); tick('one.pdf');
     out.ticked = Object.keys(App.s.one.setSel || {}).length;
-    App.s.one.setWant = 20;
+    App.s.one.count = 20;
     document.querySelector('[data-act="sets:startsel"]').click();
     var qs = (App.s.exam && App.s.exam.questions) || [];
     var files = {};
@@ -3311,7 +3388,7 @@ function check(name, cond, extra) {
       for (var i = 0; i < 6; i++) items.push(q('b' + i));
       Bank.add(items, 'medium');
       App.s.results = []; App.s.exam = null; App.s.oneExam = null; App.s.one.phase = 'setup';
-      App.s.one.setWant = 0; App.s.one.setTimeMin = 0;
+      App.s.one.count = 10; App.s.one.setTimeMin = 0;
       App.go('sets'); App.render();
       var o = { admin: !!(window.Shared && Shared.isAdmin && Shared.isAdmin()) };
       o.cards = document.querySelectorAll('.set-card').length;
@@ -3321,8 +3398,8 @@ function check(name, cond, extra) {
       /* the count and the time are his to type: no fixed list of times */
       o.timeSelect = document.querySelectorAll('.set-box .set-time').length;
       o.timePair = document.querySelectorAll('.set-box [data-act^="sets:time:"]').length;
-      o.countSteps = document.querySelectorAll('.set-box [data-act^="sets:wantstep:"]').length;
-      o.countPresets = document.querySelectorAll('.set-box [data-act^="sets:want:"]').length;
+      o.countSteps = document.querySelectorAll('.set-box [data-act^="one:step:"]').length;
+      o.countPresets = document.querySelectorAll('.set-box [data-act^="one:count:"]').length;
       o.controls = document.querySelectorAll('.set-box [data-act^="one:level:"], .set-box [data-act^="one:shuffle:"], .set-box [data-act^="one:out:"], .set-box [data-act^="one:mode:"]').length;
       o.samePage = App.s.view === 'sets';
       var inp = document.querySelector('.set-box .count-input');
@@ -3338,7 +3415,7 @@ function check(name, cond, extra) {
       App.s.exam = null; App.s.oneExam = null; App.s.one.phase = 'setup';
       var spots = {}, follows = true, whyFollows = true;
       for (var k = 0; k < 24; k++) {
-        App.s.one.setWant = 6; App.s.one.setTimeMin = 0;
+        App.s.one.count = 6; App.s.one.setTimeMin = 0;
         App.go('sets');
         document.querySelector('[data-act="sets:test:0"]').click();
         var qq = (App.s.exam && App.s.exam.questions && App.s.exam.questions[0]) || null;
@@ -3351,7 +3428,7 @@ function check(name, cond, extra) {
       o.spots = Object.keys(spots).sort().join(',');
       o.follows = follows; o.whyFollows = whyFollows;
       /* and the saved result keeps the shuffled key */
-      App.s.one.setWant = 1;
+      App.s.one.count = 1;
       App.go('sets');
       document.querySelector('[data-act="sets:test:0"]').click();
       var ex = App.s.exam, q1 = ex.questions[0];

@@ -764,7 +764,12 @@
             '<div class="card-sub">' + t("admin.sub") + '</div>' +
             '<div style="margin-block-start:12px"><button class="btn btn-primary" data-act="nav:admin">' + t("admin.title") + '</button></div></div>'
           : "") +
-        A.geminiCard() +
+        /* the key lives on «حسابي» and nowhere else: here is one line that
+           takes him there, with nothing to fill in */
+        '<div class="card"><div class="card-title">' + t("gem.title") + "</div>" +
+          '<div class="card-sub">' + t("gem.moved") + "</div>" +
+          '<div style="margin-block-start:10px"><button class="btn btn-sm" data-act="nav:account">' +
+            t("gem.openAccount") + "</button></div></div>" +
         (A.backupCard ? A.backupCard() : "") + (A.syncCard ? A.syncCard() : "") + (A.coachCard ? A.coachCard() : "") + (A.tokenCard ? A.tokenCard() : "") + (A.instrCard ? A.instrCard() : "") + (A.scopeCard ? A.scopeCard() : "") +
         '<div class="card"><div class="card-title">' + t("settings.profile") + "</div>" +
           '<form class="stack" style="margin-block-start:12px;max-width:420px" data-form="profile">' +

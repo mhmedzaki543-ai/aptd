@@ -450,6 +450,10 @@
     /* settings */
     "settings.title": "Settings",
     "settings.profile": "Profile",
+    /* the key lives on «My account»; Settings only points there */
+    "gem.title": "Gemini key",
+    "gem.moved": "Your key is on «My account», with the model it uses. Nothing to set here.",
+    "gem.openAccount": "Open My account",
     "settings.name": "Display name",
     "settings.saved": "Saved.",
     "settings.lang": "Language",
@@ -947,6 +951,10 @@
 
     "settings.title": "الإعدادات",
     "settings.profile": "الملف الشخصي",
+    /* the key lives on «حسابي»; Settings only points there */
+    "gem.title": "مفتاح Gemini",
+    "gem.moved": "المفتاح في «حسابي» ومعاه الموديل بتاعه. مفيش حاجة تتكتب هنا.",
+    "gem.openAccount": "افتح حسابي",
     "settings.name": "الاسم المعروض",
     "settings.saved": "اتحفظ.",
     "settings.lang": "اللغة",

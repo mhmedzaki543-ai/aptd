@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, setOpen: null, setWant: 0, setTimeMin: 0, setSel: {}, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, setOpen: null, setTimeMin: 0, setSel: {}, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
     timeMode: "none", timeMin: 60,
     arc: [], arcAsk: null, arcLoaded: false, poolOpen: false, poolAsk: null,
     book: null, bookLoaded: false };
@@ -543,16 +543,18 @@
         '<span class="tiny muted">' + tr("These apply to whichever set you start.", "دي بتتطبق على أي مجموعة تبدأها.") + "</span></div>" +
       '<div class="set-box-row">' +
 
+        /* the count is the same number as «اختبار جديد»: one stored value, two
+           fields, so typing it in either place shows up in the other */
         '<div class="set-field set-count"><span>' + tr("Questions", "عدد الأسئلة") + "</span>" +
           '<div class="count-ctl">' +
-            '<button class="count-step" type="button" data-act="sets:wantstep:-1" aria-label="' + tr("One fewer", "أقل بواحد") + '">&minus;</button>' +
-            '<input class="input count-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" dir="ltr" value="' +
-              (o.setWant ? o.setWant : "") + '" placeholder="' + tr("all", "الكل") + '" data-bind="setWant" aria-label="' +
+            '<button class="count-step" type="button" data-act="one:step:-1" aria-label="' + tr("One fewer", "أقل بواحد") + '">&minus;</button>' +
+            '<input class="input count-input" id="setCount" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" dir="ltr" value="' +
+              (o.count || 10) + '" data-bind="oneCount" aria-label="' +
               tr("Number of questions", "عدد الأسئلة") + '">' +
-            '<button class="count-step" type="button" data-act="sets:wantstep:1" aria-label="' + tr("One more", "أكتر بواحد") + '">+</button>' +
+            '<button class="count-step" type="button" data-act="one:step:1" aria-label="' + tr("One more", "أكتر بواحد") + '">+</button>' +
           "</div>" +
           '<div class="count-presets">' + [25, 50, 100].map(function (n) {
-            return '<button class="btn btn-sm" type="button" data-act="sets:want:' + n + '">' + n + "</button>";
+            return '<button class="btn btn-sm" type="button" data-act="one:count:' + n + '">' + n + "</button>";
           }).join("") + "</div></div>" +
         '<div class="set-field"><span>' + tr("Time", "الوقت") + '</span><div class="seg seg-sm">' +
           '<button data-act="sets:time:none" aria-pressed="' + (!(t > 0)) + '">' + tr("No limit", "بلا حد") + "</button>" +
@@ -579,8 +581,14 @@
           '<button data-act="one:mode:end" aria-pressed="' + (o.mode === "end") + '">' + tr("At the end", "في الآخر") + "</button>" +
         "</div></div>" +
         '<div class="set-field set-startsel"><span>&nbsp;</span>' +
-          '<button class="btn btn-primary btn-sm" data-act="sets:startsel">' +
-            tr("Start the ticked", "ابدأ المعلَّم") + "</button></div>" +
+          (function () {
+            /* the ticks are the point of this button, so it says how many there
+               are and it is off until there is at least one */
+            var n = (o.setSel ? Object.keys(o.setSel).filter(function (k) { return o.setSel[k]; }).length : 0);
+            return '<button class="btn btn-primary btn-sm" data-act="sets:startsel"' + (n ? "" : " disabled") + ">" +
+              (n ? tr("Start the ticked (" + n + ")", "ابدأ اللي علّمت عليه (" + n + ")")
+                 : tr("Start the ticked", "ابدأ اللي علّمت عليه")) + "</button>";
+          })() + "</div>" +
       "</div></div>";
   }
 
@@ -907,8 +915,11 @@
   function setCount(n) {
     var v = Math.max(1, Math.min(1000, parseInt(n, 10) || 1));
     one().count = v;
-    var box = document.getElementById("oneCount");
-    if (box && box.value !== String(v)) box.value = String(v);
+    /* one stored number, two fields: whichever screen is open shows it */
+    ["oneCount", "setCount"].forEach(function (id) {
+      var box = document.getElementById(id);
+      if (box && box.value !== String(v)) box.value = String(v);
+    });
     paint();
     return v;
   }
@@ -1890,15 +1901,6 @@
     /* starting the ticked cards needs no single card, so it runs before the
        index is resolved (the button carries no index) */
     if (p[1] === "startsel") { startSelected(); return; }
-    if (p[1] === "wantstep") {
-      var curW = one().setWant || 0;
-      one().setWant = Math.max(1, Math.min(500, curW + (parseInt(p[2], 10) || 1)));
-      A.render(); return;
-    }
-    if (p[1] === "want") {
-      one().setWant = Math.max(1, Math.min(500, parseInt(p[2], 10) || 1));
-      A.render(); return;
-    }
     if (p[1] === "time") {
       var oT = one();
       oT.setTimeMin = p[2] === "custom" ? (oT.setTimeMin > 0 ? oT.setTimeMin : 30) : 0;
@@ -1982,13 +1984,13 @@
           var t = pool[k]; pool[k] = pool[j]; pool[j] = t;
         }
       }
-      var want = Math.max(1, Math.min(o.setWant || pool.length, pool.length));
+      var want = Math.max(1, Math.min(o.count || pool.length, pool.length));
       o.count = want;
       o.timeMode = (o.setTimeMin || 0) > 0 ? "custom" : "none";
       o.timeMin = o.setTimeMin || 60;
-      var notice = (o.setWant || 0) > pool.length
-        ? tr("The cards you ticked hold " + pool.length + " of the " + o.setWant + " you asked for.",
-             "المجموعات اللي علّمت عليها فيها " + pool.length + " من " + o.setWant + " اللي طلبتهم.")
+      var notice = (o.count || 0) > pool.length
+        ? tr("The cards you ticked hold " + pool.length + " of the " + o.count + " you asked for.",
+             "المجموعات اللي علّمت عليها فيها " + pool.length + " من " + o.count + " اللي طلبتهم.")
         : "";
       A.oneBegin(pool.slice(0, want), notice);
     }
@@ -2001,7 +2003,7 @@
     if (p[1] === "startsel") { startSelected(); return; }
     if (p[1] === "test" || p[1] === "open" || p[1] === "go") {
       var held = Math.max(1, row.count || 1);
-      var wantN = Math.max(1, Math.min(o.setWant || held, held));
+      var wantN = Math.max(1, Math.min(o.count || held, held));
       o.count = wantN;
       o.timeMode = (o.setTimeMin || 0) > 0 ? "custom" : "none";
       o.timeMin = o.setTimeMin || 60;
@@ -2059,13 +2061,6 @@
       if (dig !== e.target.value) e.target.value = dig;
       var mv = parseInt(dig, 10);
       if (!isNaN(mv) && mv >= 1) one().timeMin = Math.min(600, mv);
-      return;
-    }
-    if (bind === "setWant") {
-      var sdig = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 4);
-      if (sdig !== e.target.value) e.target.value = sdig;
-      var sn = parseInt(sdig, 10);
-      one().setWant = (!isNaN(sn) && sn >= 1) ? Math.min(500, sn) : 0;   /* empty means all */
       return;
     }
     if (bind === "setTimeMin") {
