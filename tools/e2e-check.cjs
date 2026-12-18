@@ -4115,6 +4115,154 @@ function check(name, cond, extra) {
     adminDel.refusedView === "results" && adminDel.refusedShown === 1 &&
     adminDel.refusedSaved === 0 && /did not save|permissions/i.test(adminDel.refusedToast), adminDel);
 
+  /* --- generation never ends silently, and the Arabic side of the level gate
+     is written for how Arabic items ask for a decision --- */
+  const speakRun = await evalJs(`(async function(){
+    var out = {};
+    try { localStorage.clear(); } catch(e) {}
+    Store._testSession('local', null);
+    App.s.user = { name:'T', login:'t@example.com' };
+    Gemini.setKey('stub-key'); Gemini.resetQuota();
+    App.s.one.fill = null; App.s.one.files = []; App.s.one.level = 'mixed'; App.s.one.count = 4;
+    Bank.clear();
+    try { await Archive.clear(); } catch(e) {}
+    var st = window.TAXONOMY.statements, NL = String.fromCharCode(10), lines = [];
+    st.forEach(function (r) { lines.push(r.code + ' ' + r.en); lines.push('The handbook sentence for this statement in plain words about the work and its practice and its measure.'); });
+    var text = lines.join(NL);
+    try { await Store.saveBookText(text, 'TDBoK-assigned.pdf'); } catch(e) {}
+    try { localStorage.setItem(Bank.BOOK_NAME_KEY, 'TDBoK-assigned.pdf'); } catch(e) {}
+    if (window.Archive) { try { await Archive.put({ name:'__book__', label:'TDBoK-assigned.pdf', text:text }); } catch(e) {} }
+    App.s.one.slices = App.bookSlices(text);
+
+    /* 1. the gate, on stems phrased the way Arabic items phrase them */
+    var AR = [
+      'مسؤول تطوير المواهب في شركة كبيرة لاحظ أن المتدربين لا يطبقون ما تعلموه بعد الورشة، والمدير يريد نتائج خلال أسبوعين. ما الإجراء الأنسب؟',
+      'تعمل في منظمة تحتاج إلى خطة تدريب واضحة، وقد طلب منك فريق الإدارة تصميم برنامج خلال شهر بميزانية محدودة. بماذا تبدأ؟',
+      'المنظمة تعاني من ارتفاع معدل دوران الموظفين، ويريد مديرك معالجة ذلك دون زيادة الميزانية. ما التصرف الأفضل؟',
+      'أخصائي تطوير المواهب أمامه ميزانية محدودة وموعد نهائي قريب لتدريب أربعين موظفاً على نظام جديد. ما الإجراء الأنسب لضمان نقل التعلم؟',
+      'فريق المبيعات لم يحقق الأهداف بعد التدريب، والمدير يريد معرفة السبب قبل الموافقة على أي ميزانية إضافية. أي إجراء تتخذه أولاً؟',
+      'مدرّب يعمل مع مجموعة من المتدربين داخل ورشة مزدحمة بالأنشطة، ولاحظ انخفاض المشاركة بعد ساعة من البداية. كيف يتعامل مع الموقف؟',
+      'منسق التدريب أمامه ثلاث ورش في نفس الأسبوع، وقاعة واحدة فقط، ومدير يرفض تأجيل أي منها. ما القرار الذي تتخذه؟',
+      'موظف جديد يخطئ في تشغيل نظام حساس، ويقول إنه لم يتلق تدريباً كافياً، والموعد النهائي للتشغيل الأسبوع القادم. ما أفضل إجراء؟',
+      'مسؤول التدريب في مؤسسة صغيرة عليه أن يختار بين ثلاث أولويات متضاربة بموارد محدودة. أي نهج يتبع في البداية؟',
+      'قائد فريق في قسم خدمة العملاء يريد رفع رضا العملاء خلال أسبوعين، ولديه ميزانية محدودة ونقص في عدد المدربين. بما يبدأ؟'
+    ];
+    out.arTotal = AR.length;
+    out.arRejected = 0;
+    out.arReasons = [];
+    AR.forEach(function (s) {
+      var r = Gemini.levelCheck({ stem: s, options: ['أ','ب','ج','د'], answer: 0 }, 'hard');
+      if (r.length) { out.arRejected++; out.arReasons.push(r[0]); }
+    });
+    out.arMedium = AR.filter(function (s) { return Gemini.levelCheck({ stem: s, options: ['أ','ب','ج','د'], answer: 0 }, 'medium').length > 0; }).length;
+    out.cueBegins = Gemini.levelCheck({ stem: 'بماذا تبدأ عند تقييم فعالية برنامج تدريبي انتهى الشهر الماضي في قسم خدمة العملاء؟', options: ['أ','ب','ج','د'], answer: 0 }, 'hard').filter(function (r) { return /decision/.test(r); }).length === 0;
+    out.cueHow = Gemini.levelCheck({ stem: 'مدرّب يعمل مع مجموعة من المتدربين داخل ورشة مزدحمة بالأنشطة، ولاحظ انخفاض المشاركة بعد ساعة من البداية. كيف يتعامل مع الموقف؟', options: ['أ','ب','ج','د'], answer: 0 }, 'hard').filter(function (r) { return /decision/.test(r); }).length === 0;
+    out.recallStillFails = Gemini.levelCheck({ stem: 'ما هو تعريف تقييم الاحتياجات التدريبية في نموذج ATD المعتمد؟', options: ['أ','ب','ج','د'], answer: 0 }, 'hard').length > 0;
+
+    /* 2. the strong model refusing must not end the run: the next model answers */
+    function item(n) {
+      return { stem: AR[n % AR.length] + ' ' + n,
+        options: ['مراجعة سبب الفجوة قبل اختيار أي حل تدريبي','تكرار نفس الأسبوع التدريبي كما هو','إضافة أسبوع ثان من نفس المحتوى','تغيير أهداف العمل نفسها'],
+        answer: 0,
+        why: ['لأن الفجوة قد لا تكون مهارية أصلاً فلن يغلقها التدريب','تكرار نفس المحتوى يعطي نفس النتيجة','المزيد من الحل الخطأ يضيف تكلفة بلا أثر','تغيير الهدف يخفي المشكلة ولا يحلها'],
+        concept: 'قبل تصميم أي حل يجب تحديد سبب الفجوة: مهارة أم بيئة أم توقعات.',
+        keys: [{term:'الفجوة',gloss:'ما ينقص الأداء الآن'},{term:'السبب',gloss:'لماذا حدثت الفجوة'},{term:'القياس',gloss:'كيف تعرف حجمها'},{term:'التدخل',gloss:'ما تفعله لعلاجها'},{term:'المراجعة',gloss:'متابعة الأثر بعد التدخل'}],
+        domain: 'professional', stmt: '2.1.1', tip: 'إذا ذكر الموقف فجوة أداء، افحص سببها قبل اختيار الحل.' };
+    }
+    var n = 0, models = [];
+    window.fetch = function (url, opts) {
+      var u = String(url);
+      models.push(u.split('/models/')[1]);
+      if (/gemini-3\\.5-flash:/.test(u)) {
+        return Promise.resolve({ ok:false, status:404, text: function(){ return Promise.resolve(JSON.stringify({ error: { message: 'models/gemini-3.5-flash is not found for API version v1beta' } })); } });
+      }
+      var items = [item(n++), item(n++)];
+      var body = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: items }) }] } }] });
+      return Promise.resolve({ ok:true, status:200, text: function(){ return Promise.resolve(body); } });
+    };
+    var chunk = new Array(6000).join('book text for this statement and its practice. ');
+    var job = { chunks:[chunk, chunk], items:[], seen:{}, index:0, failed:[], count:4, outLang:'ar',
+      file:'2.1.1', seed:7, spread:true, avoid:[], avoidAll:[], stmtSlice:[], sourceId:'s', sourceName:'2.1.1' };
+    var fell = await Gemini.run(job, function(){});
+    out.fellItems = fell.items.length;
+    out.fellStrongTried = models.filter(function (m) { return m === 'gemini-3.5-flash:generateContent'; }).length;
+    out.fellStrongOnce = out.fellStrongTried === 1;
+    out.fellServedBy = models.filter(function (m) { return m !== 'gemini-3.5-flash:generateContent'; }).length;
+
+    /* 3. the quota, through the part-side button: one plain Arabic line */
+    try { localStorage.removeItem('aptd.fill.v1'); } catch(e) {}
+    App.s.one.fill = null; App.s.lang = 'ar'; App.s.one.count = 4; App.s.one.kind = 'part'; App.s.one.phase = 'setup';
+    Bank.clear();
+    Gemini.resetQuota();
+    window.__noLevelGate = true;
+    window.fetch = function () {
+      return Promise.resolve({ ok:false, status:429, text: function(){ return Promise.resolve(JSON.stringify({ error: { message: 'You exceeded your current quota.' } })); } });
+    };
+    App.go('builder'); App.render();
+    for (var w = 0; w < 40 && !document.querySelector('[data-act^="fill:pick:"]'); w++) await new Promise(function(r){setTimeout(r,150)});
+    document.querySelector('[data-act="fill:pick:2.1.1"]').click();
+    await new Promise(function(r){setTimeout(r,150)});
+    var started = Date.now();
+    document.querySelector('[data-act="one:start"]').click();
+    for (var k = 0; k < 300; k++) {
+      if (!(App.s.one.fill || {}).on && (App.s.one.fill || {}).note) break;
+      await new Promise(function(r){setTimeout(r,100)});
+    }
+    var line = document.querySelector('.fill-line.fill-err');
+    out.quotaSecs = Math.round((Date.now() - started) / 1000);
+    out.quotaLine = line ? line.textContent.trim() : '';
+    out.quotaStyled = !!line;
+    out.quotaArabic = /حصة|جرّب/.test(out.quotaLine) && !/quota|HTTP|429/i.test(out.quotaLine);
+    out.quotaPhase = App.s.one.phase;
+    out.quotaOn = (App.s.one.fill || {}).on;
+
+    /* 4. a short level is said in his own language, with no stray English */
+    try { localStorage.removeItem('aptd.fill.v1'); } catch(e) {}
+    App.s.one.fill = null; App.s.one.phase = 'setup'; App.s.one.count = 4; App.s.one.level = 'mixed';
+    var nm = '2.1.1 — ' + (st.filter(function(r){ return r.code === '2.1.1'; })[0].en || '').slice(0, 70);
+    Bank.add([{ id:'spk1', stem: AR[0], file: nm, part:1, level:'easy', pool:'file', domain:'professional', stmt:'2.1.1',
+      options:['أ','ب','ج','د'], answer:0, why:['r1','r2','r3','r4'], concept:'c', keys:[], tip:'t' }], 'easy');
+    App.go('builder'); App.render();
+    for (var w2 = 0; w2 < 40 && !document.querySelector('[data-act^="fill:pick:"]'); w2++) await new Promise(function(r){setTimeout(r,150)});
+    document.querySelector('[data-act="fill:pick:2.1.1"]').click();
+    await new Promise(function(r){setTimeout(r,150)});
+    document.querySelector('[data-act="one:start"]').click();
+    for (var k2 = 0; k2 < 60 && App.s.one.phase !== 'exam'; k2++) await new Promise(function(r){setTimeout(r,100)});
+    out.shortPhase = App.s.one.phase;
+    out.shortNotice = (App.s.exam && App.s.exam.notice) || '';
+    out.shortArabic = /فيه/.test(out.shortNotice) && !/\\bof\\b/.test(out.shortNotice) && !/hard|medium|easy/.test(out.shortNotice);
+
+    /* 5. pressing start while a run is marked on says so, never silence */
+    App.s.one.phase = 'setup'; App.s.one.exam = null;
+    var f5 = App.s.one.fill = { on: true, picks: ['2.1.1'], target: 4, idx: 0, done: 0, written: 0, fails: 0, note: '', code: '' };
+    App.go('builder'); App.render();
+    var before = (document.querySelector('.toast') || {}).textContent || '';
+    document.querySelector('[data-act="one:start"]').click();
+    await new Promise(function(r){setTimeout(r,400)});
+    var toast = (document.querySelector('.toast') || {}).textContent || '';
+    out.startToast = toast && toast !== before ? toast : '';
+    out.startSpoke = /التوليد|Carrying|Generation/i.test(out.startToast);
+
+    window.__noLevelGate = true;
+    try { localStorage.removeItem('aptd.fill.v1'); } catch(e) {}
+    Bank.clear();
+    App.s.one.fill = null; App.s.one.phase = 'setup'; App.s.one.exam = null; App.s.one.count = 10; App.s.lang = 'en';
+    Gemini.resetQuota();
+    return out;
+  })()`);
+  check("the level gate reads Arabic the way Arabic items ask for a decision",
+    speakRun.arTotal === 10 && speakRun.arRejected <= 3 && speakRun.arMedium === 0 &&
+    speakRun.cueBegins === true && speakRun.cueHow === true && speakRun.recallStillFails === true, speakRun);
+  check("a model that refuses the request does not end the run: the next one answers",
+    speakRun.fellItems >= 2 && speakRun.fellStrongOnce === true && speakRun.fellServedBy >= 2, speakRun);
+  check("a quota that is gone ends with one plain Arabic line where he pressed the button",
+    speakRun.quotaStyled === true && speakRun.quotaArabic === true && speakRun.quotaOn === false &&
+    speakRun.quotaPhase === "setup" && speakRun.quotaSecs < 30, speakRun);
+  check("a level that holds fewer than asked is said in Arabic, with no stray English",
+    speakRun.shortPhase === "exam" && speakRun.shortArabic === true, speakRun);
+  check("pressing start while a run is marked on speaks instead of doing nothing",
+    speakRun.startSpoke === true, speakRun);
+
   const srcScan = scanSource(__dirname + "/../assets/js");
   /* the scanner has to be able to see the bug it is there for */
   const probe = { a: 1, b: 2, a: 3 };

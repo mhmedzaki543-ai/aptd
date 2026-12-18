@@ -99,8 +99,38 @@ window.Gemini = (function () {
   /* Models that said "quota" once are skipped for the rest of the page's work,
      so an exhausted free tier costs one wait, not one wait per batch. */
   var quotaDead = {};
-  function resetQuota() { quotaDead = {}; }
-  function quotaDeadList() { return Object.keys(quotaDead); }
+  /* a 429 is often a per-minute rate limit, not the day's quota: a model that
+     said 429 is skipped for a short while, then tried again. Without this, one
+     rate limit ended generation until the page was reloaded. */
+  var QUOTA_COOLDOWN_MS = 90000;
+  /* a model this key cannot use at all (404 not found, 403 no access, 400 the
+     model rejects the request shape) is skipped for the rest of the page's
+     work. The strong model is not on every key, so one model saying no must
+     never end the run: the next one is tried at once. */
+  var modelDead = {};
+  function resetQuota() { quotaDead = {}; modelDead = {}; }
+  function quotaDeadList() { return Object.keys(quotaDead).concat(Object.keys(modelDead)); }
+  function alive(id) {
+    if (modelDead[id]) return false;
+    if (!quotaDead[id]) return true;
+    return (Date.now() - quotaDead[id]) >= QUOTA_COOLDOWN_MS;
+  }
+  /* one plain reason on every failure, so the screen can name it instead of
+     showing a generic line */
+  function tagErr(err) {
+    if (!err) return err;
+    if (err.code) return err;
+    var st = err.status;
+    if (err.message === "no-key") err.code = "no-key";
+    else if (st === 429) err.code = "quota";
+    else if (st === 404 || st === 403) err.code = "model";
+    else if (st === 400) err.code = "request";
+    else if (st === "timeout") err.code = "timeout";
+    else if (st === "deadline") err.code = "timeout";
+    else if (st === 503 || st === 500) err.code = "busy";
+    else err.code = "network";
+    return err;
+  }
 
   /* Try each model in order, inside one deadline for the whole batch. On
      429/503 wait briefly and try that model once more, then move on. The last
@@ -108,11 +138,12 @@ window.Gemini = (function () {
   var CALL_DEADLINE_MS = 150000;
   function call(body, opts) {
     opts = opts || {};
-    var order = modelOrder(opts.level).filter(function (id) { return !quotaDead[id]; });
+    var order = modelOrder(opts.level).filter(alive);
     if (!order.length) {
-      var dead = new Error("every model is out of quota for now");
-      dead.status = 429;
-      return Promise.reject(dead);
+      var onlyQuota = Object.keys(quotaDead).length > 0;
+      var dead = new Error(onlyQuota ? "every model is out of quota for now" : "no model on this key could answer");
+      dead.status = onlyQuota ? 429 : 404;
+      return Promise.reject(tagErr(dead));
     }
     var started = Date.now();
     var lastErr = null;
@@ -131,7 +162,7 @@ window.Gemini = (function () {
             "(our own count, not Google's), and the quota resets tomorrow. What was generated so far is saved.";
           out.quota = st;
         }
-        return Promise.reject(out);
+        return Promise.reject(tagErr(out));
       }
       var id = order[mi];
       onTry(id, tries);
@@ -140,11 +171,17 @@ window.Gemini = (function () {
         recordUsage(res, opts.run);
         return res;
       }).catch(function (err) {
-        lastErr = err;
+        lastErr = tagErr(err);
+        /* no key at all is not a model problem: say so at once */
+        if (lastErr && lastErr.code === "no-key") return Promise.reject(lastErr);
         if (err && err.status === 429) quotaDead[id] = Date.now();
+        if (err && (err.status === 404 || err.status === 403 || err.status === 400)) modelDead[id] = err.status;
+        /* every other failure moves on to the next model, not out of the run:
+           the saved default may work where the strong model does not */
+        /* only a rate-limit or a server blip is worth waiting on the same
+           model for; a timeout or a refusal moves straight to the next model */
         var transient = err.status === 429 || err.status === 503 || err.status === 500;
-        if (!transient) return Promise.reject(err);
-        if (tries < 1) return wait(tries === 0 ? 1200 : 3000).then(function () { return attempt(mi, tries + 1); });
+        if (transient && tries < 1) return wait(tries === 0 ? 1200 : 3000).then(function () { return attempt(mi, tries + 1); });
         return attempt(mi + 1, 0);
       });
     }
@@ -626,9 +663,13 @@ window.Gemini = (function () {
      whether a situation is truly hard. Each failure names its rule, and the
      name goes back to the model in the repair pass. */
   var RX_DEFINE = /^\s*(what is|what are|which of the following (is|are) (the )?(definition|term|best described)|define|according to|ما هو|ما هي|ما هم|ما المقصود|عرّف|عرف )/i;
-  var RX_ACTOR = /(team|manager|client|stakeholder|learner|employee|trainer|facilitator|department|organi[sz]ation|company|sponsor|vendor|program|project|session|workshop|course|supervisor|director|colleague|فريق|مدير|مدرب|مدرّب|متدرب|عميل|موظف|قسم|شركة|مؤسسة|راعي|مشروع|برنامج|ورشة|دورة|أصحاب المصلحة|مجموعة|إدارة|منسق|زميل|مشرف)/i;
-  var RX_CUE = /(\bbest\b|\bfirst\b|most likely|most appropriate|most effective|\bshould\b|\bnext\b|الأفضل|الأول|أولا|أولاً|الأكثر احتمال|الأنسب|ينبغي|يجب|الخطوة التالية|التالية)/i;
-  var RX_CONSTRAINT = /(deadline|\bdays?\b|\bweeks?\b|\bmonths?\b|\bhours?\b|budget|\bcost|cut\b|limited|constraint|stakeholder|sponsor|policy|compliance|regulation|conflict|\bbut\b|however|although|\bwhile\b|despite|\bonly\b|without|resistan|legal|موعد|أيام|أسابيع|أسبوع|شهر|ساعات|ميزانية|تكلفة|تكاليف|محدود|قيود|راعي|أصحاب المصلحة|سياسة|لوائح|امتثال|تعارض|لكن|غير أن|بينما|رغم|دون|مقاومة|قانون)/i;
+  var RX_ACTOR = /(team|manager|client|stakeholder|learner|employee|trainer|facilitator|department|organi[sz]ation|company|sponsor|vendor|program|project|session|workshop|course|supervisor|director|colleague|فريق|مدير|مدرب|مدرّب|متدرب|مشارك|عميل|موظف|قسم|شركة|منظمة|مؤسسة|مسؤول|مسئول|اخصائي|أخصائي|قائد|رئيس|مستخدم|راعي|مشروع|برنامج|ورشة|دورة|أصحاب المصلحة|مجموعة|إدارة|منسق|زميل|مشرف)/i;
+  /* The Arabic side of these two checks is written for how Arabic items
+     actually ask for a decision and name a constraint. Read literally, the
+     English words miss most of them: «بماذا تبدأ؟» and «كيف يتعامل مع الموقف؟»
+     are decisions, and «ضيق الوقت» and «قاعة واحدة فقط» are constraints. */
+  var RX_CUE = /(\bbest\b|\bfirst\b|most likely|most appropriate|most effective|\bshould\b|\bnext\b|الأفضل|أفضل|الأول|الأولى|أولا|أولاً|اولا|الأكثر احتمال|الأنسب|ينبغي|يجب|الخطوة التالية|التالية|بماذا|تبدأ|يبدأ|كيف تتصرف|كيف يتصرف|كيف تتعامل|كيف يتعامل|ما التصرف|التصرف السليم|ما القرار|تقرر|أي إجراء|اي اجراء|أي خطوة|أي نهج|الأجدر|من الأفضل|ما الذي تراه|ما رأيك|تختار|يختار|أولوية)/i;
+  var RX_CONSTRAINT = /(deadline|\bdays?\b|\bweeks?\b|\bmonths?\b|\bhours?\b|budget|\bcost|cut\b|limited|constraint|stakeholder|sponsor|policy|compliance|regulation|conflict|\bbut\b|however|although|\bwhile\b|despite|\bonly\b|without|resistan|legal|موعد|أيام|أسابيع|أسبوع|شهر|ساعات|ساعة|دقيقة|دقائق|يوم|يومين|ميزانية|تكلفة|تكاليف|محدود|قيود|راعي|أصحاب المصلحة|سياسة|لوائح|امتثال|تعارض|متضارب|متنازع|لكن|غير أن|بينما|رغم|دون|بدون|مقاومة|قانون|ضيق|نقص|موارد|أولويات|أولوية|قاعة واحدة|ازدحام|رفض|يرفض|فقط|حصراً|نهائي|قريب)/i;
   function tokensOf(x) {
     return String(x || "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(function (w) { return w.length > 2; });
   }
@@ -639,17 +680,28 @@ window.Gemini = (function () {
     var inter = 0; A.forEach(function (w) { if (set[w]) inter++; });
     return inter / Math.min(A.length, B.length);
   }
+  function arabicShare(s) {
+    var t = String(s || "");
+    var ar = (t.match(/[\u0600-\u06FF]/g) || []).length;
+    var la = (t.match(/[A-Za-z]/g) || []).length;
+    return (ar + la) ? ar / (ar + la) : 0;
+  }
   function levelCheck(q, level) {
     var bad = [];
     if (level !== "hard" && level !== "medium") return bad;
     var stem = String((q && q.stem) || "");
     var actor = RX_ACTOR.test(stem), cue = RX_CUE.test(stem);
+    /* Arabic says a whole situation in fewer words than English: a hard stem
+       of twelve Arabic words can carry an actor, a constraint and a decision */
+    var floor = arabicShare(stem) >= 0.5 ? 12 : 18;
     if (level === "medium") {
       if (!actor && !cue) bad.push("LEVEL GATE (medium): the stem is recall, not a situation. Open with a short workplace situation and ask which action is best");
       return bad;
     }
-    if (RX_DEFINE.test(stem) || !actor || words(stem) < 18) {
+    if (RX_DEFINE.test(stem) || !actor) {
       bad.push("LEVEL GATE (hard): the stem must describe a workplace situation, not ask for a definition or a fact");
+    } else if (words(stem) < floor) {
+      bad.push("LEVEL GATE (hard): the situation is too short. Name the actor, the constraint and the decision in the stem");
     }
     if (!cue) bad.push("LEVEL GATE (hard): the stem must end in a decision (best / first / most likely / should)");
     if (!RX_CONSTRAINT.test(stem)) {
@@ -743,6 +795,9 @@ window.Gemini = (function () {
   var STAGGER_MS = 250;
 
   function run(job, onEvent) {
+    /* one run is one attempt at the models: a model that refused this run is
+       not tried again inside it, and the next run starts with a clean slate */
+    modelDead = {};
     var seen = job.seen || {};
     var items = job.items || [];
     var i = job.index || 0;
@@ -998,7 +1053,15 @@ window.Gemini = (function () {
         return null;
       }).catch(function (err) {
         job.failed = job.failed || [];
-        job.failed.push({ index: idx, message: err.message || String(err) });
+        var code = (err && err.code) || "";
+        job.failed.push({ index: idx, message: err.message || String(err), code: code });
+        /* a reason that will not change by asking again (no key, quota gone,
+           no model on this key) ends the run instead of repeating it: the
+           caller gets the reason and says it in one line */
+        if (code === "no-key" || code === "quota" || code === "model" || code === "request" || code === "timeout") {
+          job.stats.fatal = err.message || String(err);
+          job.stats.fatalCode = code;
+        }
         /* the quota is unhappy with two at once: finish the run one at a time */
         if (err && (err.status === 429 || err.status === 503)) inFlight = 1;
         emit({ phase: "batch-failed", message: err.message || String(err) });
@@ -1010,7 +1073,7 @@ window.Gemini = (function () {
       if (i >= slots.length) {
         var short = target - items.length;
         var rounds = job.topUps || 0;
-        if (short > 0 && rounds < 3 && total > 0) {
+        if (short > 0 && rounds < 3 && total > 0 && !job.stats.fatal) {
           job.topUps = rounds + 1;
           i = 0;
         } else {

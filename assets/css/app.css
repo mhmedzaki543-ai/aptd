@@ -879,6 +879,10 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 /* املأ المكتبة: one box, one number, one progress line */
 .fill-box{margin-block-end:12px}
 .fill-line{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+/* a run that failed says why, in a line he cannot miss */
+.fill-line.fill-err{display:block;margin-block:6px 2px;padding:7px 10px;border:1px solid var(--warn-line,#f3d3ad);
+  border-radius:8px;background:var(--warn-soft,#fff5e8);color:var(--warn,#b54708)}
+.fill-line.fill-err span{color:inherit;line-height:1.4}
 .fill-line b{font-size:13px}
 .fill-num{width:64px;text-align:center;padding-block:5px;font-size:13px}
 .fill-note{margin-block-start:6px}

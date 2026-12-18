@@ -510,7 +510,7 @@
                             ["mixed", tr("Mixed", "مختلط"), o.level === "mixed" || !o.level]])) +
 
         cell(tr("Order", "الترتيب"),
-          seg("one:shuffle", [["on", tr("Mixed", "مخلوط"), o.shuffle !== false],
+          seg("one:shuffle", [["on", tr("Shuffled", "عشوائي"), o.shuffle !== false],
                               ["off", tr("In order", "بالترتيب"), o.shuffle === false]])) +
 
         cell(tr("Questions in", "لغة الأسئلة"),
@@ -579,15 +579,24 @@
     var target = Math.max(1, Math.min(200, f.target || o.count || 10));
     var queue = fillQueue(f);
     var step = null;
+    f.attempts = f.attempts || {};
     while (f.idx < queue.length) {
       var it = queue[f.idx];
       var nm = fillName(it.st);
       var have = (window.Bank && Bank.count(nm)) || 0;
-      if (have < target) { step = { kind: "stmt", code: it.code, name: nm, need: target - have }; break; }
+      /* a statement gets a run, and one more if the first came back short. It
+         never spins on the same statement: a model that keeps repeating itself
+         would otherwise keep the run going for ever and the exam never start */
+      var tried = f.attempts[it.code] || 0;
+      if (have < target && tried < 2) { step = { kind: "stmt", code: it.code, name: nm, need: target - have }; break; }
       f.idx++; f.done++;
     }
     if (!step) {
-      f.on = false; f.note = "done"; fillSave();
+      f.on = false;
+      /* nothing written and a reason: say the reason, not "done" */
+      if (!f.written && f.why) { f.note = causeLine(f.why, f.whyMsg); f.error = true; }
+      else { f.note = "done"; f.error = false; }
+      fillSave();
       if (f.thenStart) { f.thenStart = false; f.only = null; fillSave(); beginFromTicks(); return; }
       paint(); return;
     }
@@ -624,7 +633,16 @@
         var added = (window.Bank && Bank.add) ? Bank.add(out.items, o.level) : 0;
         f.written = (f.written || 0) + added;
         f.fails = 0;
-        if (!added) { f.idx++; f.done++; }
+        f.attempts = f.attempts || {};
+        f.attempts[step.code] = (f.attempts[step.code] || 0) + 1;
+        if (!added) {
+          f.idx++; f.done++;
+          /* keep the reason the batch failed: the run collects it, and the
+             line the user sees must name it instead of guessing */
+          var lastFail = (out && out.failed && out.failed.length) ? out.failed[out.failed.length - 1] : null;
+          f.why = (out && out.stats && out.stats.fatalCode) || (lastFail && lastFail.code) || "";
+          f.whyMsg = (out && out.stats && out.stats.fatal) || (lastFail && lastFail.message) || "";
+        } else { f.why = ""; f.whyMsg = ""; }
         fillSave();
       });
     }).then(function () {
@@ -632,10 +650,19 @@
       if (fillState().on) setTimeout(fillTick, 500);
     }).catch(function (err) {
       fillBusy = false;
+      var code = (err && err.code) || "";
       f.fails = (f.fails || 0) + 1;
-      f.note = (err && err.message) || String(err);
+      f.why = code; f.whyMsg = (err && err.message) || String(err);
+      f.note = causeLine(code, f.whyMsg); f.error = true;
+      /* a reason that will not change by waiting ends the run now, and says so;
+         a network blip is retried on its own */
+      var fatal = code === "no-key" || code === "quota" || code === "model" || code === "request";
       fillSave(); paint();
-      if (f.fails >= 5) { f.on = false; f.thenStart = false; f.only = null; fillSave(); paint(); return; }
+      if (fatal || f.fails >= 5) {
+        f.on = false;
+        if (f.thenStart && f.written > 0) { f.thenStart = false; f.only = null; fillSave(); beginFromTicks(); return; }
+        f.thenStart = false; f.only = null; fillSave(); paint(); return;
+      }
       setTimeout(fillTick, 45000);
     });
   }
@@ -645,14 +672,47 @@
      already hold questions are sat as they are; those that hold none are
      generated first with the panel's count, then the exam opens on all of
      them. If it cannot start it says why in one line, never silence. */
+  /* One plain line for a failed run, in his language, naming the cause. No
+     code, no HTTP number, no English sentence on an Arabic screen. Every
+     failure the app can hit has a line here, so nothing ever ends silently. */
+  var CAUSES = {
+    "no-key": ["Add your Gemini key first.", "ضيف مفتاح Gemini الأول."],
+    quota: ["Gemini's quota is used up for now. Nothing that was written is lost: try again in a while or tomorrow.",
+            "حصة Gemini خلصت دلوقتي. اللي اتكتب مش ضايع: جرّب تاني بعد شوية أو بكرة."],
+    model: ["No model on your key could answer. Check the model on My account.",
+            "مفيش موديل على مفتاحك ردّ. راجع الموديل في «حسابي»."],
+    request: ["Gemini refused the request itself, so nothing was written.", "Gemini رفض الطلب نفسه، فمفيش حاجة اتكتبت."],
+    timeout: ["Gemini did not answer in time. What came back before that is saved.",
+              "Gemini ما ردّش في الوقت. اللي رجع قبل كده محفوظ."],
+    busy: ["Gemini is busy right now. Try again in a minute.", "Gemini مشغول دلوقتي. جرّب تاني بعد دقيقة."],
+    network: ["The connection to Gemini failed. Check the network and try again.",
+              "الاتصال بـGemini فشل. راجع الشبكة وجرّب تاني."]
+  };
+  function causePair(code) {
+    var hit = CAUSES[String(code || "")] ||
+      ["Gemini came back with nothing for the ticked statements. Try again, or tick another statement.",
+       "Gemini رجع من غير أسئلة للبيانات اللي علّمت عليها. جرّب تاني، أو علّم على بيان تاني."];
+    return { en: hit[0], ar: hit[1] };
+  }
+  function causeLine(code) { var p = causePair(code); return tr(p.en, p.ar); }
   /* one line when a level holds fewer than the exam asked for: said plainly,
      never quietly filled from another level */
+  function levelPair(short, got, want) {
+    if (!short || !short.length) return { en: "", ar: "" };
+    var en = short.map(function (x) {
+      return x.got + " " + ({ hard: "hard", medium: "medium", easy: "easy" }[x.level] || x.level) + " of " + x.want;
+    }).join(", ");
+    var ar = short.map(function (x) {
+      return x.got + " " + ({ hard: "صعب", medium: "متوسط", easy: "سهل" }[x.level] || x.level) + " من " + x.want;
+    }).join("، ");
+    return {
+      en: "Only " + got + " of the " + want + " you asked for: the saved questions hold " + en + ".",
+      ar: "فيه " + got + " بس من " + want + " اللي طلبتهم: المحفوظ فيه " + ar + "."
+    };
+  }
   function levelLine(short, got, want) {
-    if (!short || !short.length) return "";
-    var nm = { hard: tr("hard", "صعب"), medium: tr("medium", "متوسط"), easy: tr("easy", "سهل") };
-    var parts = short.map(function (x) { return x.got + " " + nm[x.level] + " of " + x.want; }).join(", ");
-    return tr("Only " + got + " of the " + want + " you asked for: the saved questions hold " + parts + ".",
-              "فيه " + got + " بس من " + want + " اللي طلبتهم: المحفوظ فيه " + parts + ".");
+    var p = levelPair(short, got, want);
+    return p.en ? tr(p.en, p.ar) : "";
   }
   function tickedItems() {
     var picks = fillState().picks || [], pool = [];
@@ -665,17 +725,21 @@
     var o = one(), f = fillState();
     var pool = tickedItems();
     if (!pool.length) {
-      f.note = tr("No questions came back for the ticked statements.", "مرجعتش أسئلة للبيانات اللي علّمت عليها.");
+      f.note = f.why ? causeLine(f.why, f.whyMsg)
+        : tr("No questions came back for the ticked statements.", "مرجعتش أسئلة للبيانات اللي علّمت عليها.");
+      f.error = true;
       fillSave(); paint(); return;
     }
     var want0 = Math.max(1, o.count || pool.length);
     var lv = Bank.pickLevel(pool, want0, o.level || "mixed", outLang(o));
     if (!lv.items.length) {
-      f.note = tr("The ticked statements hold no questions at this level yet.", "البيانات اللي علّمت عليها مفيهاش أسئلة بالمستوى ده لسه.");
+      f.note = f.why ? causeLine(f.why, f.whyMsg)
+        : tr("The ticked statements hold no questions at this level yet.", "البيانات اللي علّمت عليها مفيهاش أسئلة بالمستوى ده لسه.");
+      f.error = true;
       fillSave(); paint(); return;
     }
     var notice = levelLine(lv.short, lv.items.length, want0);
-    f.note = ""; fillSave();
+    f.note = ""; f.error = false; fillSave();
     A.oneBegin(lv.items, notice);
   }
   function partStart() {
@@ -689,6 +753,7 @@
     f.on = true; f.thenStart = true; f.only = empties;
     f.target = Math.max(1, Math.min(200, o.count || 10));
     f.idx = 0; f.done = 0; f.written = 0; f.fails = 0; f.note = ""; f.code = "";
+    f.why = ""; f.whyMsg = ""; f.error = false; f.attempts = {};
     f.left = empties.length;
     fillSave(); paint();
     setTimeout(fillTick, 200);
@@ -699,7 +764,7 @@
     if (o.phase && o.phase !== "setup") return;
     var f = fillState();
     if (f.on) return;
-    f.picks = []; f.only = null; f.thenStart = false; f.note = ""; fillSave();
+    f.picks = []; f.only = null; f.thenStart = false; f.note = ""; f.error = false; f.why = ""; f.whyMsg = ""; fillSave();
     o.files = []; o.setSel = {}; o.stmtQ = ""; o.message = "";
   };
 
@@ -713,7 +778,8 @@
           A.esc(tr("Done: every ticked statement now holds " + (f.target || 0) + ".",
                    "خلص: كل بيان علّمت عليه بقى فيه " + (f.target || 0) + ".")) + "</span></div>";
       }
-      if (f.note) return '<div class="fill-line"><span class="tiny muted" dir="auto">' + A.esc(f.note) + "</span></div>";
+      if (f.note) return '<div class="fill-line' + (f.error ? " fill-err" : "") + '"><span class="' +
+        (f.error ? "small" : "tiny muted") + '" dir="auto">' + A.esc(f.note) + "</span></div>";
       return "";
     }
     return '<div class="fill-line">' +
@@ -1075,9 +1141,9 @@
       if (!all.length) {
         o.phase = "setup";
         o.message = failed.length
-          ? tr("No questions came back: " + (failed[0].message || ""), "مفيش أسئلة رجعت: " + (failed[0].message || ""))
-          : tr("No new questions came back. Everything this material could ask may already be saved.",
-               "مفيش أسئلة جديدة رجعت. يمكن كل اللي المادة دي تسأل عنه محفوظ بالفعل.");
+          ? causePair(failed[0].code)
+          : { en: "No new questions came back. Everything this material could ask may already be saved.",
+              ar: "مفيش أسئلة جديدة رجعت. يمكن كل اللي المادة دي تسأل عنه محفوظ بالفعل." };
         paint(); return;
       }
       var seenNow = {};
@@ -1115,14 +1181,14 @@
       var lvm = Bank.pickLevel(merged, Math.max(1, o.count || merged.length), o.level || "mixed", outLang(o));
       if (lvm.items.length) {
         merged = lvm.items;
-        var ll = levelLine(lvm.short, lvm.items.length, Math.max(1, o.count || merged.length));
-        if (ll) add(ll.en0 || ll, ll.en0 || ll);
+        var ll = levelPair(lvm.short, lvm.items.length, Math.max(1, o.count || merged.length));
+        if (ll.en) add(ll.en, ll.ar);
       }
       o.noticeBoth = (nb.en || nb.ar) ? nb : null;
       A.oneBegin(merged, notice);
     }).catch(function (err) {
       o.phase = "setup";
-      o.message = err.message || String(err);
+      o.message = (err && err.code) ? causePair(err.code) : (err.message || String(err));
       paint();
     });
   };
@@ -1912,7 +1978,15 @@
       if (ci) { var cv = parseInt(String(ci.value).replace(/[^0-9]/g, ""), 10); if (!isNaN(cv)) one().count = Math.max(1, Math.min(1000, cv)); }
       var o3 = one();
       if (o3.kind === "part" && !(o3.files && o3.files.length)) {
-        if (fillState().on) return;
+        var fs3 = fillState();
+        if (fs3.on) {
+          /* a run is already marked on: never a silent return. If it is really
+             running, say so; if it is only marked on (the page was closed
+             mid-run), pick it back up */
+          if (fillBusy) A.toast(tr("Generation is already running. Press Stop first.", "التوليد شغال بالفعل. دوس وقّف الأول."));
+          else { fs3.thenStart = true; fillSave(); fillKick(); A.toast(tr("Carrying on with the run…", "بيكمّل التوليد…")); }
+          return;
+        }
         if (!(fillState().picks || []).length) { A.toast(tr("Tick a statement first.", "علّم على بيان الأول.")); return; }
         partStart(); return;
       }
@@ -1977,12 +2051,13 @@
       f.only = null; f.thenStart = false;
       f.on = true; f.target = Math.max(1, Math.min(200, o2.count || 10));
       f.idx = 0; f.done = 0; f.written = 0; f.fails = 0; f.note = ""; f.code = "";
+      f.why = ""; f.whyMsg = ""; f.error = false; f.attempts = {};
       f.left = f.picks.length;
       fillSave(); paint();
       setTimeout(fillTick, 300);
       return;
     }
-    if (p[1] === "stop") { f.on = false; f.thenStart = false; f.only = null; f.note = ""; fillSave(); paint(); return; }
+    if (p[1] === "stop") { f.on = false; f.thenStart = false; f.only = null; f.note = ""; f.error = false; fillSave(); paint(); return; }
   });
 
   document.addEventListener("click", function (e) {
