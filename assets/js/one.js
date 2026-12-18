@@ -632,6 +632,13 @@
       return Gemini.run(job, function () { paint(); }).then(function (out) {
         var added = (window.Bank && Bank.add) ? Bank.add(out.items, o.level) : 0;
         f.written = (f.written || 0) + added;
+        /* the run's own items, kept for the exam that opens next: the library
+           groups a statement card by the codes inside its questions, so a
+           freshly written set can sit under another statement's card and the
+           ticked statements then look empty even though it was saved */
+        f.fresh = f.fresh || []; f.byCode = f.byCode || {};
+        (out && out.items || []).forEach(function (q) { if (q && q.stem) f.fresh.push(q); });
+        f.byCode[step.code] = (out && out.items || []).length;
         f.fails = 0;
         f.attempts = f.attempts || {};
         f.attempts[step.code] = (f.attempts[step.code] || 0) + 1;
@@ -723,14 +730,31 @@
   }
   function beginFromTicks() {
     var o = one(), f = fillState();
-    var pool = tickedItems();
+    /* a run that just wrote questions opens on those and nothing else; a
+       start with no run behind it sits what is saved for the ticked
+       statements, as before. A fresh run that wrote nothing never falls back
+       to saved questions: it says what happened and stays put. */
+    var ranFresh = !!(f.byCode && Object.keys(f.byCode).length);
+    var fresh = (f.fresh && f.fresh.length) ? f.fresh.slice() : null;
+    if (ranFresh && !fresh) {
+      f.note = f.why ? causeLine(f.why, f.whyMsg)
+        : tr("No questions came back for the ticked statements.", "مرجعتش أسئلة للبيانات اللي علّمت عليها.");
+      f.error = true; fillSave(); paint(); return;
+    }
+    var pool = fresh || tickedItems();
     if (!pool.length) {
       f.note = f.why ? causeLine(f.why, f.whyMsg)
         : tr("No questions came back for the ticked statements.", "مرجعتش أسئلة للبيانات اللي علّمت عليها.");
       f.error = true;
       fillSave(); paint(); return;
     }
-    var want0 = Math.max(1, o.count || pool.length);
+    /* the true number he asked for: statements that ran times the count, so a
+       shortfall is reported against the request and never against what
+       happened to survive */
+    var ranN = fresh ? Math.max(1, Object.keys(f.byCode || {}).length) : 1;
+    var want0 = fresh
+      ? Math.max(1, ranN * Math.max(1, f.target || o.count || 10))
+      : Math.max(1, o.count || pool.length);
     var lv = Bank.pickLevel(pool, want0, o.level || "mixed", outLang(o));
     if (!lv.items.length) {
       f.note = f.why ? causeLine(f.why, f.whyMsg)
@@ -740,12 +764,15 @@
     }
     var notice = levelLine(lv.short, lv.items.length, want0);
     f.note = ""; f.error = false; fillSave();
-    A.oneBegin(lv.items, notice);
+    /* the run's own total, so three statements at two each sit six, not two */
+    A.oneBegin(lv.items, notice, lv.items.length);
   }
   function partStart() {
     var o = one(), f = fillState();
-    var held = libCounts();
-    var empties = (f.picks || []).filter(function (c) { return !(held[c] > 0); });
+    /* «ابدأ» on «اختبار جديد» means new questions, even for a statement that
+       already holds some: what is saved is only used to keep the new ones from
+       repeating. Sitting saved questions is the Library's own start. */
+    var empties = (f.picks || []).slice();
     if (!empties.length) { beginFromTicks(); return; }
     if (!window.Gemini || !Gemini.hasKey()) {
       f.note = tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."); fillSave(); paint(); return;
@@ -754,6 +781,7 @@
     f.target = Math.max(1, Math.min(200, o.count || 10));
     f.idx = 0; f.done = 0; f.written = 0; f.fails = 0; f.note = ""; f.code = "";
     f.why = ""; f.whyMsg = ""; f.error = false; f.attempts = {};
+    f.fresh = []; f.byCode = {};
     f.left = empties.length;
     fillSave(); paint();
     setTimeout(fillTick, 200);
@@ -1779,7 +1807,7 @@
 
   A.one = function () { return s.one; };
 
-  A.oneBegin = function (items, notice) {
+  A.oneBegin = function (items, notice, total) {
     var o = one();
     var seenStem = {};
     items = (items || []).filter(function (q) {
@@ -1796,7 +1824,8 @@
         var st = chosen[sk]; chosen[sk] = chosen[sj]; chosen[sj] = st;
       }
     }
-    var pool = chosen.slice(0, Math.max(1, Math.min(o.count || 10, chosen.length))).map(function (q, i) {
+    var keep = Math.max(1, Math.min(total || o.count || 10, chosen.length));
+    var pool = chosen.slice(0, keep).map(function (q, i) {
       /* the right answer was always in the same place, so the options are
          shuffled here, once per exam. Each option carries its own reason and
          its own id along with its text, and the key is wherever that text
