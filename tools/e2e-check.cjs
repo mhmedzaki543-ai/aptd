@@ -67,6 +67,8 @@ function check(name, cond, extra) {
   };
 
   await send("Page.enable");
+  /* the older generation tests use plain stub items: the level gate has its own tests below */
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__noLevelGate = true;" });
   await send("Runtime.enable");
   await goto(URL_BASE + "?lang=en&mode=local");
   await sleep(600);
@@ -171,7 +173,7 @@ function check(name, cond, extra) {
   check("upload box says what it is for", /upload the file you want to be tested on/i.test(await evalJs("document.body.innerText")));
   check("number of questions field", (await evalJs("!!document.getElementById('setCount')")));
   check("quick count chips", (await evalJs("document.querySelectorAll('[data-act^=\"one:count:\"]').length")) === 3);
-  check("difficulty has three choices", (await evalJs("document.querySelectorAll('[data-act^=\"one:level:\"]').length")) === 3);
+  check("difficulty has four choices: easy, medium, hard, mixed", (await evalJs("document.querySelectorAll('[data-act^=\"one:level:\"]').length")) === 4);
   check("the timer is on by default", (await evalJs("App.s.one.timer")) === true);
   await evalJs(`document.querySelectorAll('[data-act="one:mode:end"]')[0].click()`);
   check("choosing end is remembered", (await evalJs("App.s.one.mode")) === "end");
@@ -350,7 +352,7 @@ function check(name, cond, extra) {
       var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
       return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
     var f=new File([new Array(9000).join('z')],'bank-source.txt',{type:'text/plain'});
-    App.s.one.files=[f]; App.s.one.count=2; App.s.one.level='medium'; App.s.one.src='new';
+    App.s.one.files=[f]; App.s.one.count=2; App.s.one.level='hard'; App.s.one.src='new';
     App.oneStart();
     for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
     var saved = Bank.count('bank-source.txt');
@@ -439,6 +441,7 @@ function check(name, cond, extra) {
   // --- saved sources: a list with counts, and one part of one file ---
   const srcRun = await evalJs(`(function(){
     try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    App.s.one.level = 'medium';
     function it(file, part, stem, n){ return {file:file, part:part, partTotal:2, stem:stem, options:['First option text','Second option text','Third option text','Fourth option text'], answer:0, why:['It fits the material','It misses the point','It is too early','It is unrelated'], concept:'A concept sentence long enough to pass the format check.', keys:[{term:'a', gloss:'the meaning of a in this situation'},{term:'b', gloss:'the meaning of b in this situation'},{term:'c', gloss:'the meaning of c in this situation'},{term:'term4', gloss:'a short line saying what term 4 means here'},{term:'term5', gloss:'a short line saying what term 5 means here'}], domain:'professional', stmt:'', tip:'When the situation names a performance gap, check the cause before choosing any solution.'}; }
     Bank.add([
       it('curriculum-book.pdf',1,'Which part of the handbook opens the needs assessment chapter?',0),
@@ -479,12 +482,12 @@ function check(name, cond, extra) {
       var text=JSON.stringify({candidates:[{content:{parts:[{text: JSON.stringify({items: items})}]}}]});
       return Promise.resolve({ok:true,text:function(){return Promise.resolve(text)}}); };
     var f=new File([new Array(9000).join('q')],'english-source.txt',{type:'text/plain'});
-    App.s.one.files=[f]; App.s.one.count=1; App.s.one.outLang='ar'; App.s.one.level='medium';
+    App.s.one.files=[f]; App.s.one.count=1; App.s.one.outLang='ar'; App.s.one.level='hard';
     App.oneStart();
     for (var i=0;i<120 && App.s.one.phase==='gen';i++) await new Promise(function(r){setTimeout(r,100)});
     var q = (App.s.exam && App.s.exam.questions[0]) || {};
-    var arPool = Bank.pickExam({'english-source.txt':{all:true}}, 5, 'medium', 'ar').items.length;
-    var enPick = Bank.pickExam({'english-source.txt':{all:true}}, 5, 'medium', 'en');
+    var arPool = Bank.pickExam({'english-source.txt':{all:true}}, 5, 'hard', 'ar').items.length;
+    var enPick = Bank.pickExam({'english-source.txt':{all:true}}, 5, 'hard', 'en');
     var enPool = enPick.items.length; var offLang = enPick.offLang;
     App.s.one.outLang=null;
     return {btns:btns, arFirst:/^LANGUAGE:/.test(ar), arMSA:/Modern Standard Arabic/.test(ar), enFirst:/^LANGUAGE:/.test(en),
@@ -493,10 +496,11 @@ function check(name, cond, extra) {
   check("the card offers both question languages", langRun.btns === 2, langRun);
   check("the language requirement opens the prompt", langRun.arFirst && langRun.enFirst && langRun.arMSA, langRun);
   check("the item tag follows the chosen language", langRun.tag === "ar", langRun);
-  check("language is a preference, not a gate", langRun.arPool === 1 && langRun.enPool === 1 && langRun.offLang === 1, langRun);
+  check("language is a preference, not a gate", langRun.arPool === 1 && langRun.enPool === 1, langRun);
 
   // --- the live bug: uploads are sources, mismatches never empty the exam, no dead Start ---
   const bugRun = await evalJs(`(async function(){
+    App.s.one.level = 'easy';
     try { localStorage.removeItem('aptd.bank.v2'); localStorage.removeItem('aptd.bank.v1'); } catch(e){}
     Bank.migrate();
     Bank.touch('empty-upload.pdf');
@@ -519,17 +523,18 @@ function check(name, cond, extra) {
     var ws = document.querySelector('[data-act="one:start"]');
     var wholeStart = !!ws && ws.disabled === true;
     return {afterTouch:afterTouch.count, hasDate:!!afterTouch.addedAt, msg:msg, offer:offer, stillHere:stillHere,
-            pickN:pick.items.length, offLevel:pick.offLevel, offLang:pick.offLang, migrated:migrated,
+            pickN:pick.items.length, offLevel:pick.offLevel, offLang:pick.offLang, levelShort:(pick.levelShort||[]).length, migrated:migrated,
             wholeStart:wholeStart};
   })()`);
   check("an upload is a saved source with 0 questions", bugRun.afterTouch === 0 && bugRun.hasDate === true, bugRun);
-  check("a level or language mismatch never empties the exam", bugRun.pickN === 1 && bugRun.offLevel === 1 && bugRun.offLang === 1, bugRun);
+  check("a level with no items is reported and never filled from another level", bugRun.pickN === 0 && bugRun.levelShort === 1, bugRun);
   check("the whole-curriculum Start is never dead while the centre holds the book", bugRun.wholeStart === false, bugRun);
   check("items saved under an older key are migrated", bugRun.migrated === true, bugRun);
 
   // --- translate the current item on the spot ---
   const trRun = await evalJs(`(async function(){
     try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    App.s.one.level = 'medium';
     Bank.add([{id:'tr-1', file:'tr.pdf', part:1, partTotal:1, lang:'en', level:'medium',
       stem:'Which action should a manager take first when a team keeps missing its targets?',
       options:['Check the performance gap','Buy a tool','Run a survey','Book a room'], answer:2,
@@ -598,6 +603,7 @@ function check(name, cond, extra) {
   // --- the saved path needs no upload and no key ---
   const gateRun = await evalJs(`(async function(){
     try { localStorage.removeItem('aptd.bank.v2'); } catch(e){}
+    App.s.one.level = 'medium';
     Bank.add([{id:'g-1', file:'gate.pdf', part:1, partTotal:1, lang:'en', level:'medium',
       stem:'Which action should a manager take first when a team keeps missing its targets?',
       options:['Check the performance gap','Buy a tool','Run a survey','Book a room'], answer:0,
@@ -1708,6 +1714,7 @@ function check(name, cond, extra) {
 
   /* ---------------------------------------------------------------- backup */
   const bkRun = await evalJs(`(async function(){
+    App.s.one.level = 'easy';
     var LS = function(k){ try { return localStorage.getItem(k); } catch(e){ return null; } };
     var LSS = function(k,v){ try { localStorage.setItem(k,v); } catch(e){} };
     try { localStorage.setItem('aptd.bank.v2','{}'); } catch(e){}
@@ -1999,6 +2006,7 @@ function check(name, cond, extra) {
      account's generated questions reach everyone; the published book is fixed;
      only the owner may remove a shared question; a disabled account is refused. */
   const roleRun = await evalJs(`(async function(){
+    App.s.one.level = 'easy';
     var out = {};
     function fakeFire() {
       var docs = {};
@@ -2150,6 +2158,7 @@ function check(name, cond, extra) {
      Once the pool is big the exam must not settle into the same opening
      questions, and no paper may repeat a stem inside itself. */
   const sampleRun = await evalJs(`(function(){
+    App.s.one.level = 'easy';
     var out = {};
     var mk = function (i, domain) {
       return { id: 'big-' + i, stem: 'Question number ' + i + ' about ' + domain + ' and how it works in practice, at length.',
@@ -2322,6 +2331,7 @@ function check(name, cond, extra) {
      Questions generated before cloud mode never reached the shared pool. On
      load each account sends what the pool does not hold, once. */
   const fillRun = await evalJs(`(async function(){
+    App.s.one.level = 'easy';
     var out = {};
     function fakeFire() {
       var docs = {};
@@ -2592,6 +2602,7 @@ function check(name, cond, extra) {
 
   /* removed with the file lists and the saved side */
   const poolDel = await evalJs(`(async function(){
+    App.s.one.level = 'easy';
     var out = {};
     function fakeFire() {
       var docs = {};
@@ -2837,8 +2848,20 @@ function check(name, cond, extra) {
     /* a short statement is a hint, never a change to the number he typed */
     App.s.one.count = 5; App.s.one.message = ''; App.s.one.phase = 'setup';
     App.go('builder'); App.render();
-    var thinRow = document.querySelector('.stmt-row .stmt-size');
-    out.thinHint = !!(thinRow && /better with up to|characters/.test(thinRow.textContent || ''));
+    var clr = document.querySelector('[data-act="fill:none"]'); if (clr) clr.click();
+    await new Promise(function (r) { setTimeout(r, 150); });
+    out.thinRowsHint = document.querySelectorAll('.stmt-row .stmt-size').length;
+    out.shortBefore = document.querySelectorAll('.stmt-short').length;
+    var tk = document.querySelector('[data-act="fill:pick:2.1.1"]');
+    if (tk) tk.click();
+    await new Promise(function (r) { setTimeout(r, 150); });
+    var sh = document.querySelector('.stmt-short');
+    out.shortText = sh ? sh.textContent : '';
+    out.thinHint = out.thinRowsHint === 0 && out.shortBefore === 0 && /1 short statement/.test(out.shortText);
+    var tk2 = document.querySelector('[data-act="fill:pick:2.1.1"]');
+    if (tk2) tk2.click();
+    await new Promise(function (r) { setTimeout(r, 150); });
+    out.shortAfter = document.querySelectorAll('.stmt-short').length;
     out.thinCount = App.s.one.count;
     out.thinKept = (document.getElementById('setCount') || {}).value === '5';
 
@@ -2952,7 +2975,7 @@ function check(name, cond, extra) {
     stmtRun.intRuns >= 1 && stmtRun.intSays === true && stmtRun.intGrounded === true &&
     stmtRun.noIntegrateInParts === true, stmtRun);
   check("a short statement says what it carries and never changes the count",
-    stmtRun.thinRows === 3 && stmtRun.thinHint === true &&
+    stmtRun.thinRows === 0 && stmtRun.thinHint === true && stmtRun.shortAfter === 0 &&
     stmtRun.thinCount === 5 && stmtRun.thinKept === true, stmtRun);
   check("the library lists the statement cards in outline order, then the rest",
     /^1\.2\.1 — [^|]+ \| 1\.3\.1 — [^|]+ \| 2\.1\.1 — [^|]+ \| 3\.1\.2 — [^|]+ \| Notes\.pdf$/.test(stmtRun.cardOrder) &&
@@ -3073,6 +3096,264 @@ function check(name, cond, extra) {
     fillAllRun.twoOneOne >= 1 && fillAllRun.oneTwoOne >= 1 && fillAllRun.others === 0, fillAllRun);
   check("the count beside a statement is the library's own count, and a run can be stopped",
     fillAllRun.heldShown !== '' && fillAllRun.stopWorks === true, fillAllRun);
+
+  /* --- «ابدأ» on the part side, and nothing chosen on entry --- */
+  const startRun = await evalJs(`(async function(){
+    var out = {};
+    try { localStorage.clear(); } catch(e) {}
+    Store._testSession('local', null);
+    App.s.user = { name:'T', login:'t@example.com' };
+    Gemini.setKey('stub-key');
+    App.s.one.fill = null; App.s.one.files = []; App.s.one.level = 'mixed';
+    Bank.clear();
+    try { localStorage.setItem(Bank.BOOK_NAME_KEY, 'TDBoK-assigned.pdf'); } catch (e) {}
+    var st = window.TAXONOMY.statements, NL = String.fromCharCode(10), lines = [];
+    st.forEach(function (r) { lines.push(r.code + ' ' + r.en); lines.push('The handbook sentence for this statement in plain words about the work and its practice.'); });
+    App.s.one.slices = App.bookSlices(lines.join(NL));
+    var n = 0;
+    window.fetch = function () {
+      n++;
+      var it = { stem: 'Start question ' + n + ' about a team that keeps missing its targets after training.',
+        options: ['Check whether the cause is a skill gap at all','Repeat the same week of training','Add a second week of training','Change the sales targets'],
+        answer: 0,
+        why: ['A gap that is not about skill will not close with training','Repeating the same content repeats the same result','More of the wrong solution costs more and fixes nothing','Changing the target hides the problem instead of solving it'],
+        concept: 'Before designing any solution, find out whether the gap is skill, environment or expectation.',
+        keys: [{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why it exists'},{term:'measure',gloss:'how you know'},{term:'intervention',gloss:'what you do about it'},{term:'review',gloss:'checking it later'}],
+        domain: 'professional', stmt: '2.1.1', tip: 'When the situation names a gap, check the cause before acting.' };
+      var body = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [it] }) }] } }] });
+      return new Promise(function (r) { setTimeout(function () { r({ ok:true, text: function () { return Promise.resolve(body); } }); }, 20); });
+    };
+    /* he ticked something, left, and came back: nothing is chosen for him */
+    App.s.one.kind = 'part'; App.s.one.phase = 'setup';
+    App.go('builder'); App.render();
+    document.querySelector('[data-act="fill:pick:2.1.1"]').click();
+    await new Promise(function (r) { setTimeout(r, 150); });
+    document.querySelector('[data-act="nav:sets"]').click();
+    await new Promise(function (r) { setTimeout(r, 100); });
+    document.querySelector('[data-act="nav:builder"]').click();
+    await new Promise(function (r) { setTimeout(r, 300); });
+    out.ticksOnEntry = document.querySelectorAll('.stmt-row input:checked').length;
+    out.filesOnEntry = (App.s.one.files || []).length;
+    var sb = document.querySelector('[data-act="one:start"]');
+    out.offLook = !!sb.disabled && getComputedStyle(sb).opacity === '1';
+    var offBg = getComputedStyle(sb).backgroundColor;
+    /* a tick makes it blue and pressable */
+    document.querySelector('[data-act="fill:pick:2.1.1"]').click();
+    await new Promise(function (r) { setTimeout(r, 150); });
+    sb = document.querySelector('[data-act="one:start"]');
+    out.onEnabled = !sb.disabled;
+    out.onLook = getComputedStyle(sb).opacity === '1' && getComputedStyle(sb).backgroundColor !== offBg;
+    /* the statement holds nothing: «ابدأ» generates it with the panel's count and opens the exam */
+    App.s.exam = null; App.s.oneExam = null;
+    out.emptyBefore = Bank.items().length;
+    App.s.one.count = 2;
+    sb.click();
+    for (var k = 0; k < 200 && !(App.s.exam && App.s.exam.questions && App.s.exam.questions.length); k++) await new Promise(function (r) { setTimeout(r, 100); });
+    out.fillDbg = JSON.stringify(App.s.one.fill) + ' | phase ' + App.s.one.phase + ' | msg ' + JSON.stringify(App.s.one.message || '');
+    var i0 = Bank.items()[0] || {}; out.item0 = JSON.stringify({stmt:i0.stmt,file:i0.file,pool:i0.pool,src:i0.src,sid:i0.sourceId}); out.curFile = Bank.curriculumFile ? Bank.curriculumFile() : null;
+    out.examStarted = !!(App.s.exam && App.s.exam.questions && App.s.exam.questions.length);
+    out.examLen = out.examStarted ? App.s.exam.questions.length : 0;
+    out.generated = n; out.bankAfter = Bank.items().length;
+    /* the statement now holds questions: «ابدأ» sits them without generating */
+    App.s.exam = null; App.s.one.phase = 'setup'; App.s.view = 'sets';
+    App.go('builder');
+    var tk3 = document.querySelector('[data-act="fill:pick:2.1.1"]'); if (!tk3.checked) tk3.click();
+    await new Promise(function (r) { setTimeout(r, 150); });
+    var before = n;
+    out.pickedAgain = (document.querySelectorAll('.stmt-row input:checked').length);
+    var hr = document.querySelector('[data-act="fill:pick:2.1.1"]'); out.heldRed = hr ? hr.closest('.stmt-row').querySelector('.stmt-held').textContent : 'norow';
+    out.phase2 = App.s.one.phase; out.msg2 = JSON.stringify(App.s.one.message || '') + ' / ' + ((App.s.one.fill || {}).note || '');
+    App.s.one.count = 2;
+    document.querySelector('[data-act="one:start"]').click();
+    for (var k2 = 0; k2 < 40 && !(App.s.exam && App.s.exam.questions && App.s.exam.questions.length); k2++) await new Promise(function (r) { setTimeout(r, 100); });
+    out.heldStarted = !!(App.s.exam && App.s.exam.questions && App.s.exam.questions.length);
+    out.heldNoGen = n === before;
+    /* no key: one line, never silence */
+    App.s.exam = null; App.s.one.phase = 'setup'; App.s.view = 'sets';
+    Bank.clear(); Gemini.setKey('');
+    App.go('builder');
+    var tk4 = document.querySelector('[data-act="fill:pick:2.1.1"]'); if (!tk4.checked) tk4.click();
+    await new Promise(function (r) { setTimeout(r, 150); });
+    document.querySelector('[data-act="one:start"]').click();
+    await new Promise(function (r) { setTimeout(r, 300); });
+    out.noKeyLine = (document.querySelector('.fill-line') || {}).textContent || '';
+    try { localStorage.removeItem('aptd.fill.v1'); } catch (e) {}
+    Bank.clear();
+    return out;
+  })()`);
+  check("entering «اختبار جديد» chooses nothing, and «ابدأ» has two looks",
+    startRun.ticksOnEntry === 0 && startRun.filesOnEntry === 0 && startRun.offLook === true &&
+    startRun.onEnabled === true && startRun.onLook === true, startRun);
+  check("«ابدأ» on ticked statements with no questions generates them and opens the exam",
+    startRun.examStarted === true && startRun.examLen >= 1 && startRun.emptyBefore === 0, startRun);
+  check("«ابدأ» on statements that hold questions sits them without generating, and says why when it cannot",
+    startRun.heldStarted === true && startRun.heldNoGen === true && /Gemini/.test(startRun.noKeyLine), startRun);
+
+  /* --- typing in the panel's fields keeps focus, in both places --- */
+  const typeRun = await evalJs(`(async function(){
+    var out = {};
+    try { localStorage.clear(); } catch(e) {}
+    Store._testSession('local', null);
+    App.s.user = { name:'T', login:'t@example.com' };
+    async function typeInto(sel, digits) {
+      var el = document.querySelector(sel);
+      el.focus(); el.value = '';
+      var same = true, focused = true;
+      for (var i = 0; i < digits.length; i++) {
+        el = document.querySelector(sel);
+        el.value = el.value + digits.charAt(i);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(function (r) { setTimeout(r, 60); });
+        var now = document.querySelector(sel);
+        if (now !== el) same = false;
+        if (document.activeElement !== now) focused = false;
+      }
+      return { same: same, focused: focused, value: document.querySelector(sel).value };
+    }
+    var langs = ['en', 'ar'], places = ['builder', 'sets'];
+    out.runs = [];
+    for (var a = 0; a < langs.length; a++) for (var b = 0; b < places.length; b++) {
+      App.setLang(langs[a]); App.s.one.timeMode = 'custom'; App.s.one.timeMin = 60; App.s.one.phase = 'setup';
+      App.go(places[b]); App.render();
+      var tm = await typeInto('.set-box [data-bind="setTimeMin"]', '100');
+      var cn = await typeInto('#setCount', '120');
+      out.runs.push({ lang: langs[a], place: places[b], tm: tm, cn: cn, stored: [App.s.one.timeMin, App.s.one.count] });
+    }
+    App.setLang('en'); App.s.one.timeMode = 'none'; App.s.one.count = 10; App.go('home');
+    return out;
+  })()`);
+  check("typing 100 in the minutes field and 120 in the count keeps focus and the same field, in both places and languages",
+    typeRun.runs.length === 4 && typeRun.runs.every(function (r) {
+      return r.tm.same && r.tm.focused && r.tm.value === '100' && r.cn.same && r.cn.focused && r.cn.value === '120' &&
+        r.stored[0] === 100 && r.stored[1] === 120;
+    }), typeRun);
+
+  /* --- the level mix, the model per level, and the hard gate --- */
+  const mixRun = await evalJs(`(async function(){
+    var out = {};
+    window.__noLevelGate = false;
+    try { localStorage.clear(); } catch(e) {}
+    Store._testSession('local', null);
+    App.s.user = { name:'T', login:'t@example.com' };
+    Gemini.setKey('stub-key'); Gemini.setModel('gemini-3.5-flash-lite');
+    Bank.clear();
+    /* the model by level */
+    out.modelEasy = Gemini.modelFor('easy'); out.modelMedium = Gemini.modelFor('medium'); out.modelHard = Gemini.modelFor('hard');
+    /* the gate, rule by rule */
+    function item(stem, opts, ans) {
+      return { stem: stem, options: opts, answer: ans == null ? 0 : ans };
+    }
+    var recall = item('What is the definition of a performance gap in the handbook?', ['The distance between actual and desired results','A budget line','A training course','A survey form']);
+    var good = item('A sales team keeps missing its quarterly targets after a system change, the sponsor wants a fix within two weeks, and the budget is frozen. What should the talent development professional do first?',
+      ['Confirm the performance gap and its cause with the sales managers','Design a two day workshop on the new system for everyone','Buy an online catalogue of selling courses for the team now','Ask the sponsor to move the quarterly targets for next year']);
+    var noConstraint = item('A sales team keeps missing its quarterly targets after a system change at the company. What should the talent development professional do first?',
+      ['Confirm the performance gap and its cause with the sales managers','Design a two day workshop on the new system for everyone','Buy an online catalogue of selling courses for the team now','Ask the sponsor to move the quarterly targets for next year']);
+    var shortTell = item('A sales team keeps missing its quarterly targets after a system change, the sponsor wants a fix within two weeks, and the budget is frozen. What should the talent development professional do first?',
+      ['Confirm the performance gap and its cause with the sales managers and then agree the measures with the sponsor','Train','Buy','Wait for next year and see']);
+    var dupOpts = item('A sales team keeps missing its quarterly targets after a system change, the sponsor wants a fix within two weeks, and the budget is frozen. What should the talent development professional do first?',
+      ['Confirm the performance gap and its cause with the sales managers','Design a two day workshop on the new system for everyone','Design a two day workshop on the new system for all staff','Ask the sponsor to move the quarterly targets for next year']);
+    out.gateRecallHard = Gemini.levelCheck(recall, 'hard').length;
+    out.gateGoodHard = Gemini.levelCheck(good, 'hard').length;
+    out.gateNoConstraint = Gemini.levelCheck(noConstraint, 'hard').filter(function (r) { return /constraint/.test(r); }).length;
+    out.gateLenTell = Gemini.levelCheck(shortTell, 'hard').filter(function (r) { return /similar length/.test(r); }).length;
+    out.gateDup = Gemini.levelCheck(dupOpts, 'hard').filter(function (r) { return /nearly the same/.test(r); }).length;
+    out.gateMediumRecall = Gemini.levelCheck(recall, 'medium').length;
+    out.gateMediumGood = Gemini.levelCheck(noConstraint, 'medium').length;
+    out.gateEasy = Gemini.levelCheck(recall, 'easy').length;
+    out.rulesNamed = Gemini.levelCheck(recall, 'hard').every(function (r) { return /^LEVEL GATE \\(hard\\)/.test(r); });
+
+    /* a real run of ten, with a stub that writes recall at hard first and a situation when repaired */
+    var urls = [], reqs = [];
+    function full(stem, opts, n) {
+      return { stem: stem, options: opts, answer: 0,
+        why: ['This is the better first move here','The other one is the right idea at the wrong stage','That one treats the symptom, not the cause','That one ignores the constraint named'],
+        concept: 'Before choosing a solution, confirm the gap and its cause with the people closest to it.',
+        keys: [{term:'gap',gloss:'what is missing now'},{term:'cause',gloss:'why it exists'},{term:'measure',gloss:'how you know'},{term:'sponsor',gloss:'who pays and decides'},{term:'constraint',gloss:'what limits the options'}],
+        domain: 'professional', stmt: '2.1.1', tip: 'When the situation names a gap, check the cause before acting on it.' };
+    }
+    var n = 0;
+    window.fetch = function (url, opts) {
+      urls.push(String(url));
+      var body = JSON.parse(opts.body), prompt = body.contents[0].parts[0].text;
+      var temp = body.generationConfig.temperature;
+      var level = /DIFFICULTY: hard/.test(prompt) ? 'hard' : (/DIFFICULTY: medium/.test(prompt) ? 'medium' : 'easy');
+      var repair = /broke the format rules/.test(prompt);
+      var m = prompt.match(/Write (\\d+) items/); var want = repair ? 1 : (m ? parseInt(m[1], 10) : 4);
+      reqs.push({ level: level, temp: temp, repair: repair, url: String(url).replace(/^.*models\\//, '').replace(/:.*$/, '') });
+      var items = [];
+      for (var k = 0; k < (repair ? 4 : want); k++) {
+        n++;
+        var W = [['sales','quarterly targets','billing system','sponsor','two weeks','budget'],['nursing','handover quality','records platform','director','one month','staffing'],['logistics','delivery times','routing tool','client','ten days','headcount'],['finance','month end close','ledger upgrade','auditor','three weeks','contractors'],['retail','customer ratings','till software','regional manager','five days','training hours'],['engineering','defect rates','test pipeline','product owner','six weeks','tooling money'],['support','first reply time','ticket system','vice president','twelve days','overtime'],['hospitality','guest scores','booking engine','owner','four weeks','payroll'],['legal','contract turnaround','review portal','partner','eight days','external fees'],['marketing','lead quality','campaign suite','head of sales','nine days','media spend']][n % 10];
+        W = W.slice(); W[0] = ['northern','southern','eastern','western'][Math.floor(n / 10) % 4] + ' ' + W[0]; W[2] = W[2] + ' ' + ['alpha','bravo','charlie','delta'][Math.floor(n / 10) % 4];
+        var recallStem = 'What is the definition of performance gap number ' + n + ' for ' + W[0] + ' in the handbook of the profession?';
+        var TP = [
+          'The ' + W[0] + ' team keeps missing its ' + W[1] + ' after a ' + W[2] + ' change, the ' + W[3] + ' wants a fix within ' + W[4] + ', and the ' + W[5] + ' is frozen. What should the talent development professional do first?',
+          'Two weeks before launch a ' + W[3] + ' asks the facilitator to cut a ' + W[0] + ' workshop in half because of ' + W[5] + ', yet the ' + W[1] + ' goals stay unchanged. What is the best response?',
+          'A manager in ' + W[0] + ' blames training for poor ' + W[1] + ' while policy forbids new hires, and only ' + W[4] + ' remain before review. Which step is most likely to expose the real cause first?',
+          'Learners from ' + W[0] + ' complete the course on ' + W[2] + ' but the ' + W[3] + ' sees no change in ' + W[1] + ', and the budget cannot cover a second cohort. What should the professional do next?',
+          'During a ' + W[0] + ' rollout the sponsor and the line supervisor disagree about ' + W[1] + ', with ' + W[4] + ' left and ' + W[5] + ' limited. Which action should come first?',
+          'A client in ' + W[0] + ' insists on a classroom program for ' + W[2] + ', but the learners work shifts and the ' + W[5] + ' is short. What is the best approach to the ' + W[3] + ' now?'
+        ];
+        var situation = TP[n % 6];
+        var stem = (level === 'hard' && !repair && k % 2 === 0) ? recallStem : situation;
+        items.push(full(stem, ['Confirm the performance gap and its cause with the ' + W[0] + ' leads','Design a two day workshop on the ' + W[2] + ' for everyone','Buy an online catalogue of ' + W[0] + ' courses for the team now','Ask the ' + W[3] + ' to move the ' + W[1] + ' for next year']));
+      }
+      var text = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: items }) }] } }] });
+      return Promise.resolve({ ok: true, text: function () { return Promise.resolve(text); } });
+    };
+    var job = { chunks: ['Material about performance gaps and how a professional confirms them before choosing a solution. '.repeat(40)], items: [], seen: {}, index: 0, failed: [],
+      level: 'hard', count: 10, outLang: 'en', file: 'mix.txt', seed: 7, spread: false, cover: false, avoid: [], avoidAll: [], note: '', integrate: 0 };
+    var res = await Gemini.run(job, function () {});
+    out.runItems = res.items.length;
+    out.byLevel = job.stats.levels;
+    out.models = job.stats.models;
+    out.gateStats = job.stats.gate;
+    out.rejected = job.stats.rejected; out.dupes = job.stats.dupes; out.reasonsDbg = JSON.stringify(job.stats.reasons); out.reqsDbg = JSON.stringify(reqs);
+    var lv = {}; res.items.forEach(function (q) { lv[q.level] = (lv[q.level] || 0) + 1; });
+    out.itemLevels = lv;
+    out.temps = {}; reqs.forEach(function (r) { var k = r.level + (r.repair ? '-repair' : ''); if (out.temps[k] === undefined) out.temps[k] = r.temp; });
+    out.urlByLevel = {}; reqs.forEach(function (r) { out.urlByLevel[r.level] = r.url; });
+    Bank.add(res.items, 'hard');
+    var kept = Bank.items();
+    out.stored = kept.length;
+    out.storedLevels = kept.every(function (q) { return q.level === 'easy' || q.level === 'medium' || q.level === 'hard'; });
+
+    /* choosing by level */
+    var pool = [];
+    for (var a = 0; a < 20; a++) pool.push({ id: 'h' + a, stem: 'hard question ' + a + ' here', level: 'hard' });
+    for (var b = 0; b < 12; b++) pool.push({ id: 'm' + b, stem: 'medium question ' + b + ' here', level: 'medium' });
+    for (var c = 0; c < 3; c++) pool.push({ id: 'e' + c, stem: 'easy question ' + c + ' here', level: 'easy' });
+    function cnt(r) { var o = {}; r.items.forEach(function (q) { o[q.level] = (o[q.level] || 0) + 1; }); return o; }
+    out.pickHard = cnt(Bank.pickLevel(pool, 10, 'hard'));
+    out.pickEasy = Bank.pickLevel(pool, 10, 'easy');
+    out.pickEasyCounts = cnt(out.pickEasy); out.pickEasyShort = out.pickEasy.short;
+    out.pickMixed = cnt(Bank.pickLevel(pool, 10, 'mixed'));
+    var mixedSmall = Bank.pickLevel(pool.filter(function (q) { return q.level !== 'easy'; }), 10, 'mixed');
+    out.mixedShort = mixedSmall.short; out.mixedGot = mixedSmall.items.length;
+    window.__noLevelGate = true;
+    return out;
+  })()`);
+  check("the model is chosen by level: easy on the saved lite default, medium and hard on gemini-3.5-flash",
+    mixRun.modelEasy === 'gemini-3.5-flash-lite' && mixRun.modelMedium === 'gemini-3.5-flash' && mixRun.modelHard === 'gemini-3.5-flash' &&
+    mixRun.urlByLevel.easy === 'gemini-3.5-flash-lite' && mixRun.urlByLevel.medium === 'gemini-3.5-flash' && mixRun.urlByLevel.hard === 'gemini-3.5-flash', mixRun);
+  check("the run's stats say which model wrote each level",
+    mixRun.models && mixRun.models.hard === 'gemini-3.5-flash' && mixRun.models.medium === 'gemini-3.5-flash' && mixRun.models.easy === 'gemini-3.5-flash-lite', mixRun);
+  check("temperature is 0.4 for medium and hard and 0.7 for easy",
+    mixRun.temps.hard === 0.4 && mixRun.temps.medium === 0.4 && (mixRun.temps.easy === undefined || mixRun.temps.easy === 0.7), mixRun);
+  check("a run writes a mix led by hard, then medium, then easy, tagged on each item, and keeps them all",
+    mixRun.runItems >= 7 && mixRun.itemLevels.hard >= 4 && mixRun.itemLevels.medium >= 2 && mixRun.itemLevels.easy >= 1 &&
+    mixRun.itemLevels.hard >= mixRun.itemLevels.medium && mixRun.stored === mixRun.runItems && mixRun.storedLevels === true, mixRun);
+  check("the hard gate refuses recall, a missing constraint, a length tell and a repeated option, naming each rule",
+    mixRun.gateRecallHard >= 2 && mixRun.gateGoodHard === 0 && mixRun.gateNoConstraint === 1 && mixRun.gateLenTell >= 1 && mixRun.gateDup === 1 && mixRun.rulesNamed === true, mixRun);
+  check("medium has the softer rule, and easy has none",
+    mixRun.gateMediumRecall === 1 && mixRun.gateMediumGood === 0 && mixRun.gateEasy === 0, mixRun);
+  check("a hard item that fails goes to repair with the rule named, and what still fails is dropped and counted",
+    mixRun.gateStats.hard.failed >= 1 && mixRun.gateStats.hard.repaired >= 1 && Object.keys(mixRun.gateStats.rules).length >= 1, mixRun);
+  check("an exam takes only the level it is set to, mixed takes 50/30/20, and a short level is reported, never filled from another",
+    mixRun.pickHard.hard === 10 && !mixRun.pickHard.medium && !mixRun.pickHard.easy &&
+    !mixRun.pickEasyCounts.hard && mixRun.pickEasyCounts.easy === 3 && mixRun.pickEasyShort.length === 1 &&
+    mixRun.pickMixed.hard === 5 && mixRun.pickMixed.medium === 3 && mixRun.pickMixed.easy === 2 &&
+    mixRun.mixedShort.length === 1 && mixRun.mixedShort[0].level === 'easy' && mixRun.mixedGot === 8, mixRun);
 
   /* --- the matcher against text shaped like the browser's own PDF extraction --- */
   const roughRun = await evalJs(`(function(){
@@ -3458,6 +3739,7 @@ function check(name, cond, extra) {
   /* a write the rules refused must not be remembered as sent, or the pool
      stays short forever */
   const refusedRun = await evalJs(`(async function(){
+    App.s.one.level = 'easy';
     var out = {};
     function fakeFire() {
       var docs = {};
@@ -3707,6 +3989,7 @@ function check(name, cond, extra) {
 
   /* a member with nothing uploaded generates from the book, and from the pool */
   const bookGen = await evalJs(`(async function(){
+    App.s.one.level = 'easy';
     var out = {};
     function fakeFire() {
       var docs = {};

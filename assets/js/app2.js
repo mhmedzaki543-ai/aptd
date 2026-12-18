@@ -983,7 +983,7 @@
       case "lang": A.setLang(p[1]); return;
       case "sound": A.setSound(p[1] === "on"); return;
       case "nav":
-        if (p[1] === "builder") { A.s.openResult = null; }
+        if (p[1] === "builder") { A.s.openResult = null; if (A.s.view !== "builder" && A.oneEnter) A.oneEnter(); }
         A.go(p[1]); return;
       case "auth":
         if (p[1] === "google" && Store.signInGoogle) {

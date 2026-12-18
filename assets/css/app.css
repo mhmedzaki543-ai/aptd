@@ -891,3 +891,8 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 
 .pool-note{margin-block-start:2px;padding-inline-start:30px;font-size:11.5px;line-height:1.35;color:var(--ink-3,#6b7385)}
 .pool-note div+div{margin-block-start:1px}
+
+.stmt-short{padding:2px 4px 6px}
+
+/* the primary button has two looks only: blue and pressable, or plainly off */
+.btn-primary[disabled],.btn-primary[disabled]:hover{opacity:1;--btn-bg:#e6e9f0;--btn-bd:#e6e9f0;--btn-fg:#8b94a7;box-shadow:none;cursor:not-allowed}

@@ -147,7 +147,11 @@ window.Bank = (function () {
     var named = "";
     try { named = String(localStorage.getItem(BOOK_NAME_KEY) || ""); } catch (e) { named = ""; }
     var b = all();
-    if (named && b[named] && ((b[named].items || []).length)) return named;
+    /* a named book is the book, even before it holds a single question: only
+       a device that was never told the name falls back to guessing, otherwise
+       the biggest statement card would be taken for the book and vanish from
+       the library */
+    if (named) return named;
     var best = "", n = 0;
     Object.keys(b).forEach(function (f) {
       var bucket = b[f];
@@ -239,6 +243,47 @@ window.Bank = (function () {
      difficulty and the language only decide the order and are reported as a
      mismatch, never used to empty the exam. A file is one unit: the chunks the
      text was split into for generation are not something he can aim at. */
+  var MIX = { hard: 0.5, medium: 0.3, easy: 0.2 };
+  function levelOf(q) { return (q && (q.level === "easy" || q.level === "hard")) ? q.level : "medium"; }
+  function pickLevel(pool, n, level, lang) {
+    function shuffle(a) {
+      for (var i = a.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var t = a[i]; a[i] = a[j]; a[j] = t;
+      }
+      return a;
+    }
+    function ordered(list) {
+      /* unseen first, then a language preference, each shuffled so a big bank
+         does not give the same opening questions every time */
+      var fresh = shuffle(list.filter(function (q) { return !(q.usedCount > 0); }));
+      var used = shuffle(list.filter(function (q) { return q.usedCount > 0; }));
+      function lg(a, b) { return ((lang && b.lang === lang) ? 1 : 0) - ((lang && a.lang === lang) ? 1 : 0); }
+      return fresh.sort(lg).concat(used.sort(lg));
+    }
+    var by = { hard: [], medium: [], easy: [] };
+    (pool || []).forEach(function (q) { by[levelOf(q)].push(q); });
+    var want = { hard: 0, medium: 0, easy: 0 };
+    if (level === "mixed") {
+      var rem = [], tot = 0;
+      Object.keys(MIX).forEach(function (k) { want[k] = Math.floor(n * MIX[k]); tot += want[k]; rem.push({ k: k, r: n * MIX[k] - want[k] }); });
+      rem.sort(function (a, b) { return b.r - a.r; });
+      for (var z = 0; z < n - tot; z++) want[rem[z % 3].k]++;
+    } else {
+      want[level] = n;
+    }
+    var items = [], repeated = 0, short = [], have = { hard: by.hard.length, medium: by.medium.length, easy: by.easy.length };
+    Object.keys(want).forEach(function (k) {
+      if (!want[k]) return;
+      var got = ordered(by[k]).slice(0, want[k]);
+      got.forEach(function (q) { if (q.usedCount > 0) repeated++; });
+      if (got.length < want[k]) short.push({ level: k, want: want[k], got: got.length });
+      items = items.concat(got);
+    });
+    items = shuffle(items);
+    return { items: items, repeated: repeated, short: short, have: have };
+  }
+
   function pickExam(sel, n, level, lang) {
     var b = all(), pool = [], seenStem = {};
     Object.keys(sel || {}).forEach(function (f) {
@@ -263,6 +308,13 @@ window.Bank = (function () {
         var t = a[i]; a[i] = a[j]; a[j] = t;
       }
       return a;
+    }
+    /* the exam level is a real choice: easy takes only easy, medium only
+       medium, hard only hard, and mixed takes the three at 50/30/20. A level
+       that holds fewer than asked is reported, never topped up from another. */
+    if (level === "easy" || level === "medium" || level === "hard" || level === "mixed") {
+      var lv = pickLevel(pool, n, level, lang);
+      return { items: lv.items, repeated: lv.repeated, total: pool.length, offLevel: 0, offLang: 0, levelShort: lv.short, levelHave: lv.have };
     }
     function rank(q) {
       var r = 0;
@@ -428,5 +480,5 @@ window.Bank = (function () {
     return { added: added, skipped: skipped };
   }
 
-  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, fileAway: fileAway, removeItem: removeItem, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, curriculumFile: curriculumFile, isBookQuestion: isBookQuestion, BOOK_NAME_KEY: BOOK_NAME_KEY, reconcile: reconcile };
+  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, pickLevel: pickLevel, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, fileAway: fileAway, removeItem: removeItem, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, curriculumFile: curriculumFile, isBookQuestion: isBookQuestion, BOOK_NAME_KEY: BOOK_NAME_KEY, reconcile: reconcile };
 })();

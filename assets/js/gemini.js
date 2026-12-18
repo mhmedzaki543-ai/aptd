@@ -29,8 +29,13 @@ window.Gemini = (function () {
   function setKey(k) { try { localStorage.setItem(LS_KEY, String(k || "").trim()); } catch (e) {} }
   function hasKey() { return !!key(); }
   function model() { try { return localStorage.getItem(LS_MODEL) || MODELS[0].id; } catch (e) { return MODELS[0].id; } }
-  function modelOrder() {
-    var first = model();
+  /* The model is chosen by level, in plain sight: easy items are written by
+     the saved (lite) default, medium and hard by the stronger model, with the
+     rest of MODELS kept as the fallback order behind it. */
+  var STRONG_MODEL = "gemini-3.5-flash";
+  function modelFor(level) { return (level === "medium" || level === "hard") ? STRONG_MODEL : model(); }
+  function modelOrder(level) {
+    var first = modelFor(level);
     return [first].concat(MODELS.map(function (m) { return m.id; }).filter(function (id) { return id !== first; }));
   }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -103,7 +108,7 @@ window.Gemini = (function () {
   var CALL_DEADLINE_MS = 150000;
   function call(body, opts) {
     opts = opts || {};
-    var order = modelOrder().filter(function (id) { return !quotaDead[id]; });
+    var order = modelOrder(opts.level).filter(function (id) { return !quotaDead[id]; });
     if (!order.length) {
       var dead = new Error("every model is out of quota for now");
       dead.status = 429;
@@ -614,6 +619,62 @@ window.Gemini = (function () {
     return bad;
   }
 
+  /* ---------------------------------------------------------------- level gate
+     Medium and hard items must be situations, not recall. These are plain
+     checks on the text, not a second model: they catch the common failure (a
+     definition with a "which of the following" on it), they do not judge
+     whether a situation is truly hard. Each failure names its rule, and the
+     name goes back to the model in the repair pass. */
+  var RX_DEFINE = /^\s*(what is|what are|which of the following (is|are) (the )?(definition|term|best described)|define|according to|ما هو|ما هي|ما هم|ما المقصود|عرّف|عرف )/i;
+  var RX_ACTOR = /(team|manager|client|stakeholder|learner|employee|trainer|facilitator|department|organi[sz]ation|company|sponsor|vendor|program|project|session|workshop|course|supervisor|director|colleague|فريق|مدير|مدرب|مدرّب|متدرب|عميل|موظف|قسم|شركة|مؤسسة|راعي|مشروع|برنامج|ورشة|دورة|أصحاب المصلحة|مجموعة|إدارة|منسق|زميل|مشرف)/i;
+  var RX_CUE = /(\bbest\b|\bfirst\b|most likely|most appropriate|most effective|\bshould\b|\bnext\b|الأفضل|الأول|أولا|أولاً|الأكثر احتمال|الأنسب|ينبغي|يجب|الخطوة التالية|التالية)/i;
+  var RX_CONSTRAINT = /(deadline|\bdays?\b|\bweeks?\b|\bmonths?\b|\bhours?\b|budget|\bcost|cut\b|limited|constraint|stakeholder|sponsor|policy|compliance|regulation|conflict|\bbut\b|however|although|\bwhile\b|despite|\bonly\b|without|resistan|legal|موعد|أيام|أسابيع|أسبوع|شهر|ساعات|ميزانية|تكلفة|تكاليف|محدود|قيود|راعي|أصحاب المصلحة|سياسة|لوائح|امتثال|تعارض|لكن|غير أن|بينما|رغم|دون|مقاومة|قانون)/i;
+  function tokensOf(x) {
+    return String(x || "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(function (w) { return w.length > 2; });
+  }
+  function overlap(a, b) {
+    var A = tokensOf(a), B = tokensOf(b);
+    if (!A.length || !B.length) return 0;
+    var set = {}; B.forEach(function (w) { set[w] = 1; });
+    var inter = 0; A.forEach(function (w) { if (set[w]) inter++; });
+    return inter / Math.min(A.length, B.length);
+  }
+  function levelCheck(q, level) {
+    var bad = [];
+    if (level !== "hard" && level !== "medium") return bad;
+    var stem = String((q && q.stem) || "");
+    var actor = RX_ACTOR.test(stem), cue = RX_CUE.test(stem);
+    if (level === "medium") {
+      if (!actor && !cue) bad.push("LEVEL GATE (medium): the stem is recall, not a situation. Open with a short workplace situation and ask which action is best");
+      return bad;
+    }
+    if (RX_DEFINE.test(stem) || !actor || words(stem) < 18) {
+      bad.push("LEVEL GATE (hard): the stem must describe a workplace situation, not ask for a definition or a fact");
+    }
+    if (!cue) bad.push("LEVEL GATE (hard): the stem must end in a decision (best / first / most likely / should)");
+    if (!RX_CONSTRAINT.test(stem)) {
+      bad.push("LEVEL GATE (hard): the situation must name at least one constraint (time, budget, stakeholder, policy or conflicting goals)");
+    }
+    var opts = (q && q.options) || [];
+    if (opts.length === 4 && typeof q.answer === "number" && q.answer >= 0 && q.answer < 4) {
+      var ans = String(opts[q.answer]);
+      var wrong = opts.map(function (o, i) { return { o: String(o), i: i }; }).filter(function (x) { return x.i !== q.answer; });
+      wrong.forEach(function (x) { x.sim = overlap(x.o, ans); });
+      wrong.sort(function (a, b) { return b.sim - a.sim; });
+      var al = words(ans);
+      wrong.slice(0, 2).forEach(function (x) {
+        var r = words(x.o) / Math.max(1, al);
+        if (r > 2.2 || r < 0.45) bad.push("LEVEL GATE (hard): the distractors closest to the answer must be of similar length and shape (option " + "ABCD"[x.i] + " is not)");
+      });
+      var dup = false;
+      for (var a = 0; a < 4 && !dup; a++) for (var b = a + 1; b < 4; b++) {
+        if (overlap(opts[a], opts[b]) >= 0.8 && words(opts[a]) >= 3 && words(opts[b]) >= 3) { dup = true; break; }
+      }
+      if (dup) bad.push("LEVEL GATE (hard): two options say nearly the same thing, so no option may repeat another");
+    }
+    return bad.filter(function (r, i, arr) { return arr.indexOf(r) === i; });
+  }
+
   /* ---------------------------------------------------------------- translate
      One small request for one item: faithful translation, same order, same
      answer. It never answers the item again and never reorders the options. */
@@ -718,6 +779,41 @@ window.Gemini = (function () {
       return Object.keys(tally).sort(function (a, b) { return tally[b] - tally[a]; }).slice(0, 2)
         .map(function (k) { return { reason: k, count: tally[k] }; });
     }
+    /* one run is a mix: about 50% hard, 30% medium, 20% easy, whatever level the
+       exam screen shows. The level is stored on each item so an exam can
+       choose by it later; nothing generated is thrown away for its level. */
+    var mixPlan = (function () {
+      var tot = Math.max(1, job.count || 10), w = { hard: 0.5, medium: 0.3, easy: 0.2 };
+      var out = { hard: 0, medium: 0, easy: 0 }, rem = [];
+      Object.keys(w).forEach(function (k) { out[k] = Math.floor(tot * w[k]); rem.push({ k: k, r: tot * w[k] - out[k] }); });
+      var left = tot - out.hard - out.medium - out.easy;
+      rem.sort(function (a, b) { return b.r - a.r; });
+      for (var z = 0; z < left; z++) out[rem[z % 3].k]++;
+      return out;
+    })();
+    var gotBy = { hard: 0, medium: 0, easy: 0 };
+    job.stats.levels = job.stats.levels || { hard: 0, medium: 0, easy: 0 };
+    job.stats.models = job.stats.models || {};
+    job.stats.gate = job.stats.gate || { hard: { checked: 0, failed: 0, repaired: 0, dropped: 0 }, medium: { checked: 0, failed: 0, repaired: 0, dropped: 0 }, rules: {} };
+    /* each level is asked for its share first, so a level the gate keeps
+       refusing cannot starve the others; whatever is still short afterwards
+       is asked for again in the later rounds */
+    var askedBy = { hard: 0, medium: 0, easy: 0 };
+    function nextLevel() {
+      var best = "", bestNeed = 0;
+      ["hard", "medium", "easy"].forEach(function (k) {
+        var need = mixPlan[k] - askedBy[k];
+        if (need > bestNeed) { best = k; bestNeed = need; }
+      });
+      if (!best) {
+        ["hard", "medium", "easy"].forEach(function (k) {
+          var need = mixPlan[k] - gotBy[k];
+          if (need > bestNeed) { best = k; bestNeed = need; }
+        });
+      }
+      return best || "hard";
+    }
+    var TEMP = { easy: 0.7, medium: 0.4, hard: 0.4 };
     var tryState = { model: "", attempt: 0, at: Date.now() };
     function onTry(id, tries) {
       tryState = { model: id, attempt: tries, at: Date.now() };
@@ -731,7 +827,8 @@ window.Gemini = (function () {
         dupes: job.stats.dupes, repaired: job.stats.repaired, reasons: topReasons(), inFlight: inFlight,
         model: tryState.model, attempt: tryState.attempt, sinceTry: Math.round((Date.now() - tryState.at) / 1000),
         elapsed: Math.round((Date.now() - (job.startedAt || Date.now())) / 1000),
-        quotaSkipped: quotaDeadList(), tokens: job.stats.tokens, usage: usageState()
+        quotaSkipped: quotaDeadList(), tokens: job.stats.tokens, usage: usageState(),
+        levels: job.stats.levels, models: job.stats.models, gate: job.stats.gate
       };
       for (var k in extra) e[k] = extra[k];
       onEvent(e);
@@ -767,7 +864,7 @@ window.Gemini = (function () {
     }
 
     /* one gate for every item, wherever it came from: a fresh batch or a repair */
-    function accept(q, idx) {
+    function accept(q, idx, level) {
       /* name the rule that refused it, and send it to the repair pass. The old
          order binned every one of these as "not a valid item", which hid the
          reason and skipped the repair, so items were thrown away for a missing
@@ -785,10 +882,25 @@ window.Gemini = (function () {
         return similarity(x, q.stem) >= SIMILAR;
       });
       if (near) { job.stats.dupes++; return { kind: "dup" }; }
+      /* the level gate: only on the hard and medium share of a run */
+      var lvl = level || "easy";
+      if (!bad.length && !window.__noLevelGate && (lvl === "hard" || lvl === "medium")) {
+        var g = job.stats.gate[lvl];
+        g.checked++;
+        var lb = levelCheck(q, lvl);
+        if (lb.length) {
+          g.failed++;
+          lb.forEach(function (r) { job.stats.gate.rules[r] = (job.stats.gate.rules[r] || 0) + 1; });
+          bad = bad.concat(lb);
+        }
+      }
       if (bad.length) { note(bad); return { kind: "format", reasons: bad }; }
       (job.keptStems = job.keptStems || []).push(q.stem);
       seen[h] = 1;
       q.src = "generated";
+      q.level = lvl;
+      gotBy[lvl]++;
+      job.stats.levels[lvl]++;
       q.file = job.file || "unnamed";
       q.pool = job.pool === "curriculum" ? "curriculum" : "file";
       q.part = (partOf[idx] || 0) + 1;
@@ -802,8 +914,8 @@ window.Gemini = (function () {
       return { kind: "kept" };
     }
 
-    function guide(idx, extra) {
-      return styleGuide(job.level, job.outLang, {
+    function guide(idx, extra, level) {
+      return styleGuide(level || job.level, job.outLang, {
         avoid: job.avoid, focus: focusFor((job.seed || 0) + idx), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
         cover: !!job.spread && !job.integrate,
         integrate: job.integrate || 0,
@@ -811,20 +923,20 @@ window.Gemini = (function () {
       }) + extra;
     }
 
-    function promptFor(idx, want, tail) {
+    function promptFor(idx, want, tail, level) {
       return guide(idx,
         "\n\nMATERIAL (excerpt " + (idx + 1) + " of " + total + "):\n\"\"\"\n" + chunks[idx] + "\n\"\"\"\n\n" +
         "Write " + want + " items from this excerpt only, at the difficulty stated above.\n" +
         (job.outLang === "ar" ? "Every word you write must be Arabic (Modern Standard, professional): stem, options, why lines, concept, key words.\n" : "Every word you write must be English.\n") +
-        "Return JSON." + (tail ? "\n" + tail : ""));
+        "Return JSON." + (tail ? "\n" + tail : ""), level);
     }
 
     /* the repair pass: the same items back, with the exact rule each one broke */
-    function repairPrompt(list) {
+    function repairPrompt(list, level) {
       return guide(0,
         "\n\nThese items broke the format rules. Fix only what its listed problem names, keep the same question," +
         " the same four options in the same order and the same correct answer, and change nothing else:\n" +
-        JSON.stringify(list) + "\n\nReturn JSON with only the corrected items, in the same order.");
+        JSON.stringify(list) + "\n\nReturn JSON with only the corrected items, in the same order.", level);
     }
 
     function bodyOf(text, temp) {
@@ -834,42 +946,55 @@ window.Gemini = (function () {
       };
     }
 
-    function repairBatch(list, idx) {
+    function repairBatch(list, idx, level) {
       job.stats.retried++;
       emit({ phase: "repairing", repairing: list.length });
-      return call(bodyOf(repairPrompt(list), 0.4), { onTry: onTry, want: list.length, timeoutMs: job.timeoutMs, run: job.stats.tokens }).then(function (res) {
+      var gated = list.filter(function (x) { return (x.problems || []).some(function (r) { return /^LEVEL GATE/.test(r); }); }).length;
+      var keptNow = 0, keptGated = 0;
+      return call(bodyOf(repairPrompt(list, level), 0.4), { onTry: onTry, want: list.length, timeoutMs: job.timeoutMs, run: job.stats.tokens, level: level }).then(function (res) {
         var fixed = (JSON.parse(textOf(res) || "{}").items) || [];
-        fixed.forEach(function (q) {
-          var r = accept(q, idx);
-          if (r.kind === "kept") job.stats.repaired++;
+        fixed.slice(0, list.length).forEach(function (q) {
+          var r = accept(q, idx, level);
+          if (r.kind === "kept") { job.stats.repaired++; keptNow++; }
         });
-      }).catch(function () { /* repair is best effort; what already passed is kept */ });
+      }).catch(function () { /* repair is best effort; what already passed is kept */ }).then(function () {
+        /* an item that is still refused after its repair is dropped, and counted */
+        var dropped = Math.max(0, list.length - keptNow);
+        job.stats.rejected += dropped;
+        if ((level === "hard" || level === "medium") && gated) {
+          job.stats.gate[level].repaired += Math.min(keptNow, gated);
+          job.stats.gate[level].dropped += Math.max(0, gated - keptNow);
+        }
+      });
     }
 
     /* every item in a batch was a repeat: one fresh angle on the same excerpt */
-    function harder(idx, want) {
+    function harder(idx, want, level) {
       job.stats.retried++;
       var tail = "Your last set repeated questions that already exist. Write " + want +
         " items on ground this material has not been tested on yet: different statements, different situations, a different angle.";
-      return call(bodyOf(promptFor(idx, want, tail), 0.5), { onTry: onTry, want: want, timeoutMs: job.timeoutMs, run: job.stats.tokens }).then(function (res) {
+      return call(bodyOf(promptFor(idx, want, tail, level), Math.min(0.5, TEMP[level] || 0.5)), { onTry: onTry, want: want, timeoutMs: job.timeoutMs, run: job.stats.tokens, level: level }).then(function (res) {
         var got = (JSON.parse(textOf(res) || "{}").items) || [];
-        got.forEach(function (q) { accept(q, idx); });
+        got.forEach(function (q) { accept(q, idx, level); });
       }).catch(function () { /* best effort */ });
     }
 
     function batch(idx, pos) {
-      var want = wantFor(pos);
-      return call(bodyOf(promptFor(idx, want), 0.7), { onTry: onTry, want: want, timeoutMs: job.timeoutMs, run: job.stats.tokens }).then(function (res) {
+      var level = nextLevel();
+      var want = Math.max(1, Math.min(wantFor(pos), Math.max(1, mixPlan[level] - Math.min(gotBy[level], askedBy[level]))));
+      askedBy[level] += want;
+      return call(bodyOf(promptFor(idx, want, "", level), TEMP[level]), { onTry: onTry, want: want, timeoutMs: job.timeoutMs, run: job.stats.tokens, level: level }).then(function (res) {
+        if (res.__model) job.stats.models[level] = res.__model;
         if (res.__model && res.__model !== model()) { try { localStorage.setItem("aptd.gemini.lastmodel", res.__model); } catch (e) {} }
         var got = (JSON.parse(textOf(res) || "{}").items) || [];
         var repair = [], kept = 0;
         got.forEach(function (q) {
-          var r = accept(q, idx);
+          var r = accept(q, idx, level);
           if (r.kind === "kept") kept++;
           else if (r.kind === "format") repair.push({ item: q, problems: r.reasons });
         });
-        if (repair.length) return repairBatch(repair.slice(0, BATCH_WANT_MAX), idx);
-        if (!kept && got.length) return harder(idx, want);
+        if (repair.length) return repairBatch(repair.slice(0, BATCH_WANT_MAX), idx, level);
+        if (!kept && got.length) return harder(idx, want, level);
         return null;
       }).catch(function (err) {
         job.failed = job.failed || [];
@@ -935,7 +1060,7 @@ window.Gemini = (function () {
   return {
     MODELS: MODELS,
     key: key, setKey: setKey, hasKey: hasKey,
-    model: model, setModel: setModel,
+    model: model, setModel: setModel, modelFor: modelFor, levelCheck: levelCheck, STRONG_MODEL: STRONG_MODEL,
     test: test, extract: extract, chunks: chunks,
     styleGuide: styleGuide, valid: valid, formatCheck: formatCheck, isExemplar: isExemplar, run: run,
     similarity: similarity, focusFor: focusFor, savedInstr: savedInstr,

@@ -7,7 +7,7 @@
 (function () {
   var A = window.App, s = A.s;
 
-  s.one = s.one || { phase: "setup", files: [], count: 10, level: "medium", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, setOpen: null, setSel: {}, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
+  s.one = s.one || { phase: "setup", files: [], count: 10, level: "mixed", timer: true, mode: "immediate", src: "new", srcTouched: false, outLang: null, setOpen: null, setSel: {}, scope: "curriculum", plan: null, kind: "curriculum", adv: false, bankKey: "", savedUsed: 0, shuffle: true,
     timeMode: "none", timeMin: 60,
     arc: [], arcAsk: null, arcLoaded: false, poolOpen: false, poolAsk: null,
     book: null, bookLoaded: false };
@@ -161,7 +161,8 @@
         "</div>") +
 
       '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' +
-        (((o.files && o.files.length) || (o.kind !== "part" && o.book && o.book.name)) ? "" : " disabled") + ">" +
+        (((o.files && o.files.length) ||
+          (o.kind === "part" ? (fillState().picks || []).length : (o.book && o.book.name))) ? "" : " disabled") + ">" +
         tr("Start", "ابدأ") + "</button>" +
 
       (saved > 0
@@ -245,7 +246,10 @@
         '<span class="tiny muted">' + (o.total ? tr("part " + Math.min(o.index, o.total) + " of " + o.total, "جزء " + Math.min(o.index, o.total) + " من " + o.total) : tr("reading the files…", "بيقرأ الملفات…")) +
           ' · <span class="js-gen-live">' + A.esc(tr("working…", "بيشتغل…")) + "</span>" +
           (o.elapsed ? ' · ' + tr(o.elapsed + "s", o.elapsed + " ثانية") : "") +
-          (o.model ? ' · ' + A.esc(String(o.model).replace(/-/g, " ")) + (o.attempt ? tr(" (retry)", " (إعادة)") : "") : "") + "</span>" +
+          (o.model ? ' · ' + A.esc(String(o.model).replace(/-/g, " ")) + (o.attempt ? tr(" (retry)", " (إعادة)") : "") : "") +
+          (o.models && Object.keys(o.models).length
+            ? ' · <span dir="ltr">' + A.esc(["hard", "medium", "easy"].filter(function (k) { return o.models[k]; }).map(function (k) { return k + ": " + o.models[k]; }).join(" · ")) + "</span>"
+            : "") + "</span>" +
         '<span class="tiny"><b>' + (o.items || 0) + "</b> " + tr("questions", "سؤال") +
           (o.repaired ? ' <span class="muted">· ' + tr(o.repaired + " repaired", o.repaired + " اتصلحوا") + "</span>" : "") +
           (o.rejected ? ' <span class="muted">· ' + tr(o.rejected + " rejected", o.rejected + " مرفوض") +
@@ -502,7 +506,8 @@
         cell(tr("Difficulty", "الصعوبة"),
           seg("one:level", [["easy", tr("Easy", "سهل"), o.level === "easy"],
                             ["medium", tr("Medium", "متوسط"), o.level === "medium"],
-                            ["hard", tr("Hard", "صعب"), o.level === "hard"]])) +
+                            ["hard", tr("Hard", "صعب"), o.level === "hard"],
+                            ["mixed", tr("Mixed", "مختلط"), o.level === "mixed" || !o.level]])) +
 
         cell(tr("Order", "الترتيب"),
           seg("one:shuffle", [["on", tr("Mixed", "مخلوط"), o.shuffle !== false],
@@ -548,14 +553,16 @@
     try { localStorage.setItem(FILL_LS, JSON.stringify(fillState())); } catch (e) {}
   }
   function fillName(st) {
-    return st.code + " — " + String(st.en || "").replace(/\\s+/g, " ").slice(0, 70);
+    return st.code + " — " + String(st.en || "").replace(/\s+/g, " ").slice(0, 70);
   }
   /* exactly the ticked statements, in outline order: one list, the same one he
      sees on the screen */
   function fillQueue(f) {
     var stmts = (window.TAXONOMY && TAXONOMY.statements) || [];
     var picks = f.picks || [];
-    return stmts.filter(function (st) { return picks.indexOf(st.code) >= 0; })
+    /* «ابدأ» generates only the ticked statements that hold nothing yet */
+    var only = f.only;
+    return stmts.filter(function (st) { return picks.indexOf(st.code) >= 0 && (!only || only.indexOf(st.code) >= 0); })
       .map(function (st) { return { kind: "stmt", code: st.code, st: st }; });
   }
   function fillKick() {
@@ -566,7 +573,8 @@
     var o = one(), f = fillState();
     if (!f.on || fillBusy) return;
     if (!window.Gemini || !Gemini.hasKey()) {
-      f.on = false; f.note = tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."); fillSave(); paint(); return;
+      f.on = false; f.thenStart = false; f.only = null;
+      f.note = tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."); fillSave(); paint(); return;
     }
     var target = Math.max(1, Math.min(200, f.target || o.count || 10));
     var queue = fillQueue(f);
@@ -578,7 +586,11 @@
       if (have < target) { step = { kind: "stmt", code: it.code, name: nm, need: target - have }; break; }
       f.idx++; f.done++;
     }
-    if (!step) { f.on = false; f.note = "done"; fillSave(); paint(); return; }
+    if (!step) {
+      f.on = false; f.note = "done"; fillSave();
+      if (f.thenStart) { f.thenStart = false; f.only = null; fillSave(); beginFromTicks(); return; }
+      paint(); return;
+    }
     f.code = step.name;
     f.left = Math.max(0, queue.length - f.idx);
     fillSave();
@@ -623,11 +635,73 @@
       f.fails = (f.fails || 0) + 1;
       f.note = (err && err.message) || String(err);
       fillSave(); paint();
-      if (f.fails >= 5) { f.on = false; fillSave(); paint(); return; }
+      if (f.fails >= 5) { f.on = false; f.thenStart = false; f.only = null; fillSave(); paint(); return; }
       setTimeout(fillTick, 45000);
     });
   }
   A.fillKick = fillKick;
+
+  /* «ابدأ» on the part side: the ticked statements are the source. Those that
+     already hold questions are sat as they are; those that hold none are
+     generated first with the panel's count, then the exam opens on all of
+     them. If it cannot start it says why in one line, never silence. */
+  /* one line when a level holds fewer than the exam asked for: said plainly,
+     never quietly filled from another level */
+  function levelLine(short, got, want) {
+    if (!short || !short.length) return "";
+    var nm = { hard: tr("hard", "صعب"), medium: tr("medium", "متوسط"), easy: tr("easy", "سهل") };
+    var parts = short.map(function (x) { return x.got + " " + nm[x.level] + " of " + x.want; }).join(", ");
+    return tr("Only " + got + " of the " + want + " you asked for: the saved questions hold " + parts + ".",
+              "فيه " + got + " بس من " + want + " اللي طلبتهم: المحفوظ فيه " + parts + ".");
+  }
+  function tickedItems() {
+    var picks = fillState().picks || [], pool = [];
+    setRows().forEach(function (r) {
+      if (r.kind === "stmt" && picks.indexOf(String(r.code)) >= 0) pool = pool.concat(rowItems(r));
+    });
+    return pool;
+  }
+  function beginFromTicks() {
+    var o = one(), f = fillState();
+    var pool = tickedItems();
+    if (!pool.length) {
+      f.note = tr("No questions came back for the ticked statements.", "مرجعتش أسئلة للبيانات اللي علّمت عليها.");
+      fillSave(); paint(); return;
+    }
+    var want0 = Math.max(1, o.count || pool.length);
+    var lv = Bank.pickLevel(pool, want0, o.level || "mixed", outLang(o));
+    if (!lv.items.length) {
+      f.note = tr("The ticked statements hold no questions at this level yet.", "البيانات اللي علّمت عليها مفيهاش أسئلة بالمستوى ده لسه.");
+      fillSave(); paint(); return;
+    }
+    var notice = levelLine(lv.short, lv.items.length, want0);
+    f.note = ""; fillSave();
+    A.oneBegin(lv.items, notice);
+  }
+  function partStart() {
+    var o = one(), f = fillState();
+    var held = libCounts();
+    var empties = (f.picks || []).filter(function (c) { return !(held[c] > 0); });
+    if (!empties.length) { beginFromTicks(); return; }
+    if (!window.Gemini || !Gemini.hasKey()) {
+      f.note = tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."); fillSave(); paint(); return;
+    }
+    f.on = true; f.thenStart = true; f.only = empties;
+    f.target = Math.max(1, Math.min(200, o.count || 10));
+    f.idx = 0; f.done = 0; f.written = 0; f.fails = 0; f.note = ""; f.code = "";
+    f.left = empties.length;
+    fillSave(); paint();
+    setTimeout(fillTick, 200);
+  }
+  /* entering «اختبار جديد» chooses nothing for him */
+  A.oneEnter = function () {
+    var o = one();
+    if (o.phase && o.phase !== "setup") return;
+    var f = fillState();
+    if (f.on) return;
+    f.picks = []; f.only = null; f.thenStart = false; f.note = ""; fillSave();
+    o.files = []; o.setSel = {}; o.stmtQ = ""; o.message = "";
+  };
 
   /* the run's own line, on the screen that starts it: where it is, and how to
      stop it. Nothing to type here — the count is the one shared number. */
@@ -975,6 +1049,7 @@
             o.rejected = e.rejected || 0; o.dupes = e.dupes || 0;
             o.repaired = e.repaired || 0; o.reasons = e.reasons || [];
             o.elapsed = e.elapsed || 0; o.model = e.model || ""; o.attempt = e.attempt || 0;
+            o.models = e.models || null; o.gate = e.gate || null;
             o.quotaSkipped = e.quotaSkipped || []; o.tokens = e.tokens || null;
             if (e.reasons && e.reasons.length && window.console) {
               console.log("[generation] dropped so far: " + e.rejected + " · top reasons: " +
@@ -1035,6 +1110,13 @@
       if (o.tokens && o.tokens.total) {
         add("This run used about " + o.tokens.total.toLocaleString() + " tokens (" + o.tokens.requests + " requests).",
             "الاختبار ده استخدم حوالي " + o.tokens.total.toLocaleString() + " توكن (" + o.tokens.requests + " طلب).");
+      }
+      /* the run wrote a mix; the exam takes only the level it was set to */
+      var lvm = Bank.pickLevel(merged, Math.max(1, o.count || merged.length), o.level || "mixed", outLang(o));
+      if (lvm.items.length) {
+        merged = lvm.items;
+        var ll = levelLine(lvm.short, lvm.items.length, Math.max(1, o.count || merged.length));
+        if (ll) add(ll.en0 || ll, ll.en0 || ll);
       }
       o.noticeBoth = (nb.en || nb.ar) ? nb : null;
       A.oneBegin(merged, notice);
@@ -1225,6 +1307,24 @@
     return by;
   }
 
+  /* said once, above the list, and only when the typed number is above what a
+     ticked statement can carry: the number itself is never changed */
+  function shortLine(o, sl, picks) {
+    var want = o.count || 10, n = 0, low = 99;
+    (sl.list || []).forEach(function (r) {
+      if (!r.found || !(r.chars > 0 && r.chars < STMT_THIN)) return;
+      if (picks.indexOf(String(r.code)) < 0) return;
+      var cap = stmtCap(r.chars);
+      if (want > cap) { n++; if (cap < low) low = cap; }
+    });
+    if (!n) return "";
+    var ar = function (x) { return String(x).replace(/[0-9]/g, function (d) { return "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".charAt(+d); }); };
+    return '<div class="tiny muted stmt-short" dir="auto">' + A.esc(tr(
+      n + (n === 1 ? " short statement" : " short statements") + ", best up to " + low + " each. Generating with the number you typed.",
+      ar(n) + " " + (n === 1 ? "بيان قصير" : n === 2 ? "بيانين قصيرين" : n <= 10 ? "بيانات قصيرة" : "بيان قصير") +
+        "، الأفضل لكل واحد لحد " + ar(low) + " — هولّد بالرقم اللي انت كاتبه")) + "</div>";
+  }
+
   function statementsBlock(o) {
     if (!o.slices && !o.slicesLoading && window.Shared && Shared.bookText) {
       o.slicesLoading = true;
@@ -1265,11 +1365,6 @@
             : tr("it appears in the text, but not as a heading", "بيظهر في النص، بس مش كعنوان")) + "</span>";
         }
         var thin = r.found && r.chars > 0 && r.chars < STMT_THIN;
-        /* a hint, never an instruction: the count stays exactly what he typed */
-        var note = thin
-          ? '<span class="stmt-size tiny muted" dir="auto">' + A.esc(tr(r.chars + " characters · better with up to " + stmtCap(r.chars) + " questions",
-                                                                       r.chars + " حرف · الأفضل لحد " + stmtCap(r.chars) + " سؤال")) + "</span>"
-          : "";
         var held = (lib[String(r.code)] || 0);
         var ticked = picks.indexOf(String(r.code)) >= 0;
         return '<div class="stmt-row' + (r.found ? "" : " is-missing") + (ticked ? " is-ticked" : "") + '"' +
@@ -1279,7 +1374,7 @@
                 (ticked ? " checked" : "") + ' aria-label="' + A.esc(tr("Pick " + r.code, "علّم على " + r.code)) + '"></label>'
             : '<span class="stmt-tick"></span>') +
           '<span class="stmt-code" dir="ltr">' + A.esc(r.code) + "</span>" +
-          '<span class="stmt-name" dir="' + A.dirOf(r.title) + '">' + A.esc(r.title) + note + whyLine + "</span>" +
+          '<span class="stmt-name" dir="' + A.dirOf(r.title) + '">' + A.esc(r.title) + whyLine + "</span>" +
           (r.found
             ? '<span class="stmt-held tiny' + (held ? " has" : "") + '" title="' +
                 A.esc(tr("Questions already in the library for this statement", "أسئلة موجودة في المكتبة للبيان ده")) + '">' + held + "</span>"
@@ -1306,6 +1401,7 @@
               : tr("Generate for the ticked", "ولّد للبيانات المعلَّمة")) + "</button>" +
           '<span class="tiny muted">' + A.esc(tr("the count is the one on the panel", "العدد هو اللي في اللوحة")) + "</span>" +
         "</div>" +
+        shortLine(o, sl, picks) +
         fillProgress() +
         '<div class="stmt-search"><input class="input" id="stmtQ" type="search" autocomplete="off" spellcheck="false" dir="auto"' +
           ' data-bind="stmtQ" value="' + A.esc(o.stmtQ || "") + '" placeholder="' +
@@ -1814,6 +1910,12 @@
     if (p[1] === "start") {
       var ci = document.getElementById("setCount");
       if (ci) { var cv = parseInt(String(ci.value).replace(/[^0-9]/g, ""), 10); if (!isNaN(cv)) one().count = Math.max(1, Math.min(1000, cv)); }
+      var o3 = one();
+      if (o3.kind === "part" && !(o3.files && o3.files.length)) {
+        if (fillState().on) return;
+        if (!(fillState().picks || []).length) { A.toast(tr("Tick a statement first.", "علّم على بيان الأول.")); return; }
+        partStart(); return;
+      }
       A.oneStart(); return;
     }
     if (p[1] === "retry") { A.oneStart(); return; }
@@ -1872,6 +1974,7 @@
         A.toast(tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."));
         return;
       }
+      f.only = null; f.thenStart = false;
       f.on = true; f.target = Math.max(1, Math.min(200, o2.count || 10));
       f.idx = 0; f.done = 0; f.written = 0; f.fails = 0; f.note = ""; f.code = "";
       f.left = f.picks.length;
@@ -1879,7 +1982,7 @@
       setTimeout(fillTick, 300);
       return;
     }
-    if (p[1] === "stop") { f.on = false; f.note = ""; fillSave(); paint(); return; }
+    if (p[1] === "stop") { f.on = false; f.thenStart = false; f.only = null; f.note = ""; fillSave(); paint(); return; }
   });
 
   document.addEventListener("click", function (e) {
@@ -1911,14 +2014,21 @@
       var items = (got && got.items) || [];
       /* the set is his own bank: if the picker's own filters come back empty,
          sit the questions the card counts, as they are, rather than refusing */
-      if (!items.length) {
+      if (!items.length && !got.levelShort) {
         items = rowItems(row).slice(0, want);
       }
-      if (!items.length) { A.toast(tr("That set has no questions yet.", "المجموعة دي مفيش فيها أسئلة لسه.")); return; }
+      if (!items.length) {
+        A.toast(rowItems(row).length
+          ? tr("That set holds no questions at this level yet.", "المجموعة دي مفيهاش أسئلة بالمستوى ده لسه.")
+          : tr("That set has no questions yet.", "المجموعة دي مفيش فيها أسئلة لسه."));
+        return;
+      }
       got.items = items;
-      var notice = got.items.length < want
-        ? tr("This set has " + got.items.length + " of the " + want + " you asked for.", "المجموعة دي فيها " + got.items.length + " من " + want + " اللي طلبتهم.")
-        : "";
+      var notice = got.levelShort && got.levelShort.length
+        ? levelLine(got.levelShort, got.items.length, want)
+        : (got.items.length < want
+          ? tr("This set has " + got.items.length + " of the " + want + " you asked for.", "المجموعة دي فيها " + got.items.length + " من " + want + " اللي طلبتهم.")
+          : "");
       A.oneBegin(got.items, notice);
     }
     /* a card can be ticked, and the ticks can be sat as one exam. Only the
@@ -1933,19 +2043,10 @@
       var pool = [];
       rows.forEach(function (r) { pool = pool.concat(rowItems(r)); });
       if (!pool.length) { A.toast(tr("Those cards have no questions yet.", "المجموعات دي مفيش فيها أسئلة لسه.")); return; }
-      if (o.shuffle !== false) {
-        for (var k = pool.length - 1; k > 0; k--) {
-          var j = Math.floor(Math.random() * (k + 1));
-          var t = pool[k]; pool[k] = pool[j]; pool[j] = t;
-        }
-      }
-      var want = Math.max(1, Math.min(o.count || pool.length, pool.length));
-      o.count = want;
-      var notice = (o.count || 0) > pool.length
-        ? tr("The cards you ticked hold " + pool.length + " of the " + o.count + " you asked for.",
-             "المجموعات اللي علّمت عليها فيها " + pool.length + " من " + o.count + " اللي طلبتهم.")
-        : "";
-      A.oneBegin(pool.slice(0, want), notice);
+      var want = Math.max(1, o.count || pool.length);
+      var lv = Bank.pickLevel(pool, want, o.level || "mixed", outLang(o));
+      if (!lv.items.length) { A.toast(tr("Those cards hold no questions at this level yet.", "المجموعات دي مفيهاش أسئلة بالمستوى ده لسه.")); return; }
+      A.oneBegin(lv.items, levelLine(lv.short, lv.items.length, want));
     }
     if (p[1] === "toggle") {
       o.setSel = o.setSel || {};
@@ -2018,7 +2119,9 @@
       var tdig = String(e.target.value || "").replace(/[^0-9]/g, "").slice(0, 3);
       if (tdig !== e.target.value) e.target.value = tdig;
       var tn = parseInt(tdig, 10);
-      if (!isNaN(tn) && tn >= 1) setTimeMin(tn);
+      /* keep what he has typed so far and never repaint here: a repaint
+         rebuilds the field and drops the caret after every digit */
+      if (!isNaN(tn) && tn >= 1) { one().timeMin = Math.min(600, tn); saveTime(); }
       return;
     }
     if (bind === "oneCount") {
