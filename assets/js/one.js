@@ -608,8 +608,9 @@
       var saved = null;
       try { saved = JSON.parse(localStorage.getItem(FILL_LS) || "null"); } catch (e) { saved = null; }
       o.fill = (saved && typeof saved === "object") ? saved
-        : { on: false, target: 0, idx: 0, done: 0, left: 0, code: "", written: 0, fails: 0, note: "" };
+        : { on: false, target: 0, idx: 0, done: 0, left: 0, code: "", written: 0, fails: 0, note: "", scope: "all", pick: "" };
     }
+    if (!o.fill.scope) o.fill.scope = "all";
     return o.fill;
   }
   function fillSave() {
@@ -617,6 +618,20 @@
   }
   function fillName(st) {
     return st.code + " — " + String(st.en || "").replace(/\s+/g, " ").slice(0, 70);
+  }
+  /* what this run walks: every statement and the whole curriculum, or the one
+     statement he picked. The same three domain groups and the same outline
+     order as «جزء معين», never a second list. */
+  function fillQueue(f) {
+    var stmts = (window.TAXONOMY && TAXONOMY.statements) || [];
+    if (f.scope === "one" && f.pick) {
+      var one1 = null;
+      stmts.forEach(function (st) { if (st.code === f.pick) one1 = st; });
+      return one1 ? [{ kind: "stmt", code: one1.code, st: one1 }] : [];
+    }
+    var q = stmts.map(function (st) { return { kind: "stmt", code: st.code, st: st }; });
+    q.push({ kind: "book" });
+    return q;
   }
   function fillKick() {
     if (!fillState().on || fillBusy || fillTimer) return;
@@ -626,16 +641,17 @@
     var o = one(), f = fillState();
     if (!f.on || fillBusy) return;
     if (!window.Gemini || !Gemini.hasKey()) {
-      f.on = false; f.note = tr("Add your Gemini key first.", "ضيف مفتاح Gemini الأول."); fillSave(); paint(); return;
+      f.on = false; f.note = tr("Add your Gemini key in Settings first.", "ضيف مفتاح Gemini من الإعدادات الأول."); fillSave(); paint(); return;
     }
-    var stmts = (window.TAXONOMY && TAXONOMY.statements) || [];
     var target = Math.max(1, Math.min(200, f.target || 10));
+    var queue = fillQueue(f);
     var step = null;
-    while (f.idx < stmts.length + 1) {
-      if (f.idx < stmts.length) {
-        var st = stmts[f.idx], nm = fillName(st);
+    while (f.idx < queue.length) {
+      var it = queue[f.idx];
+      if (it.kind === "stmt") {
+        var nm = fillName(it.st);
         var have = (window.Bank && Bank.count(nm)) || 0;
-        if (have < target) { step = { kind: "stmt", code: st.code, name: nm, need: target - have }; break; }
+        if (have < target) { step = { kind: "stmt", code: it.code, name: nm, need: target - have }; break; }
         f.idx++; f.done++;
       } else {
         var bookN = (window.Bank && Bank.curriculumFile) ? Bank.curriculumFile() : "";
@@ -646,7 +662,7 @@
     }
     if (!step) { f.on = false; f.note = "done"; fillSave(); paint(); return; }
     f.code = step.name;
-    f.left = Math.max(0, stmts.length + 1 - f.idx);
+    f.left = Math.max(0, queue.length - f.idx);
     fillSave();
     fillBusy = true;
     paint();
@@ -671,7 +687,6 @@
         var added = (window.Bank && Bank.add) ? Bank.add(out.items, o.level) : 0;
         f.written = (f.written || 0) + added;
         f.fails = 0;
-        /* nothing new came back: this one is as full as the text allows */
         if (!added) { f.idx++; f.done++; }
         fillSave();
       });
@@ -683,35 +698,70 @@
       f.fails = (f.fails || 0) + 1;
       f.note = (err && err.message) || String(err);
       fillSave(); paint();
-      /* the provider is throttling or the network blinked: wait, then carry on
-         from the same statement rather than failing the whole run */
       if (f.fails >= 5) { f.on = false; fillSave(); paint(); return; }
       setTimeout(fillTick, 45000);
     });
   }
   A.fillKick = fillKick;
 
+  /* the picker: the same three domain groups, in the same outline order, closed
+     until he opens one, with the same search that matches a code or a title */
+  function stmtPicker(actPrefix, sel, qid) {
+    var stmts = (window.TAXONOMY && TAXONOMY.statements) || [];
+    var groups = STMT_DOMAINS.map(function (dom) {
+      var rows = stmts.filter(function (st) { return st.domain === dom; });
+      if (!rows.length) return "";
+      var open = !!sel && rows.some(function (st) { return st.code === sel; });
+      var body = rows.map(function (st) {
+        return '<button type="button" class="stmt-row stmt-pick' + (sel === st.code ? " is-on" : "") +
+          '" data-act="' + actPrefix + A.esc(st.code) + '" data-q="' +
+          A.esc((st.code + " " + (st.en || "") + " " + (st.ar || "")).toLowerCase()) + '">' +
+          '<span class="stmt-code" dir="ltr">' + A.esc(st.code) + "</span>" +
+          '<span class="stmt-name" dir="' + A.dirOf(st.en) + '">' + A.esc(st.en || "") + "</span></button>";
+      }).join("");
+      return '<details class="stmt-group"' + (open ? " open" : "") + '><summary class="stmt-group-head"><b>' +
+        A.esc(Engine.domainName(dom)) + '</b><span class="tiny muted">' + rows.length + "</span></summary>" +
+        '<div class="stmt-rows">' + body + "</div></details>";
+    }).join("");
+    return '<div class="stmt-search"><input class="input" id="' + qid + '" type="search" autocomplete="off" spellcheck="false"' +
+      ' dir="auto" data-bind="fillQ" placeholder="' + tr("Search a code or a title", "ابحث بكود أو عنوان") + '" aria-label="' +
+      tr("Search the statements", "ابحث في البيانات") + '"></div><div class="stmt-groups fill-pick">' + groups + "</div>";
+  }
+
   function fillBox() {
     var f = fillState();
     if (f.on) {
       return '<div class="card fill-box"><div class="fill-line">' +
         '<b>' + tr("Filling the library", "بيتولّد في المكتبة") + "</b>" +
-        '<span class="tiny muted" dir="auto">' + A.esc(tr(f.code || "", f.code || "")) + "</span>" +
+        '<span class="tiny muted" dir="auto">' + A.esc(f.code || "") + "</span>" +
         '<span class="tiny muted">' + A.esc(tr("done " + f.done + " · " + f.written + " written · " + f.left + " left",
                                                 "خلّص " + f.done + " · كتب " + f.written + " · فاضل " + f.left)) + "</span>" +
         '<button class="btn btn-sm" data-act="sets:fillstop">' + tr("Stop", "وقّف") + "</button>" +
         "</div>" + (f.note && f.note !== "done" ? '<div class="tiny muted fill-note">' + A.esc(f.note) + "</div>" : "") + "</div>";
     }
+    var oneScope = f.scope === "one";
+    var picked = "";
+    if (oneScope && f.pick) {
+      var st0 = null;
+      ((window.TAXONOMY && TAXONOMY.statements) || []).forEach(function (st) { if (st.code === f.pick) st0 = st; });
+      if (st0) picked = '<div class="tiny fill-picked" dir="auto">' + A.esc(tr("Filling ", "بيتولّد للبيان ") + fillName(st0)) + "</div>";
+    }
     return '<div class="card fill-box"><div class="fill-line">' +
       '<b>' + tr("Fill the library", "املأ المكتبة") + "</b>" +
-      '<label class="tiny muted" for="fillTarget">' + tr("Questions for each statement", "أسئلة لكل بيان") + "</label>" +
+      '<div class="seg seg-sm">' +
+        '<button data-act="sets:fillscope:all" aria-pressed="' + (!oneScope) + '">' + tr("Every statement", "كل البيانات") + "</button>" +
+        '<button data-act="sets:fillscope:one" aria-pressed="' + oneScope + '">' + tr("One statement", "بيان واحد") + "</button>" +
+      "</div>" +
+      '<label class="tiny muted" for="fillTarget">' + tr("Questions for each", "أسئلة لكل بيان") + "</label>" +
       '<input class="input fill-num" id="fillTarget" type="text" inputmode="numeric" autocomplete="off" dir="ltr" value="' +
         (f.target || 10) + '" aria-label="' + tr("Questions for each statement", "أسئلة لكل بيان") + '">' +
       '<button class="btn btn-primary btn-sm" data-act="sets:fillstart">' + tr("Start", "ابدأ") + "</button>" +
       '<span class="tiny muted">' + A.esc(f.note === "done"
-        ? tr("Every statement is filled to the number you set.", "كل بيان اتملى للعدد اللي حددته.")
+        ? tr("Done to the number you set.", "خلص للعدد اللي حددته.")
         : tr("Uses your key. It can be stopped and picked up later.", "بيستخدم مفتاحك. ينفع توقفه وتكمّله بعدين.")) + "</span>" +
-      "</div></div>";
+      "</div>" +
+      (oneScope ? picked + stmtPicker("sets:fillpick:", f.pick, "fillQ") : "") +
+      "</div>";
   }
 
   A.viewSets = function () {
@@ -1859,11 +1909,27 @@
     /* starting the ticked cards needs no single card, so it runs before the
        index is resolved (the button carries no index) */
     if (p[1] === "startsel") { startSelected(); return; }
+    if (p[1] === "fillscope") {
+      var fs1 = fillState();
+      fs1.scope = p[2] === "one" ? "one" : "all";
+      fs1.idx = 0; fs1.done = 0; fs1.written = 0; fs1.note = "";
+      fillSave(); A.render(); return;
+    }
+    if (p[1] === "fillpick") {
+      var fs2 = fillState();
+      fs2.pick = p[2] || "";
+      fs2.scope = "one";
+      fs2.idx = 0; fs2.done = 0; fs2.written = 0; fs2.note = "";
+      fillSave(); A.render(); return;
+    }
     if (p[1] === "fillstart") {
       var f1 = fillState();
       var box = document.getElementById("fillTarget");
       var want = parseInt(String((box && box.value) || "").replace(/[^0-9]/g, ""), 10);
       if (!want || want < 1) { A.toast(tr("Write how many questions you want for each statement.", "اكتب عايز كام سؤال لكل بيان.")); return; }
+      if (f1.scope === "one" && !f1.pick) {
+        A.toast(tr("Pick the statement first.", "اختار البيان الأول.")); return;
+      }
       f1.on = true; f1.target = Math.max(1, Math.min(200, want));
       f1.idx = 0; f1.done = 0; f1.left = 0; f1.written = 0; f1.fails = 0; f1.note = ""; f1.code = "";
       fillSave(); A.render();
@@ -2016,6 +2082,22 @@
   document.addEventListener("input", function (e) {
     var bind = e.target && e.target.getAttribute && e.target.getAttribute("data-bind");
     if (bind === "oneNote") { one().note = e.target.value || ""; return; }
+    if (bind === "fillQ") {
+      var fq = flat(e.target.value || "").toLowerCase();
+      Array.prototype.forEach.call(document.querySelectorAll(".fill-pick .stmt-group"), function (g) {
+        var any = 0;
+        Array.prototype.forEach.call(g.querySelectorAll(".stmt-row"), function (r) {
+          var hay = String(r.getAttribute("data-q") || "");
+          var hit = !fq || hay.indexOf(fq) >= 0;
+          r.style.display = hit ? "" : "none";
+          if (hit) any++;
+        });
+        g.style.display = any ? "" : "none";
+        if (fq) { if (any) g.setAttribute("open", ""); }
+        else g.removeAttribute("open");
+      });
+      return;
+    }
     if (bind === "stmtQ") {
       /* filter the rows in place rather than re-render, so typing never loses
          the caret; a search opens the domain groups that hold a match and

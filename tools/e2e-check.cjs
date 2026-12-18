@@ -2990,10 +2990,32 @@ function check(name, cond, extra) {
     await new Promise(function (r) { setTimeout(r, 2600); });
     out.resumed = (App.s.one.fill.idx > before) || ((App.s.one.fill.written || 0) > beforeW);
     App.s.one.fill.on = false;
+    /* one statement: the same three groups, and a run that touches only it */
+    App.s.one.fill.scope = 'all'; App.s.one.fill.pick = '';
+    App.render();
+    document.querySelector('[data-act="sets:fillscope:one"]').click();
+    await new Promise(function (r) { setTimeout(r, 200); });
+    out.pickGroups = document.querySelectorAll('.fill-pick .stmt-group').length;
+    out.pickRows = document.querySelectorAll('.fill-pick .stmt-row').length;
+    var pickBtn = document.querySelector('[data-act="sets:fillpick:1.2.1"]');
+    out.hadPick = !!pickBtn;
+    if (pickBtn) pickBtn.click();
+    await new Promise(function (r) { setTimeout(r, 200); });
+    out.picked = App.s.one.fill.pick;
+    out.pickScope = App.s.one.fill.scope;
+    var before2 = App.s.one.fill.idx;
+    document.querySelector('[data-act="sets:fillstart"]').click();
+    await new Promise(function (r) { setTimeout(r, 1600); });
+    out.oneIdx = App.s.one.fill.idx;
+    out.oneDone = App.s.one.fill.note === 'done';
+    App.s.one.fill.on = false;
     try { localStorage.removeItem('aptd.fill.v1'); } catch (e) {}
     Bank.clear();
     return out;
   })()`);
+  check("the fill can be aimed at one statement, from the same three groups",
+    fillAllRun.pickGroups === 3 && fillAllRun.pickRows === 44 && fillAllRun.hadPick === true &&
+    fillAllRun.picked === '1.2.1' && fillAllRun.pickScope === 'one' && fillAllRun.oneDone === true, fillAllRun);
   check("filling the library walks the statements, says where it is, stops, and picks up where it stopped",
     fillAllRun.idx >= 2 && fillAllRun.written >= 2 && fillAllRun.progress === true &&
     fillAllRun.stopped === true && fillAllRun.savedIdx >= 2 && fillAllRun.resumed === true, fillAllRun);
