@@ -1136,10 +1136,15 @@
       paint();
       return Promise.resolve();
     }
-    var plan = Engine.planFor(o.count, cov);
+    /* one item in four of a whole-curriculum run joins two different domains.
+       That share is carved out here, so the three domains divide what is left
+       and the run is not simply longer. */
+    var integTotal = (o.count || 0) >= 4 ? Math.max(1, Math.round((o.count || 0) * 0.25)) : 0;
+    var planCount = Math.max(1, (o.count || 10) - integTotal);
+    var plan = Engine.planFor(planCount, cov);
     o.plan = plan;
     var want = {};
-    Engine.planTargets(o.count, cov).forEach(function (t) { want[t.cap] = t.n; });
+    Engine.planTargets(planCount, cov).forEach(function (t) { want[t.cap] = t.n; });
     var fileLabel = (o.files || []).map(function (f) { return f.name; }).join(" + ").slice(0, 160);
     var chain = Promise.resolve();
 
@@ -1201,6 +1206,29 @@
         });
       });
       return top;
+    }).then(function () {
+      /* the integration share, in its own run: an item that joins two different
+         domains, on handbook content that genuinely connects them. It is the
+         whole curriculum's rule only; a statement set has no second domain. */
+      if (!integTotal) return;
+      var ics = Gemini.chunks(source, 6000);
+      if (!ics.length) return;
+      o.message = { en: "Writing " + integTotal + " question(s) that join two domains…",
+                    ar: "بيكتب " + integTotal + " سؤال يربط بين مجالين…" };
+      paint();
+      var ijob = {
+        chunks: ics, items: [], seen: {}, index: 0, failed: [],
+        level: o.level, count: integTotal, outLang: outLang(o),
+        file: fileLabel, seed: seed + 991, spread: true, integrate: integTotal,
+        avoid: recentStems(fileLabel), avoidAll: allStems(fileLabel),
+        note: o.note || "",
+        sourceId: "gen-int-" + Date.now().toString(36), sourceName: fileLabel
+      };
+      return Gemini.run(ijob, function (e) { o.items = all.length + e.items; paint(); }).then(function (out) {
+        Bank.add(out.items, o.level);
+        all = all.concat(out.items);
+        failed = failed.concat(out.failed || []);
+      });
     }).then(function () { return { items: all, failed: failed }; });
   }
 

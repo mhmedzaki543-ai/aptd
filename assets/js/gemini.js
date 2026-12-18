@@ -479,6 +479,19 @@ window.Gemini = (function () {
       (opts.stmtSlice && opts.stmtSlice.length
         ? "STATEMENTS TO DRAW FROM THIS RUN:\n" + opts.stmtSlice.join("\n")
         : ""),
+      (opts.integrate
+        ? "INTEGRATION ITEMS. " + opts.integrate + " of the items in this run must join two different domains\n" +
+          "(personal, professional, organizational). For each of them:\n" +
+          "- Choose two statements from two different domains whose handbook content genuinely connects, and name\n" +
+          "  both codes: `stmt` is the first, `stmt2` is the second. `domain` is the first one's.\n" +
+          "- Ground the item in what the handbook actually says about both. A decorative cross-reference is not an\n" +
+          "  integration item and must not be written as one.\n" +
+          "- The stem must need both points to answer: someone who knows only one of the two cannot pick the best\n" +
+          "  action.\n" +
+          "- Say the connection out loud in `concept` (how the two relate in practice), and make every `why` line\n" +
+          "  reason from both sides.\n" +
+          "- The wrong options must be plausible to someone who holds only one of the two points."
+        : ""),
       (opts.cover
         ? "COVERAGE OF THIS STATEMENT. What follows is one statement from the outline, and the items you\n" +
           "write must cover the whole of it, not just its opening pages:\n" +
@@ -792,7 +805,8 @@ window.Gemini = (function () {
     function guide(idx, extra) {
       return styleGuide(job.level, job.outLang, {
         avoid: job.avoid, focus: focusFor((job.seed || 0) + idx), stmtSlice: job.stmtSlice, pairTerms: job.pairTerms,
-        cover: !!job.spread,
+        cover: !!job.spread && !job.integrate,
+        integrate: job.integrate || 0,
         capTarget: job.capTarget, domainTarget: job.domainTarget, capPlan: job.capPlan, note: job.note
       }) + extra;
     }

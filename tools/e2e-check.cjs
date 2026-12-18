@@ -2805,6 +2805,31 @@ function check(name, cond, extra) {
     App.s.one.phase = 'setup'; App.go('builder'); App.render();
     out.thinShown = !!document.querySelector('.stmt-note');
 
+    /* one whole-curriculum run in four is integration: its own run, two domains */
+    Bank.clear();
+    var curPrompts = [], intPrompts = [], nc = 0;
+    window.fetch = function (url, opts) {
+      var text = JSON.parse(opts.body).contents[0].parts[0].text;
+      curPrompts.push(text);
+      var isInt = text.indexOf('INTEGRATION ITEMS') >= 0;
+      if (isInt) intPrompts.push(text);
+      var it = itemFor('Case ' + (++nc) + ': a team keeps missing its targets after a week of training, and the manager asks what to do first.');
+      if (isInt) { it.stmt = '1.2.1'; it.stmt2 = '3.1.2'; it.domain = 'personal'; }
+      var body = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [it] }) }] } }] });
+      return new Promise(function (r) { setTimeout(function () { r({ ok: true, text: function () { return Promise.resolve(body); } }); }, 30); });
+    };
+    App.s.one.kind = 'curriculum'; App.s.one.scope = 'curriculum'; App.s.one.stmtCode = '';
+    App.s.one.files = [{ name: 'TDBoK-assigned.pdf', text: longText + longText }];
+    App.s.one.count = 8; App.s.one.phase = 'setup'; App.s.one.plan = null; App.s.one.message = '';
+    App.oneStart();
+    for (var k4 = 0; k4 < 200 && App.s.one.phase === 'gen'; k4++) await new Promise(function (r) { setTimeout(r, 100); });
+    out.intRuns = intPrompts.length;
+    out.intSays = intPrompts.length ? /INTEGRATION ITEMS\. 2 of the items in this run must join two different domains/.test(intPrompts[0]) : false;
+    out.intGrounded = intPrompts.length ? (intPrompts[0].indexOf('genuinely connects') >= 0 && intPrompts[0].indexOf('stmt2') >= 0 && intPrompts[0].indexOf('both sides') >= 0) : false;
+    out.domainShare = (App.s.one.plan || []).reduce(function (a, d) { return a + d.n; }, 0);
+    out.noIntegrateInParts = !curPrompts.some(function (x) { return x.indexOf('INTEGRATION ITEMS') >= 0 && x.indexOf('COVERAGE OF THIS STATEMENT') >= 0; });
+    Bank.clear();
+
     /* the library sorts by the outline, not by date or size */
     Bank.clear();
     function mk(id, file, code) {
@@ -2861,6 +2886,9 @@ function check(name, cond, extra) {
   check("a statement's questions are spread across its own chunks, end to end",
     stmtRun.chunks >= 2 && stmtRun.spreadCalls >= 2 && stmtRun.spreadSeen === true &&
     stmtRun.coverPrompt === true, stmtRun);
+  check("one whole-curriculum run in four is an integration item joining two domains",
+    stmtRun.intRuns >= 1 && stmtRun.intSays === true && stmtRun.intGrounded === true &&
+    stmtRun.noIntegrateInParts === true, stmtRun);
   check("a short statement offers a count it can fill, and says why",
     stmtRun.thinRows === 3 && stmtRun.thinCount === 2 && stmtRun.thinMsg === true &&
     stmtRun.thinShown === true, stmtRun);
