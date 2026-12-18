@@ -525,19 +525,8 @@ window.App = (function () {
     var r = A.s.results || [];
     var recs = Engine.recommendations(r);
     var n = r.length;
-    var avg = n ? Math.round(r.reduce(function (a, x) { return a + x.pct; }, 0) / n) : 0;
-    var best = n ? Math.max.apply(null, r.map(function (x) { return x.pct; })) : 0;
     var weakest = recs.priorities[0];
     var examOpen = A.s.exam && A.s.exam.questions && A.s.exam.questions.length;
-
-    var domBars = Engine.DOMAINS.map(function (d) {
-      var t1 = 0, c1 = 0;
-      r.forEach(function (x) { var b = x.byDomain && x.byDomain[d.id]; if (b) { t1 += b.t; c1 += b.c; } });
-      var acc = t1 ? Math.round(c1 / t1 * 100) : 0;
-      return '<div class="bar-row"><span class="lbl">' + Engine.domainName(d.id) + "</span>" +
-        '<span class="val">' + (t1 ? acc + "%" : "—") + "</span>" +
-        '<div class="bar ' + d.color + '"><span style="width:' + (t1 ? acc : 0) + '%"></span></div></div>';
-    }).join("");
 
     var recent = n ? r.slice(0, 5).map(function (x) {
       return '<div class="lrow"><div class="avatar" style="background:var(--line-2);color:var(--ink-2)">' + x.pct + "</div>" +
@@ -554,16 +543,7 @@ window.App = (function () {
           "<div><div class=\"card-title\">" + t("home.continue") + "</div>" +
           '<div class="card-sub">' + t("exam.answered", { a: A.countAnswered(), n: A.s.exam.questions.length }) + "</div></div>" +
           '<button class="btn btn-primary" data-act="exam:resume">' + A.icon("right") + " " + t("home.continue") + "</button></div></div>" : "") +
-        '<div class="grid cols-4 stats">' +
-          A.stat(t("home.exams"), n) +
-          A.stat(t("home.avg"), avg + "<small>%</small>") +
-          A.stat(t("home.best"), best + "<small>%</small>") +
-          A.stat(t("home.answered"), recs.overall.t) +
-        "</div>" +
-        '<div class="grid cols-2">' +
-          '<div class="card"><div class="card-title">' + t("home.byDomain") + '</div><div class="card-sub">' + t("home.byDomainSub") + "</div>" +
-            '<div class="stack" style="gap:12px;margin-block-start:14px">' + domBars + "</div></div>" +
-          (weakest ? '<div class="card"><div class="card-title">' + t("home.weakest") + '</div><div class="card-sub">' + t("home.weakestSub") + "</div>" +
+        (weakest ? '<div class="card"><div class="card-title">' + t("home.weakest") + '</div><div class="card-sub">' + t("home.weakestSub") + "</div>" +
             '<div class="stack" style="gap:10px;margin-block-start:14px">' +
               '<div class="row-wrap"><span class="badge ' + Engine.domainColor(weakest.domain) + '">' + Engine.domainName(weakest.domain) + "</span>" +
               '<span class="badge neutral">' + weakest.cap + "</span></div>" +
@@ -574,7 +554,6 @@ window.App = (function () {
               '<button class="btn btn-sm" data-act="rec:practice:' + weakest.cap + '">' + A.icon("target") + " " + t("recommend.practice") + "</button>" +
             "</div></div>"
           : '<div class="card"><div class="card-title">' + t("home.noData") + '</div><div class="card-sub">' + t("home.noDataSub") + "</div></div>") +
-        "</div>" +
         '<div class="card"><div class="row" style="justify-content:space-between"><div class="card-title">' + t("home.recent") + "</div>" +
           (n ? '<button class="btn btn-sm btn-ghost" data-act="nav:results">' + t("nav.results") + "</button>" : "") + "</div>" +
           '<div style="margin-block-start:6px">' + recent + "</div></div>" +
