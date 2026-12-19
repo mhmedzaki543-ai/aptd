@@ -429,6 +429,10 @@ window.Sync = (function () {
     Object.keys(payload || {}).forEach(function (file) {
       ((payload[file] || {}).items || []).forEach(function (q) {
         if (!q || !q.stem) return;
+        /* a linked account's question is shown here and never sent from here:
+           it belongs to the other account, and neither account's documents
+           change because of the link */
+        if (q.__link) return;
         var id = contentId(q);
         if (ids[id]) return;
         ids[id] = 1;
@@ -492,14 +496,19 @@ window.Sync = (function () {
          questions join the same union: the migration is the union */
       var legacyList = legacy ? flattenBank(legacy) : [];
 
-      var have = {}, cloudIds = {}, union = [];
-      cloudList.forEach(function (x) { cloudIds[x.id] = 1; });
+      /* A question is the same question when its text is the same, whatever id
+         the copy on either side happens to carry: a local item is given an id
+         when it is saved, and the account's document is keyed by the id it had
+         when it went up, so ids alone would let one question in twice. */
+      var have = {}, cloudIds = {}, cloudStem = {}, union = [], seenStem = {};
+      cloudList.forEach(function (x) { cloudIds[x.id] = 1; cloudStem[normStem(x.q)] = 1; });
       cloudList.concat(legacyList).forEach(function (x) {
-        if (have[x.id]) return;
-        have[x.id] = 1; union.push(x);
+        var st = normStem(x.q);
+        if (have[x.id] || seenStem[st]) return;
+        have[x.id] = 1; seenStem[st] = 1; union.push(x);
       });
-      var missing = localList.filter(function (x) { return !have[x.id]; });
-      missing.forEach(function (x) { have[x.id] = 1; union.push(x); });
+      var missing = localList.filter(function (x) { return !have[x.id] && !seenStem[normStem(x.q)]; });
+      missing.forEach(function (x) { have[x.id] = 1; seenStem[normStem(x.q)] = 1; union.push(x); });
 
       var grouped = groupBank(union, localPayload);
       if (JSON.stringify(grouped) !== JSON.stringify(localPayload)) writeLocal("bank", grouped);
@@ -516,7 +525,7 @@ window.Sync = (function () {
           return { name: "bank", merged: true, pushed: 1, total: union.length, single: true };
         });
       }
-      var toWrite = union.filter(function (x) { return !cloudIds[x.id]; });
+      var toWrite = union.filter(function (x) { return !cloudIds[x.id] && !cloudStem[normStem(x.q)]; });
       /* One attempt carries a fixed slice of the missing questions, in small
          chunks, each write bounded on its own. A phone with 322 questions to
          send is not one twelve-second job: it is a run that reports where it

@@ -16,6 +16,27 @@ window.Bank = (function () {
     catch (e) { return {}; }
   }
   function save(b) { try { localStorage.setItem(LS, JSON.stringify(b)); return true; } catch (e) { return false; } }
+  /* a linked account's questions live in this bank so they show up in the same
+     folders, and they are marked. Taking the link away takes them out again;
+     they were never his, so nothing of his is lost. */
+  function removeLinked(uid) {
+    var b = all(), removed = 0;
+    Object.keys(b).forEach(function (f) {
+      var bucket = b[f] || {};
+      var keep = (bucket.items || []).filter(function (q) {
+        if (q && q.__link && String(q.by || "") === String(uid)) { removed++; return false; }
+        return true;
+      });
+      if (keep.length !== (bucket.items || []).length) {
+        bucket.items = keep;
+        var seen = {};
+        keep.forEach(function (q) { seen[norm(q.stem)] = 1; });
+        bucket.seen = seen;
+      }
+    });
+    if (removed) save(b);
+    return removed;
+  }
 
   /* A redeploy must never lose what he already paid to generate: anything
      saved under an older bank key is folded into the current one on load. */
@@ -490,5 +511,5 @@ window.Bank = (function () {
     return { added: added, skipped: skipped };
   }
 
-  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, pickExam: pickExam, pickLevel: pickLevel, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, fileAway: fileAway, removeItem: removeItem, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, curriculumFile: curriculumFile, isBookQuestion: isBookQuestion, BOOK_NAME_KEY: BOOK_NAME_KEY, reconcile: reconcile };
+  return { keyOf: keyOf, touch: touch, add: add, count: count, total: total, sources: sources, removeLinked: removeLinked, pickExam: pickExam, pickLevel: pickLevel, markUsed: markUsed, saveVersion: saveVersion, version: version, clearSource: clearSource, fileAway: fileAway, removeItem: removeItem, clear: clear, norm: norm, migrate: migrate, merge: merge, items: items, poolItems: poolItems, curriculumFile: curriculumFile, isBookQuestion: isBookQuestion, BOOK_NAME_KEY: BOOK_NAME_KEY, reconcile: reconcile };
 })();

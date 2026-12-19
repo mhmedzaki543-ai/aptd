@@ -173,9 +173,34 @@ window.Store = (function () {
     seatLimit: function () { return 0; },
     unlimited: true,
 
+    /* every account: the local list in local mode, the users collection in
+       cloud mode. The owner reads it to name a link; a member gets what the
+       rules allow, which is their own profile. */
     listUsers: function () {
-      if (mode === "firebase") return Promise.resolve([]);
+      if (mode === "firebase") {
+        if (!fb || !user) return Promise.resolve([]);
+        return fb.dbMod.getDocs(fb.dbMod.collection(fb.db, "users")).then(function (snap) {
+          var out = [];
+          snap.forEach(function (d) {
+            var u = d.data() || {};
+            var id = (d.id) || u.id || "";
+            if (id) out.push({ id: id, name: u.name || u.login || id, login: u.login || "", role: u.role || "" });
+          });
+          return out;
+        }).catch(function () { return []; });
+      }
       return Promise.resolve(localUsers().map(function (u) { return { id: u.id, name: u.name, login: u.login }; }));
+    },
+
+    /* the owner is decided in config.js and enforced in firestore.rules; this
+       only decides whether the link card is offered */
+    isAdmin: function () {
+      try {
+        var u = user || {};
+        var list = (CFG && CFG.adminEmails) || [];
+        var mail = String(u.login || "").toLowerCase();
+        return !!mail && list.map(function (x) { return String(x).toLowerCase(); }).indexOf(mail) >= 0;
+      } catch (e) { return false; }
     },
 
     signUp: function (name, login, secret) {
