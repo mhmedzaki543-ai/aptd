@@ -56,6 +56,13 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
         allow write: if isActive() && request.auth.uid == uid;
       }
+      /* one document per question: the shape the bank takes once it is bigger
+         than one document can carry. Same boundary as the data documents: the
+         owner of the account writes it, he and the coach read it. */
+      match /questions/{doc} {
+        allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+        allow write: if isActive() && request.auth.uid == uid;
+      }
       /* a member keeps nothing else: results and their own data above */
     }
 

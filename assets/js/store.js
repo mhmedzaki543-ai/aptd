@@ -683,6 +683,35 @@ window.Store = (function () {
     },
 
     /* ---------------- firebase profile helpers ---------------- */
+    /* ---------------------------------------------------------- questions
+       One document per question, keyed by the id derived from the question's
+       own text, plus a small index. A bank of a few hundred questions is far
+       past what one document can hold, and a single write that size fails on a
+       phone; a per-question write is small, independent and repeatable. */
+    saveQuestion: function (uid, id, q) {
+      if (mode !== "firebase" || !fb) return Promise.resolve(false);
+      return fb.dbMod.setDoc(fb.dbMod.doc(fb.db, "users", uid, "questions", id), q);
+    },
+    loadQuestions: function (uid) {
+      if (mode !== "firebase" || !fb) return Promise.resolve([]);
+      var col = fb.dbMod.collection(fb.db, "users", uid, "questions");
+      return fb.dbMod.getDocs(col).then(function (snap) {
+        var out = [];
+        snap.forEach(function (d) { var q = d.data(); if (q && q.stem) out.push(q); });
+        return out;
+      }).catch(function () { return []; });
+    },
+    saveBankIndex: function (uid, index) {
+      if (mode !== "firebase" || !fb) return Promise.resolve(false);
+      return fb.dbMod.setDoc(fb.dbMod.doc(fb.db, "users", uid, "data", "bankIndex"), index);
+    },
+    loadBankIndex: function (uid) {
+      if (mode !== "firebase" || !fb) return Promise.resolve(null);
+      return fb.dbMod.getDoc(fb.dbMod.doc(fb.db, "users", uid, "data", "bankIndex")).then(function (s) {
+        return s.exists() ? s.data() : null;
+      }).catch(function () { return null; });
+    },
+
     getProfile: function (uid) {
       if (!fb) return Promise.resolve(null);
       return fb.dbMod.getDoc(fb.dbMod.doc(fb.db, "users", uid)).then(function (s) {

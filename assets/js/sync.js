@@ -98,7 +98,11 @@ window.Sync = (function () {
       load: function (n) { return Store.loadUserData(n); },
       list: function () { return Store.listUserData(); },
       listResults: function () { return Store.listResults(); },
-      saveResult: function (r) { return Store.saveResult(r); }
+      saveResult: function (r) { return Store.saveResult(r); },
+      saveQuestion: function (uid, id, q) { return Store.saveQuestion(uid, id, q); },
+      loadQuestions: function (uid) { return Store.loadQuestions(uid); },
+      saveBankIndex: function (uid, index) { return Store.saveBankIndex(uid, index); },
+      loadBankIndex: function (uid) { return Store.loadBankIndex(uid); }
     };
   }
 
@@ -109,6 +113,11 @@ window.Sync = (function () {
   /* ---------------------------------------------------------------- pushing
      One document per item, plus the source list whenever the bank moves. */
   function pushOne(name) {
+    if (name === "bank") {
+      return convergeBank(uidNow()).then(function (r) {
+        return { name: "bank", pushed: !r.failed, failed: !!r.failed, error: r.error };
+      });
+    }
     var payload = readLocal(name);
     if (payload == null) { mark(name, "empty"); return Promise.resolve({ name: name, empty: true }); }
     mark(name, "pending");
@@ -246,10 +255,212 @@ window.Sync = (function () {
     try { localStorage.setItem(CONFLICT_KEY, JSON.stringify(all.slice(0, 6))); } catch (e) {}
   }
 
+  /* ------------------------------------------------------------ converging
+     A device that signs in brings what it holds and takes what is there, by
+     itself. Nothing is asked, nothing is overwritten, and running it twice or
+     on two devices at once lands on the same state, because every merge is a
+     union. A question is identified by its own text, so the same question on
+     both sides is one question, not two. */
+  function contentId(q) {
+    var t = String((q && q.stem) || "");
+    var h = 5381;
+    for (var i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+    return (q && q.id) || ("q" + h.toString(36) + t.length.toString(36));
+  }
+  function normStem(q) {
+    try { if (window.Bank && Bank.norm) return Bank.norm(q && q.stem); } catch (e) {}
+    return String((q && q.stem) || "").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+  function mergeBank(localP, remoteP) {
+    var out = {}, seenId = {}, seenStem = {}, added = 0, same = 0;
+    function take(src) {
+      var from = src || {};
+      Object.keys(from).forEach(function (file) {
+        var items = (from[file] || {}).items || [];
+        if (!items.length) return;
+        var bucket = out[file] || (out[file] = { items: [], seen: {}, addedAt: (from[file] || {}).addedAt || Date.now() });
+        bucket.items = bucket.items || [];
+        items.forEach(function (q) {
+          if (!q || !q.stem) return;
+          var id = contentId(q), st = normStem(q);
+          if (seenId[id] || seenStem[st]) { same++; return; }
+          seenId[id] = 1; seenStem[st] = 1;
+          bucket.items.push(q);
+          added++;
+        });
+      });
+    }
+    take(remoteP);
+    var before = added;
+    take(localP);
+    return { value: out, fromDevice: added - before, total: added, alreadyThere: same };
+  }
+  function mergeSources(localP, remoteP) {
+    var out = [], seen = {};
+    ([]).concat(remoteP || []).concat(localP || []).forEach(function (x) {
+      var k = (x && (x.file || x.name)) || "";
+      if (!k || seen[k]) return;
+      seen[k] = 1; out.push(x);
+    });
+    return { value: out, total: out.length };
+  }
+  /* settings are one value each, so they cannot be a union: the account is the
+     shared truth and the device's differing value is kept and reported, never
+     dropped on the floor */
+  function resolveSetting(localP, remoteP) {
+    return { value: remoteP, deviceKept: localP, changed: true };
+  }
+  function mergePayload(name, localP, remoteP) {
+    if (name === "bank") return mergeBank(localP, remoteP);
+    if (name === "sources") return mergeSources(localP, remoteP);
+    return resolveSetting(localP, remoteP);
+  }
+
+  /* which account this browser's data belongs to: set the first time a device
+     converges, so a second account on the same machine is never handed the
+     first one's questions */
+  var OWNER_KEY = "aptd.sync.uid";
+  function ownerTag() { try { return localStorage.getItem(OWNER_KEY) || ""; } catch (e) { return ""; } }
+  function setOwner(uid) { try { localStorage.setItem(OWNER_KEY, String(uid || "")); } catch (e) {} }
+  function uidNow() { try { var u = Store.currentUser && Store.currentUser(); return u && u.id ? u.id : ""; } catch (e) { return ""; } }
+
+  /* ------------------------------------------------------------ the bank
+     A question lives in its own document, keyed by its own text. Converging is
+     a union: take what the account holds, add what this device holds and the
+     account does not, write the union down here, and send up only what is
+     missing. Repeating it, or running it on two devices at once, lands on the
+     same set, because the key is the text. */
+  function flattenBank(payload) {
+    var out = [], ids = {};
+    Object.keys(payload || {}).forEach(function (file) {
+      ((payload[file] || {}).items || []).forEach(function (q) {
+        if (!q || !q.stem) return;
+        var id = contentId(q);
+        if (ids[id]) return;
+        ids[id] = 1;
+        var copy = {};
+        Object.keys(q).forEach(function (k) { copy[k] = q[k]; });
+        copy.id = q.id || id;
+        copy.file = copy.file || file;
+        out.push({ id: id, q: copy });
+      });
+    });
+    return out;
+  }
+  function groupBank(list, prior) {
+    var out = {};
+    (list || []).forEach(function (x) {
+      var q = x.q || x;
+      var file = String(q.file || "shared").slice(0, 160);
+      var b = out[file];
+      if (!b) {
+        /* the file keeps the date it was first added: a list that changes its
+           own dates every pass would never stop looking different */
+        b = out[file] = { items: [], seen: {}, addedAt: (prior && prior[file] && prior[file].addedAt) || (q.addedAt || 0) || Date.now() };
+      }
+      b.items.push(q);
+      b.seen[normStem(q)] = 1;
+    });
+    return out;
+  }
+  function bankIndexFrom(grouped) {
+    var files = Object.keys(grouped || {}).map(function (f) {
+      return { file: f, count: ((grouped[f] || {}).items || []).length };
+    });
+    var total = files.reduce(function (n, f) { return n + f.count; }, 0);
+    return { files: files, total: total, at: Date.now() };
+  }
+  function convergeBank(uid) {
+    var a = adapter();
+    var localPayload = readLocal("bank") || {};
+    var localList = flattenBank(localPayload);
+    return Promise.all([
+      a.loadQuestions ? a.loadQuestions(uid) : Promise.resolve([]),
+      a.loadBankIndex ? a.loadBankIndex(uid) : Promise.resolve(null),
+      a.load ? Promise.resolve(a.load("bank")).catch(function () { return null; }) : Promise.resolve(null)
+    ]).then(function (res) {
+      var cloudList = (res[0] || []).map(function (q) { return { id: contentId(q), q: q }; });
+      var index = res[1];
+      var legacy = res[2] && res[2].payload != null ? res[2].payload : null;
+
+      /* the old single-document bank is read, never written again, and its
+         questions join the same union: the migration is the union */
+      var legacyList = legacy ? flattenBank(legacy) : [];
+
+      var have = {}, cloudIds = {}, union = [];
+      cloudList.forEach(function (x) { cloudIds[x.id] = 1; });
+      cloudList.concat(legacyList).forEach(function (x) {
+        if (have[x.id]) return;
+        have[x.id] = 1; union.push(x);
+      });
+      var missing = localList.filter(function (x) { return !have[x.id]; });
+      missing.forEach(function (x) { have[x.id] = 1; union.push(x); });
+
+      var grouped = groupBank(union, localPayload);
+      if (JSON.stringify(grouped) !== JSON.stringify(localPayload)) writeLocal("bank", grouped);
+
+      /* send up every question the account does not hold as its own document.
+         That is what lifts the old single-document bank into the new shape, and
+         it is also how a question saved on this device reaches the account. */
+      var perQ = typeof a.saveQuestion === "function" && typeof a.loadQuestions === "function";
+      if (!perQ) {
+        /* nothing to split into: the old single document is the only shape this
+           storage has, so the union goes there and nothing is lost */
+        return Promise.resolve(a.save("bank", grouped)).then(function () {
+          mark("bank", "synced");
+          return { name: "bank", merged: true, pushed: 1, total: union.length, single: true };
+        });
+      }
+      var toWrite = union.filter(function (x) { return !cloudIds[x.id]; });
+      var writes = [];
+      if (toWrite.length) {
+        writes = toWrite.map(function (x) {
+          return (a.saveQuestion ? a.saveQuestion(uid, x.id, x.q) : Promise.resolve(true))
+            .catch(function (e) { return { error: (e && e.message) || String(e) }; });
+        });
+      }
+      return Promise.all(writes).then(function (outs) {
+        var refused = outs.filter(function (o) { return o && o.error; });
+        if (refused.length) {
+          mark("bank", "failed", refused[0].error);
+          return { name: "bank", failed: true, error: refused[0].error, refused: refused.length };
+        }
+        var idx = bankIndexFrom(grouped);
+        var sameIndex = index && index.total === idx.total &&
+          JSON.stringify(index.files || []) === JSON.stringify(idx.files);
+        if (sameIndex) idx = null;
+        return Promise.resolve(idx && a.saveBankIndex ? a.saveBankIndex(uid, idx) : true).then(function () {
+          mark("bank", "synced");
+          return {
+            name: "bank", merged: true, pushed: toWrite.length, total: union.length,
+            pulled: Math.max(0, union.length - localList.length), legacy: legacyList.length
+          };
+        }).catch(function (e) {
+          mark("bank", "failed", (e && e.message) || e);
+          return { name: "bank", failed: true, error: (e && e.message) || String(e) };
+        });
+      });
+    });
+  }
+
   function onSignIn() {
     if (!canSync()) return Promise.resolve({ skipped: true });
+    var uid0 = uidNow(), tag = ownerTag();
+    if (tag && uid0 && tag !== uid0) {
+      /* this browser still holds another account's data: take nothing from it
+         and give nothing of the account's to it */
+      var st0 = readState();
+      ITEMS.forEach(function (i) { st0[i.name] = { state: "failed", at: Date.now(), err: "this device holds data from another account" }; });
+      writeState(st0);
+      return Promise.resolve({ blocked: true, reason: "another account's data is on this device" });
+    }
+    if (uid0) setOwner(uid0);
     var names = ITEMS.map(function (i) { return i.name; }).concat(["sources"]);
     return Promise.all(names.map(function (n) {
+      if (n === "bank") return convergeBank(uid0).catch(function (e) {
+        mark("bank", "failed", (e && e.message) || e);
+        return { name: "bank", failed: true, error: (e && e.message) || String(e) };
+      });
       return adapter().load(n).then(function (doc) {
         var rp = doc && doc.payload != null ? doc.payload : null;
         var lp = readLocal(n);
@@ -265,9 +476,20 @@ window.Sync = (function () {
         }
         if (lp != null && rp != null) {
           if (JSON.stringify(lp) === JSON.stringify(rp)) { mark(n, "synced"); return { name: n, same: true }; }
-          recordConflict(n, rp);
+          /* both sides hold something different: merge them into one, write it
+             here, and send the union up. Nothing on either side is dropped. */
+          var m = mergePayload(n, lp, rp);
+          if (m.deviceKept !== undefined && n !== "bank" && n !== "sources") {
+            recordConflict(n, lp);          /* the account's value stands; this device's is kept here */
+            writeLocal(n, m.value);
+            mark(n, "synced");
+            return { name: n, merged: true, setting: true, kept: true, conflict: true };
+          }
+          writeLocal(n, m.value);
           mark(n, "pending");
-          return pushOne(n).then(function (r) { return { name: n, pushed: !!r.pushed, conflict: true, failed: !!r.failed }; });
+          return pushOne(n).then(function (r) {
+            return { name: n, pushed: !!r.pushed, merged: true, fromDevice: m.fromDevice, total: m.total, failed: !!r.failed };
+          });
         }
         return { name: n, empty: true };
       }).catch(function (e) {
@@ -310,6 +532,14 @@ window.Sync = (function () {
       items: items,
       pending: pending,
       failed: failed,
+      failedReason: (function () {
+        for (var i = 0; i < ITEMS.length; i++) {
+          var it = items[ITEMS[i].name];
+          if (it && it.state === "failed" && it.err) return it.err;
+        }
+        if (items.sources && items.sources.state === "failed" && items.sources.err) return items.sources.err;
+        return "";
+      })(),
       lastAt: lastAt,
       conflicts: conflicts.length,
       conflictNames: conflicts.map(function (c) { return c.name; }),
@@ -340,7 +570,9 @@ window.Sync = (function () {
     } catch (e) {}
 
     try {
-      window.addEventListener("online", function () { if (canSync()) flush(); });
+      /* coming back to a network is the other moment the account and the phone
+         have to meet: take what the account holds, give what it lacks */
+      window.addEventListener("online", function () { if (canSync()) onSignIn(); });
       setInterval(function () {
         if (!canSync()) return;
         if (dirtyNames().length) flush();

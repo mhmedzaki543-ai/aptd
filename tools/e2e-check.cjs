@@ -1920,8 +1920,12 @@ function check(name, cond, extra) {
     });
     try { localStorage.setItem('aptd.instr.v1','this device words'); } catch(e){}
     var conf = await Sync.onSignIn();
+    var keptRec = [];
+    try { keptRec = JSON.parse(localStorage.getItem('aptd.sync.conflict.v1') || '[]') || []; } catch (e) { keptRec = []; }
     out.conflict = {conflicts: conf.conflicts, local: localStorage.getItem('aptd.instr.v1'),
-                    remote: store5.instr.payload, keptAside: Sync.status().conflicts};
+                    remote: store5.instr.payload, keptAside: Sync.status().conflicts,
+                    keptValue: keptRec[0] ? keptRec[0].payload : null,
+                    keptName: keptRec[0] ? keptRec[0].name : null};
 
     /* 7. a returning user: the device holds exams under an old local id and
        the account already holds one of them plus one of its own */
@@ -1994,9 +1998,10 @@ function check(name, cond, extra) {
   check("an account that already holds data fills an empty device",
     syncRun.pull.pulled >= 2 && syncRun.pull.instr === "from the account" &&
     /custom/.test(syncRun.pull.time || ""), syncRun.pull);
-  check("two different copies: the device's stays in use and the other is kept aside",
-    syncRun.conflict.conflicts >= 1 && syncRun.conflict.local === "this device words" &&
-    syncRun.conflict.remote === "this device words" && syncRun.conflict.keptAside >= 1, syncRun.conflict);
+  check("two settings versions: the account's value is the one in use, and the device's own is kept and named, not deleted",
+    syncRun.conflict.conflicts >= 1 && syncRun.conflict.local === "the other device words" &&
+    syncRun.conflict.remote === "the other device words" && syncRun.conflict.keptAside >= 1 &&
+    syncRun.conflict.keptValue === "this device words" && syncRun.conflict.keptName === "instr", syncRun.conflict);
   check("the Settings card says whether the data is on the device or on the account",
     syncRun.cards.local === true && syncRun.cards.remote === true, syncRun.cards);
   check("a returning user's past exams are carried up, and the ones the account already had are not duplicated",
@@ -2509,9 +2514,15 @@ function check(name, cond, extra) {
     out.remote = Object.keys(f.docs).sort();
     var afterList = await Store.listResults();
     out.afterList = afterList.map(function (r) { return r.id; }).sort();
-    out.bankUp = f.docs['users/u-test-1/data/bank'] ? !!f.docs['users/u-test-1/data/bank'].payload['book.pdf'] : false;
+    var bankDocs = Object.keys(f.docs).filter(function (k) { return k.indexOf('users/u-test-1/questions/') === 0; });
+    out.bankUp = bankDocs.length === 1 && !!f.docs[bankDocs[0]].stem;
+    out.bankIndex = f.docs['users/u-test-1/data/bankIndex'] ? f.docs['users/u-test-1/data/bankIndex'].total : null;
+    out.bankSingleDoc = !!f.docs['users/u-test-1/data/bank'];
     out.instrUp = f.docs['users/u-test-1/data/instr'] ? f.docs['users/u-test-1/data/instr'].payload : null;
     out.localInstrKept = localStorage.getItem('aptd.instr.v1');
+    var keptReal = [];
+    try { keptReal = JSON.parse(localStorage.getItem('aptd.sync.conflict.v1') || '[]') || []; } catch (e) { keptReal = []; }
+    out.instrKeptAside = keptReal.length ? keptReal[0].payload : null;
 
     /* put the page back the way it was */
     Store._testSession('local', null);
@@ -2526,9 +2537,12 @@ function check(name, cond, extra) {
     JSON.stringify(realRun.readTwice) === JSON.stringify(["r-new-1"]), realRun);
   check("his instructions are written as a data document under the same id",
     realRun.dataDoc === "his words" && realRun.dataRead === "his words", realRun);
-  check("first sign-in through the real functions sends the bank and instructions up and keeps the device copy",
-    realRun.bankUp === true && realRun.instrUp === "instructions on the device" &&
-    realRun.localInstrKept === "instructions on the device" && realRun.signIn.failed === 0, realRun.signIn);
+  check("first sign-in through the real functions sends the bank up as one document per question, and the account's instructions stand with the device's own kept and named",
+    realRun.bankUp === true && realRun.bankIndex === 1 && realRun.bankSingleDoc === false &&
+    realRun.instrUp === "his words" && realRun.localInstrKept === "his words" &&
+    realRun.instrKeptAside === "instructions on the device" && realRun.signIn.failed === 0,
+    { bankUp: realRun.bankUp, bankIndex: realRun.bankIndex, single: realRun.bankSingleDoc,
+      instrUp: realRun.instrUp, local: realRun.localInstrKept, kept: realRun.instrKeptAside, signIn: realRun.signIn });
   check("the stranded exam is carried into the account and the one already there is not duplicated",
     realRun.signIn.carried === 1 && JSON.stringify(realRun.afterList) === JSON.stringify(["r-new-1","r-old-a"]), realRun);
   check("the page is left in local mode afterwards", realRun.restoredMode === "local", realRun.restoredMode);

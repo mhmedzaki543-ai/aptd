@@ -100,15 +100,21 @@
           : tr("Everything is saved to your account.", "كل حاجة محفوظة على حسابك.");
     return '<div class="card"><div class="card-title">' + tr("Your data and your account", "بياناتك وحسابك") + "</div>" +
       '<div class="card-sub">' + A.esc(line) + (last ? " " + A.esc(tr("Last saved to your account: " + last, "آخر حفظ على حسابك: " + last)) : "") + "</div>" +
+      (st.failed && st.failedReason ? '<div class="tiny" style="margin-block-start:8px" dir="ltr">' + A.esc(st.failedReason) + "</div>" : "") +
       (st.carried ? '<div class="tiny" style="margin-block-start:8px">' + A.esc(tr(st.carried + " past result(s) from this device were carried over to your account.",
                                                                         "اتنقل " + st.carried + " نتيجة قديمة من الجهاز ده على حسابك.")) + "</div>" : "") +
-      (st.conflicts ? '<div class="tiny" style="margin-block-start:8px">' + A.esc(tr("This account already held a different copy of: " + st.conflictNames.join(", ") + ". The copy from this device is the one in use; the other was kept.",
-                                                                                    "الحساب ده كان فيه نسخة مختلفة من: " + st.conflictNames.join(", ") + ". النسخة اللي على الجهاز ده هي المستخدمة، والتانية محفوظة.")) + "</div>" : "") +
+      (st.conflicts ? '<div class="tiny" style="margin-block-start:8px">' + A.esc(tr("This device and your account held different settings for: " + st.conflictNames.join(", ") + ". Your account's setting is the one in use, and this device's old value is kept on this device.",
+                                                                                    "الجهاز ده وحسابك كان فيهم إعدادات مختلفة لـ: " + st.conflictNames.join(", ") + ". إعداد حسابك هو المستخدم، وقيمة الجهاز القديمة محفوظة على الجهاز ده.")) + "</div>" : "") +
       busyLine +
       (resultLine ? '<div class="tiny" style="margin-block-start:8px" dir="auto">' + A.esc(resultLine) + "</div>" : "") +
-      '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
-        '<button class="btn btn-sm" data-act="sync:now"' + (st.busy ? " disabled" : "") + ">" +
-        tr(st.busy ? "Sending…" : "Send now", st.busy ? "بيترفع…" : "ارفع دلوقتي") + "</button>" +
+      /* the normal path needs no button: a device converges on its own. It is
+         here only for the case where something is stuck and he wants to push */
+      ((st.busy || st.failed || st.pending)
+        ? '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
+            '<button class="btn btn-sm" data-act="sync:now"' + (st.busy ? " disabled" : "") + ">" +
+            tr(st.busy ? "Sending…" : "Try again now", st.busy ? "بيترفع…" : "جرّب ترفع دلوقتي") + "</button>" +
+          "</div>"
+        : "") +
       "</div></div>";
   };
 
