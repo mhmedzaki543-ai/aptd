@@ -21,6 +21,10 @@ window.Sync = (function () {
   var PER_ATTEMPT = 40;         /* what one attempt carries before it rests and continues */
   var BANK_ATTEMPT_MS = 60000;  /* the longest one attempt may take, so the card never sits silent */
   var bankProgress = { done: 0, total: 0 };
+  /* what the account last said, per item, so a settled item is not sent again */
+  var remoteSeen = {};
+  /* true while this file is writing to the device itself */
+  var quietWrite = false;
   /* a refusal is terminal until something changes: the retries back off, so
      the card cannot sit there pulsing at a wall that will not move */
   var BACKOFF = [60000, 300000, 900000, 3600000];
@@ -94,9 +98,12 @@ window.Sync = (function () {
     var it = item(name);
     if (!it || payload == null) return false;
     try {
+      /* writing down what the account already holds is not a change that has
+         to go back up: it must not mark the item pending again */
+      quietWrite = true;
       localStorage.setItem(it.key, it.kind === "json" ? JSON.stringify(payload) : String(payload));
       return true;
-    } catch (e) { return false; }
+    } catch (e) { return false; } finally { quietWrite = false; }
   }
 
   function adapter() {
@@ -128,8 +135,15 @@ window.Sync = (function () {
     }
     var payload = readLocal(name);
     if (payload == null) { mark(name, "empty"); return Promise.resolve({ name: name, empty: true }); }
+    if (remoteSeen.hasOwnProperty(name) && JSON.stringify(remoteSeen[name]) === JSON.stringify(payload)) {
+      /* the account already holds exactly this: there is nothing to send, and
+         sending it again is how a settled item kept re-sending itself */
+      mark(name, "synced");
+      return Promise.resolve({ name: name, same: true, pushed: false });
+    }
     mark(name, "pending");
     return adapter().save(name, payload).then(function () {
+      remoteSeen[name] = payload;
       mark(name, "synced");
       return { name: name, pushed: true };
     }).catch(function (e) {
@@ -328,6 +342,9 @@ window.Sync = (function () {
   function recordConflict(name, remotePayload) {
     var all = [];
     try { all = JSON.parse(localStorage.getItem(CONFLICT_KEY) || "[]") || []; } catch (e) { all = []; }
+    /* an item is named once, however many passes it took to settle: five lines
+       of the same name read as five broken things */
+    all = all.filter(function (c) { return c && c.name !== name; });
     all.unshift({ name: name, at: Date.now(), payload: remotePayload });
     try { localStorage.setItem(CONFLICT_KEY, JSON.stringify(all.slice(0, 6))); } catch (e) {}
   }
@@ -583,6 +600,7 @@ window.Sync = (function () {
       });
       return adapter().load(n).then(function (doc) {
         var rp = doc && doc.payload != null ? doc.payload : null;
+        remoteSeen[n] = rp;
         var lp = readLocal(n);
         if (rp != null && lp == null) {
           if (n === "sources") return { name: n, skippedSource: true };
@@ -686,7 +704,7 @@ window.Sync = (function () {
       var origSet = proto.setItem, origRemove = proto.removeItem;
       proto.setItem = function (k, v) {
         var r = origSet.apply(this, arguments);
-        try { if (this === window.localStorage) touch(String(k)); } catch (e) {}
+        try { if (this === window.localStorage && !quietWrite) touch(String(k)); } catch (e) {}
         return r;
       };
       proto.removeItem = function (k) {
