@@ -54,7 +54,14 @@ window.Gemini = (function () {
       cloudKeyOwner = uid;
       try { localStorage.removeItem(LS_KEY); } catch (e) {}
       if (window.Store && Store.setProfile) {
-        try { Store.setProfile(uid, { geminiKey: v }); } catch (e) {}
+        try {
+          var w = Store.setProfile(uid, { geminiKey: v });
+          if (w && w.then) {
+            w.then(function () { lastKeyError = ""; }).catch(function (e) {
+              lastKeyError = (e && e.message) || "the account refused the key";
+            });
+          }
+        } catch (e) { lastKeyError = (e && e.message) || "the account refused the key"; }
       }
       return;
     }
@@ -63,6 +70,18 @@ window.Gemini = (function () {
     try { localStorage.setItem(LS_KEY, v); } catch (e) {}
   }
   function hasKey() { return !!key(); }
+  /* a failed save to the account must not look like a saved key */
+  var lastKeyError = "";
+  function keySaveError() { return lastKeyError; }
+  /* the key the old, browser-only build left behind on this device */
+  function browserKey() { try { return localStorage.getItem(LS_KEY) || ""; } catch (e) { return ""; } }
+  function adoptBrowserKey() {
+    var k = browserKey();
+    if (!k) return Promise.resolve(false);
+    setKey(k);
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    return Promise.resolve(true);
+  }
   function hydrateKey() {
     var uid = signedUid();
     if (!cloudOn() || !uid || !window.Store || !Store.getProfile) return Promise.resolve(false);
@@ -1393,6 +1412,7 @@ window.Gemini = (function () {
   return {
     MODELS: MODELS,
     key: key, setKey: setKey, hasKey: hasKey, hydrateKey: hydrateKey,
+    browserKey: browserKey, adoptBrowserKey: adoptBrowserKey, keySaveError: keySaveError,
     model: model, setModel: setModel, modelFor: modelFor, levelCheck: levelCheck, STRONG_MODEL: STRONG_MODEL,
     test: test, extract: extract, chunks: chunks,
     styleGuide: styleGuide, valid: valid, formatCheck: formatCheck, isExemplar: isExemplar, run: run,

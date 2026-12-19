@@ -130,22 +130,33 @@ window.Sync = (function () {
     return out;
   }
 
+  /* what the last attempt did, in numbers the card can print: a button that
+     says "send now" has to say what happened when it was pressed */
+  var lastFlush = null;
+  function note(rec) { lastFlush = rec; return rec; }
+  function isBusy() { return running; }
+
   function flush() {
-    if (running) return Promise.resolve({ busy: true });
+    if (running) return Promise.resolve(note({ at: Date.now(), alreadyRunning: true }));
     if (!canSync()) {
       /* nothing to do in local mode: the device is the only copy */
-      return Promise.resolve({ local: true });
+      return Promise.resolve(note({ at: Date.now(), local: true }));
     }
     running = true;
     var names = dirtyNames();
     if (names.indexOf("bank") >= 0 && names.indexOf("sources") < 0) names.push("sources");
-    if (!names.length) { running = false; return Promise.resolve({ nothing: true }); }
+    if (!names.length) { running = false; return Promise.resolve(note({ at: Date.now(), nothing: true, sent: 0, failed: 0 })); }
     return Promise.all(names.map(pushOne)).then(function (res) {
       running = false;
-      return { results: res };
+      var sent = res.filter(function (r) { return r && r.pushed; }).length;
+      var fails = res.filter(function (r) { return r && r.failed; });
+      return note({
+        at: Date.now(), asked: names.length, sent: sent, failed: fails.length,
+        errors: fails.map(function (r) { return r.name + ": " + (r.error || "refused"); })
+      });
     }).catch(function (e) {
       running = false;
-      return { error: (e && e.message) || String(e) };
+      return note({ at: Date.now(), error: (e && e.message) || String(e) });
     });
   }
 
@@ -301,7 +312,9 @@ window.Sync = (function () {
       failed: failed,
       lastAt: lastAt,
       conflicts: conflicts.length,
-      conflictNames: conflicts.map(function (c) { return c.name; })
+      conflictNames: conflicts.map(function (c) { return c.name; }),
+      busy: running,
+      lastFlush: lastFlush
     };
   }
 
@@ -347,7 +360,7 @@ window.Sync = (function () {
     onSignIn: onSignIn,
     carryResults: carryResults,
     localResults: localResults,
-    status: status,
+    status: status, isBusy: isBusy, lastFlush: function () { return lastFlush; },
     /* tests only */
     _forceMode: function (m, user) { forced = m || null; forcedUser = !!user; },
     _setRemote: function (r) { remote = r || null; },

@@ -72,6 +72,24 @@
         "</div>";
     }
     var last = st.lastAt ? new Date(st.lastAt).toLocaleString(s.lang === "ar" ? "ar" : "en") : "";
+    /* the button has to say what it is doing, and what it did: a card that
+       looks the same before and after a press tells him nothing */
+    var lf = st.lastFlush || null;
+    var busyLine = st.busy
+      ? '<div class="tiny" style="margin-block-start:8px"><b>' +
+        A.esc(tr("Sending now… " + (st.pending ? st.pending + " item(s) left to send." : "finishing up."),
+                 "بيترفع دلوقتي… " + (st.pending ? "فاضل " + st.pending + " حاجة." : "بيخلص."))) + "</b></div>"
+      : "";
+    var resultLine = "";
+    if (!st.busy && lf) {
+      if (lf.error) resultLine = tr("The last attempt stopped: " + lf.error, "آخر محاولة وقفت: " + lf.error);
+      else if (lf.local) resultLine = tr("This device is not signed in, so nothing was sent.", "الجهاز مش داخل بحساب، فمفيش حاجة اترفعت.");
+      else if (lf.alreadyRunning) resultLine = tr("A send was already running; this press did nothing new.", "كان فيه رفع شغال بالفعل؛ الضغطة دي ما عملتش حاجة جديدة.");
+      else if (lf.nothing) resultLine = tr("Nothing was waiting to be sent.", "مفيش حاجة كانت مستنية تترفع.");
+      else if (lf.failed) resultLine = tr("Sent " + lf.sent + " of " + lf.asked + "; " + lf.failed + " was refused: " + (lf.errors || []).join(" · "),
+                                          "اترفع " + lf.sent + " من " + lf.asked + "؛ و" + lf.failed + " اترفضوا: " + (lf.errors || []).join(" · "));
+      else resultLine = tr("Sent " + lf.sent + " item(s) to your account.", "اترفع " + lf.sent + " حاجة على حسابك.");
+    }
     var line = !st.signedIn
       ? tr("Sign in to carry your data with your account.", "سجّل دخولك عشان بياناتك تمشي مع حسابك.")
       : st.failed
@@ -86,8 +104,11 @@
                                                                         "اتنقل " + st.carried + " نتيجة قديمة من الجهاز ده على حسابك.")) + "</div>" : "") +
       (st.conflicts ? '<div class="tiny" style="margin-block-start:8px">' + A.esc(tr("This account already held a different copy of: " + st.conflictNames.join(", ") + ". The copy from this device is the one in use; the other was kept.",
                                                                                     "الحساب ده كان فيه نسخة مختلفة من: " + st.conflictNames.join(", ") + ". النسخة اللي على الجهاز ده هي المستخدمة، والتانية محفوظة.")) + "</div>" : "") +
+      busyLine +
+      (resultLine ? '<div class="tiny" style="margin-block-start:8px" dir="auto">' + A.esc(resultLine) + "</div>" : "") +
       '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
-        '<button class="btn btn-sm" data-act="sync:now">' + tr("Send now", "ارفع دلوقتي") + "</button>" +
+        '<button class="btn btn-sm" data-act="sync:now"' + (st.busy ? " disabled" : "") + ">" +
+        tr(st.busy ? "Sending…" : "Send now", st.busy ? "بيترفع…" : "ارفع دلوقتي") + "</button>" +
       "</div></div>";
   };
 
@@ -130,6 +151,9 @@
           : "") +
         (window.Shared && Shared.isAdmin && Shared.isAdmin() ? A.bookCentreCard() : "") +
         A.geminiCard() +
+        /* the backup belongs with his own data, and a member has no Settings to
+           find it in: here it is on the screen he actually has */
+        A.backupCard() +
         '<div class="card"><div class="card-title">' + tr("Your sources", "مصادرك") + "</div>" +
           '<div class="card-sub">' + tr("The coach's published book is fixed: it cannot be removed or replaced. Anything you upload is yours to remove.",
                                         "كتاب المدرب ثابت: ماينفعش يتمسح أو يتبدل. أي حاجة ترفعها انت تقدر تمسحها.") + "</div>" +
@@ -273,9 +297,25 @@
     var has = window.Gemini && Gemini.hasKey();
     return '<div class="card"><div class="row-wrap" style="justify-content:space-between;gap:10px">' +
       '<div><div class="card-title">' + tr("Gemini key", "مفتاح Gemini") + "</div>" +
-      '<div class="card-sub">' + tr("Questions are generated with your own Gemini key. It is kept in this browser only, never in the site's files and never sent anywhere except Google's API.",
-                                    "الأسئلة بتتولّد بمفتاح Gemini بتاعك. المفتاح بيتخزن في المتصفح ده بس، مش في ملفات الموقع ومش بيتبعت لأي مكان غير واجهة جوجل.") + "</div></div>" +
+      '<div class="card-sub">' + tr("Questions are generated with your own Gemini key. Signed in, it is kept in your own account and follows you to your other devices; signed out, it stays in this browser. It is never in the site's files and never sent anywhere except Google's API.",
+                                    "الأسئلة بتتولّد بمفتاح Gemini بتاعك. وانت داخل بحساب، المفتاح بيتحفظ في حسابك وبيمشي معاك على أجهزتك التانية؛ ووانت مش داخل، بيفضل في المتصفح ده. مش في ملفات الموقع ومش بيتبعت لأي مكان غير واجهة جوجل.") + "</div></div>" +
       '<span class="badge ' + (has ? "ok" : "warn") + '">' + (has ? tr("key saved", "المفتاح محفوظ") : tr("no key yet", "لسه مفيش مفتاح")) + "</span></div>" +
+      (function () {
+        var cloud = false, uid = false;
+        try { cloud = !!(window.Store && Store.mode && Store.mode() === "firebase"); uid = !!(window.Store && Store.currentUser && Store.currentUser()); } catch (e) {}
+        var old = (window.Gemini && Gemini.browserKey) ? Gemini.browserKey() : "";
+        if (!cloud || !uid || has || !old) return "";
+        return '<div class="one-key" style="margin-block-start:10px"><div class="tiny">' +
+          tr("A key from before is still saved in this browser. Move it to your account and you will not need it again on any device.",
+             "في مفتاح متحفظ على المتصفح ده من قبل. انقله على حسابك ومش هتحتاجه تاني على أي جهاز.") + "</div>" +
+          '<div class="row" style="margin-block-start:8px"><button class="btn btn-sm btn-primary" data-act="gem:adopt">' +
+          tr("Move it to my account", "انقله على حسابي") + "</button></div></div>";
+      })() +
+      (window.Gemini && Gemini.keySaveError && Gemini.keySaveError()
+        ? '<div class="tiny" style="color:var(--bad);margin-block-start:8px">' +
+          A.esc(tr("The account refused the key: " + Gemini.keySaveError() + ". It stays in this browser until the account accepts it.",
+                   "الحساب رفض المفتاح: " + Gemini.keySaveError() + ". هيفضل في المتصفح ده لحد ما الحساب يقبله.")) + "</div>"
+        : "") +
       '<div class="grid cols-2" style="margin-block-start:12px;gap:10px">' +
         '<div class="field"><label for="gk">' + tr("API key", "مفتاح الـ API") + "</label>" +
           '<input class="input" id="gk" type="password" autocomplete="off" spellcheck="false" dir="ltr" placeholder="AIza...">' +
@@ -448,7 +488,11 @@
       return;
     }
     if (p[0] === "sync" && p[1] === "now" && window.Sync) {
-      Sync.flush().then(function () { A.render(); });
+      /* paint the working state first: the press must show something at once,
+         then the same card reports what the attempt actually did */
+      var pr = Sync.flush();
+      A.render();
+      Promise.resolve(pr).then(function () { A.render(); }).catch(function () { A.render(); });
       return;
     }
     if (p[0] === "bk") {
@@ -520,8 +564,19 @@
       var k = (document.getElementById("gk") || {}).value || "";
       var m = (document.getElementById("gm") || {}).value || "";
       Gemini.setKey(k); if (m) Gemini.setModel(m);
-      A.toast(tr("Saved in this browser.", "اتحفظ في المتصفح ده."));
+      var cloudNow = false, uidNow = false;
+      try { cloudNow = !!(window.Store && Store.mode && Store.mode() === "firebase"); uidNow = !!(window.Store && Store.currentUser && Store.currentUser()); } catch (e) {}
+      A.toast(cloudNow && uidNow
+        ? tr("Saved in your account.", "اتحفظ على حسابك.")
+        : tr("Saved in this browser.", "اتحفظ في المتصفح ده."));
       A.render(); return;
+    }
+    if (p[1] === "adopt") {
+      Promise.resolve(Gemini.adoptBrowserKey()).then(function (ok) {
+        A.toast(ok ? tr("Moved to your account.", "اتنقل على حسابك.") : tr("Nothing to move.", "مفيش حاجة تتنقل."));
+        A.render();
+      });
+      return;
     }
     if (p[1] === "clear") { Gemini.setKey(""); A.toast(tr("Key removed.", "المفتاح اتمسح.")); A.render(); return; }
     if (p[1] === "test") {
