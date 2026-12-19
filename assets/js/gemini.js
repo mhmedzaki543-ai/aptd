@@ -1144,7 +1144,14 @@ window.Gemini = (function () {
       /* job.avoid is only what fits in the prompt (capped for tokens);
          job.avoidAll is every saved stem for this file, which costs nothing
          because the comparison happens here, not in the model */
-      /* no similarity screen: one from an earlier run is not compared against */
+      /* The local duplicate check stays, and it costs nothing: a question
+         already in his library, or already in this run, is filtered out here on
+         the device, with no request and no second ask. That is the one thing he
+         asked to keep - good questions, not repeated. */
+      var near = (job.avoidAll || job.avoid || []).concat(job.keptStems || []).some(function (x) {
+        return similarity(x, q.stem) >= SIMILAR;
+      });
+      if (near) { job.stats.dupes++; return { kind: "dup" }; }
       /* the level gate: only on the hard and medium share of a run */
       var lvl = level || "easy";
       /* no item is ever stored with a level that is not hard, medium or easy.

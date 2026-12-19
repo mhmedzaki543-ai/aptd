@@ -782,12 +782,10 @@ function check(name, cond, extra) {
     var second = bodies[1] || '';
     return {calls:calls, harder:/repeated questions that already exist/.test(second), dupes:App.s.one.dupes||0, kept:(App.s.exam&&App.s.exam.questions.length)||0};
   })()`);
-  /* one request per batch, and nothing is compared against the bank any more:
-     a question that repeats one he already has is simply kept */
-  check("a batch that repeats an existing question is not retried: one request, and the question is kept",
-    retryRun.calls === 1 && retryRun.kept >= 1, retryRun);
-  check("a repeat of a saved question is not counted as a repeat any more",
-    retryRun.dupes === 0 && retryRun.kept >= 1, retryRun);
+  /* the duplicate filter is local and free: the repeat is dropped on the
+     device, and no second request is made for it */
+  check("a question already in his library is filtered out locally, and no second request is made for it",
+    retryRun.calls === 1 && retryRun.kept === 0 && retryRun.dupes >= 1, retryRun);
 
   // --- bilingual source pairs ---
   const pairRun = await evalJs(`(function(){
@@ -1596,8 +1594,8 @@ function check(name, cond, extra) {
   check("the guard warns at 80% and turns red at 95%", guardRun2.at82 === "warn" && guardRun2.at97 === "over", guardRun2);
   check("the prompt list stays capped while the local gate gets the whole bank",
     guardRun2.jobHasAll === true && guardRun2.promptCapped >= 0 && guardRun2.promptCapped <= 40, guardRun2);
-  check("an older saved item is kept now: nothing is compared against the bank",
-    guardRun2.keptOld >= 1, guardRun2);
+  check("a question already in his library is refused by the local duplicate filter, with no request",
+    guardRun2.keptOld === 0, guardRun2);
   check("excerpt order is shuffled, not fixed file order",
     guardRun2.shuffledParts.length > 0 && guardRun2.shuffledParts.join(",") !== "1,2", guardRun2.shuffledParts);
   check("output order is mixed by default", guardRun2.shuffleDefault === true, guardRun2);
