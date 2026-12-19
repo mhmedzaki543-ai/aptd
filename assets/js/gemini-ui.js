@@ -101,6 +101,11 @@
     return '<div class="card"><div class="card-title">' + tr("Your data and your account", "بياناتك وحسابك") + "</div>" +
       '<div class="card-sub">' + A.esc(line) + (last ? " " + A.esc(tr("Last saved to your account: " + last, "آخر حفظ على حسابك: " + last)) : "") + "</div>" +
       (st.failed && st.failedReason ? '<div class="tiny" style="margin-block-start:8px" dir="ltr">' + A.esc(st.failedReason) + "</div>" : "") +
+      (st.backingOff ? '<div class="tiny" style="margin-block-start:8px">' + A.esc(st.backoffKind === "rules"
+        ? tr("Your account refused these saves. Nothing is lost: they stay on this device. The next automatic try is in " + Math.max(1, Math.round((st.nextTryAt - Date.now()) / 60000)) + " minute(s), and any change to your account settings starts it at once.",
+             "حسابك رفض الحفظ. مفيش حاجة ضاعت: كله على الجهاز ده. المحاولة الجاية بعد " + Math.max(1, Math.round((st.nextTryAt - Date.now()) / 60000)) + " دقيقة، وأي تغيير في إعدادات حسابك هيبدأ المحاولة فورًا.")
+        : tr("The account did not answer. The next automatic try is in " + Math.max(1, Math.round((st.nextTryAt - Date.now()) / 60000)) + " minute(s).",
+             "الحساب ماردّش. المحاولة الجاية بعد " + Math.max(1, Math.round((st.nextTryAt - Date.now()) / 60000)) + " دقيقة.")) + "</div>" : "") +
       (st.carried ? '<div class="tiny" style="margin-block-start:8px">' + A.esc(tr(st.carried + " past result(s) from this device were carried over to your account.",
                                                                         "اتنقل " + st.carried + " نتيجة قديمة من الجهاز ده على حسابك.")) + "</div>" : "") +
       (st.conflicts ? '<div class="tiny" style="margin-block-start:8px">' + A.esc(tr("This device and your account held different settings for: " + st.conflictNames.join(", ") + ". Your account's setting is the one in use, and this device's old value is kept on this device.",

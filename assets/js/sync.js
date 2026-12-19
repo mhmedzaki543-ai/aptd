@@ -16,6 +16,10 @@ window.Sync = (function () {
   var CONFLICT_KEY = "aptd.sync.conflict.v1";
   var PAUSE = 800;              /* let a burst of saves settle before sending */
   var RETRY = 30000;            /* and try a failed one again this often */
+  var WRITE_TIMEOUT = 12000;    /* a write that has not answered by now is not going to */
+  /* a refusal is terminal until something changes: the retries back off, so
+     the card cannot sit there pulsing at a wall that will not move */
+  var BACKOFF = [60000, 300000, 900000, 3600000];
 
   /* the local keys that follow the account, one document each */
   var ITEMS = [
@@ -145,6 +149,47 @@ window.Sync = (function () {
   function note(rec) { lastFlush = rec; return rec; }
   function isBusy() { return running; }
 
+  /* the backoff: zero means normal, and it climbs one step per refusal */
+  var backoff = { step: 0, until: 0, reason: "", kind: "" };
+  function refusedKind(err) {
+    var t = String((err && (err.message || err.code || err)) || "");
+    if (/permission|insufficient|denied|unauthor/i.test(t)) return "rules";
+    if (/quota|deadline|unavailable|network|offline|timeout/i.test(t)) return "network";
+    return "other";
+  }
+  function slowDown(err) {
+    var kind = refusedKind(err);
+    var ms = BACKOFF[Math.min(backoff.step, BACKOFF.length - 1)];
+    backoff.step = Math.min(backoff.step + 1, BACKOFF.length - 1);
+    backoff.until = Date.now() + ms;
+    backoff.reason = String((err && (err.message || err)) || "");
+    backoff.kind = kind;
+    return ms;
+  }
+  function resetBackoff() { backoff.step = 0; backoff.until = 0; backoff.reason = ""; backoff.kind = ""; }
+  function backingOff() { return backoff.until > Date.now(); }
+
+  /* nothing waits forever: a promise that has not settled by the deadline is
+     treated as a refusal, so the card always comes back to rest */
+  function within(p, ms, label) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var t = setTimeout(function () {
+        if (done) return;
+        done = true;
+        resolve({ name: label, failed: true, error: "the account did not answer in " + Math.round(ms / 1000) + "s" });
+      }, ms);
+      Promise.resolve(p).then(function (v) {
+        if (done) return;
+        done = true; clearTimeout(t); resolve(v);
+      }, function (e) {
+        if (done) return;
+        done = true; clearTimeout(t);
+        resolve({ name: label, failed: true, error: (e && e.message) || String(e) });
+      });
+    });
+  }
+
   function flush() {
     if (running) return Promise.resolve(note({ at: Date.now(), alreadyRunning: true }));
     if (!canSync()) {
@@ -155,24 +200,36 @@ window.Sync = (function () {
     var names = dirtyNames();
     if (names.indexOf("bank") >= 0 && names.indexOf("sources") < 0) names.push("sources");
     if (!names.length) { running = false; return Promise.resolve(note({ at: Date.now(), nothing: true, sent: 0, failed: 0 })); }
-    return Promise.all(names.map(pushOne)).then(function (res) {
+    return Promise.all(names.map(function (n) { return within(pushOne(n), WRITE_TIMEOUT, n); })).then(function (res) {
       running = false;
       var sent = res.filter(function (r) { return r && r.pushed; }).length;
       var fails = res.filter(function (r) { return r && r.failed; });
+      if (fails.length) {
+        /* a write that timed out is a failure like any other: the item says so,
+           and the card prints the reason instead of going quiet */
+        fails.forEach(function (r) { if (r.name) mark(r.name, "failed", r.error || "refused"); });
+        var ms = slowDown(fails[0].error);
+        return note({
+          at: Date.now(), asked: names.length, sent: sent, failed: fails.length,
+          nextTryAt: Date.now() + ms, backoffMs: ms, kind: backoff.kind,
+          errors: fails.map(function (r) { return r.name + ": " + (r.error || "refused"); })
+        });
+      }
+      resetBackoff();
       return note({
-        at: Date.now(), asked: names.length, sent: sent, failed: fails.length,
-        errors: fails.map(function (r) { return r.name + ": " + (r.error || "refused"); })
+        at: Date.now(), asked: names.length, sent: sent, failed: 0, errors: []
       });
     }).catch(function (e) {
       running = false;
-      return note({ at: Date.now(), error: (e && e.message) || String(e) });
+      var ms = slowDown(e);
+      return note({ at: Date.now(), error: (e && e.message) || String(e), nextTryAt: Date.now() + ms, backoffMs: ms, kind: backoff.kind });
     });
   }
 
   function schedule() {
     if (!canSync()) return;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(function () { timer = null; flush(); }, PAUSE);
+    timer = setTimeout(function () { timer = null; if (backingOff()) return; flush(); }, PAUSE);
   }
 
   /* a save landed on this device: note it, and send it when we can */
@@ -182,6 +239,9 @@ window.Sync = (function () {
     if (!canSync()) { mark(it.name, mode() === "firebase" ? "pending" : "local"); return; }
     mark(it.name, "pending");
     if (it.name === "bank") mark("sources", "pending");
+    /* while the account is refusing, the save is recorded as pending and the
+       card says so; it does not start another attempt that would fail again */
+    if (backingOff()) return;
     schedule();
   }
 
@@ -445,6 +505,9 @@ window.Sync = (function () {
 
   function onSignIn() {
     if (!canSync()) return Promise.resolve({ skipped: true });
+    /* a sign-in is a change: it deserves one honest attempt, not a wait left
+       over from a refusal before it */
+    resetBackoff();
     var uid0 = uidNow(), tag = ownerTag();
     if (tag && uid0 && tag !== uid0) {
       /* this browser still holds another account's data: take nothing from it
@@ -457,7 +520,7 @@ window.Sync = (function () {
     if (uid0) setOwner(uid0);
     var names = ITEMS.map(function (i) { return i.name; }).concat(["sources"]);
     return Promise.all(names.map(function (n) {
-      if (n === "bank") return convergeBank(uid0).catch(function (e) {
+      if (n === "bank") return within(convergeBank(uid0), WRITE_TIMEOUT * 3, "bank").catch(function (e) {
         mark("bank", "failed", (e && e.message) || e);
         return { name: "bank", failed: true, error: (e && e.message) || String(e) };
       });
@@ -497,6 +560,10 @@ window.Sync = (function () {
         return { name: n, failed: true, error: (e && e.message) || String(e) };
       });
     })).then(function (res) {
+      /* a refusal during the sign-in is the same wall as a refusal during a
+         flush: it earns the same wait, so nothing retries it on a loop */
+      var failedNow = res.filter(function (r) { return r && r.failed; });
+      if (failedNow.length) slowDown(failedNow[0].error);
       var out = { items: res };
       out.pushed = res.filter(function (r) { return r.pushed; }).length;
       out.pulled = res.filter(function (r) { return r.pulled; }).length;
@@ -544,6 +611,9 @@ window.Sync = (function () {
       conflicts: conflicts.length,
       conflictNames: conflicts.map(function (c) { return c.name; }),
       busy: running,
+      backingOff: backingOff(),
+      nextTryAt: backoff.until || 0,
+      backoffKind: backoff.kind,
       lastFlush: lastFlush
     };
   }
@@ -575,6 +645,7 @@ window.Sync = (function () {
       window.addEventListener("online", function () { if (canSync()) onSignIn(); });
       setInterval(function () {
         if (!canSync()) return;
+        if (backingOff()) return;
         if (dirtyNames().length) flush();
       }, RETRY);
     } catch (e) {}
@@ -588,7 +659,7 @@ window.Sync = (function () {
     signedIn: signedIn,
     readLocal: readLocal,
     touch: touch,
-    flush: flush,
+    flush: function () { resetBackoff(); return flush(); },
     onSignIn: onSignIn,
     carryResults: carryResults,
     localResults: localResults,
