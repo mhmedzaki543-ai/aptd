@@ -683,6 +683,37 @@ window.Store = (function () {
     },
 
     /* ---------------- firebase profile helpers ---------------- */
+    /* ------------------------------------------------------------ the line
+       Is the Firebase backend reachable from this network at all? A request
+       that comes back with any HTTP answer proves the path is open; a network
+       error or a timeout proves it is blocked. The card needs this to tell
+       "your account refused" from "this network cannot reach Firebase", which
+       are two different problems with two different answers. */
+    reach: function () {
+      if (mode !== "firebase") return Promise.resolve(true);
+      var id = (CFG && CFG.firebase && CFG.firebase.projectId) || "";
+      var key = (CFG && CFG.firebase && CFG.firebase.apiKey) || "";
+      if (!id || !key) return Promise.resolve(true);
+      var url = "https://firestore.googleapis.com/v1/projects/" + id +
+        "/databases/(default)/documents?key=" + encodeURIComponent(key) + "&pageSize=1";
+      var ctrl = null, stop = null;
+      try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
+      var opts = { method: "GET", cache: "no-store" };
+      if (ctrl) { opts.signal = ctrl.signal; stop = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 4000); }
+      var p = fetch(url, opts).then(function () { return true; }).catch(function () { return false; });
+      var guard = new Promise(function (res) { setTimeout(function () { res(false); }, 4500); });
+      return Promise.race([p, guard]).then(function (ok) {
+        if (stop) clearTimeout(stop);
+        return !!ok;
+      });
+    },
+    /* the SDK can be told to try the network again instead of waiting for its
+       own retry clock, which is what a button press should do */
+    reconnect: function () {
+      if (mode !== "firebase" || !fb || !fb.dbMod || !fb.dbMod.enableNetwork) return false;
+      try { fb.dbMod.enableNetwork(fb.db).catch(function () {}); return true; } catch (e) { return false; }
+    },
+
     /* ---------------------------------------------------------- questions
        One document per question, keyed by the id derived from the question's
        own text, plus a small index. A bank of a few hundred questions is far

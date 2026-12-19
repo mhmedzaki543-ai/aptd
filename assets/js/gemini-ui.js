@@ -101,7 +101,10 @@
     return '<div class="card"><div class="card-title">' + tr("Your data and your account", "بياناتك وحسابك") + "</div>" +
       '<div class="card-sub">' + A.esc(line) + (last ? " " + A.esc(tr("Last saved to your account: " + last, "آخر حفظ على حسابك: " + last)) : "") + "</div>" +
       (st.failed && st.failedReason ? '<div class="tiny" style="margin-block-start:8px" dir="ltr">' + A.esc(st.failedReason) + "</div>" : "") +
-      (st.backingOff ? '<div class="tiny" style="margin-block-start:8px">' + A.esc(st.backoffKind === "rules"
+      (st.backingOff ? '<div class="tiny" style="margin-block-start:8px">' + A.esc(st.backoffKind === "offline"
+        ? tr("This network cannot reach Firebase right now, so the saves are waiting on this device. Nothing is lost. The next automatic try is in " + Math.max(1, Math.round((st.nextTryAt - Date.now()) / 60000)) + " minute(s), and pressing the button tries again at once.",
+             "الشبكة اللي انت عليها مش واصلة لـ Firebase دلوقتي، فالحفظ مستني على الجهاز ده. مفيش حاجة ضاعت. المحاولة الجاية بعد " + Math.max(1, Math.round((st.nextTryAt - Date.now()) / 60000)) + " دقيقة، والزرار بيجرب تاني فورًا.")
+        : st.backoffKind === "rules"
         ? tr("Your account refused these saves. Nothing is lost: they stay on this device. The next automatic try is in " + Math.max(1, Math.round((st.nextTryAt - Date.now()) / 60000)) + " minute(s), and any change to your account settings starts it at once.",
              "حسابك رفض الحفظ. مفيش حاجة ضاعت: كله على الجهاز ده. المحاولة الجاية بعد " + Math.max(1, Math.round((st.nextTryAt - Date.now()) / 60000)) + " دقيقة، وأي تغيير في إعدادات حسابك هيبدأ المحاولة فورًا.")
         : tr("The account did not answer. The next automatic try is in " + Math.max(1, Math.round((st.nextTryAt - Date.now()) / 60000)) + " minute(s).",

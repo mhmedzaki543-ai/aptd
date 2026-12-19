@@ -207,12 +207,22 @@ window.Sync = (function () {
       if (fails.length) {
         /* a write that timed out is a failure like any other: the item says so,
            and the card prints the reason instead of going quiet */
-        fails.forEach(function (r) { if (r.name) mark(r.name, "failed", r.error || "refused"); });
+        fails.forEach(function (r) { if (r.name) mark(r.name, "failed", (r.step === "read" ? "reading: " : "writing: ") + (r.error || "refused")); });
         var ms = slowDown(fails[0].error);
-        return note({
-          at: Date.now(), asked: names.length, sent: sent, failed: fails.length,
-          nextTryAt: Date.now() + ms, backoffMs: ms, kind: backoff.kind,
-          errors: fails.map(function (r) { return r.name + ": " + (r.error || "refused"); })
+        var finish = function () {
+          return note({
+            at: Date.now(), asked: names.length, sent: sent, failed: fails.length,
+            nextTryAt: backoff.until, backoffMs: ms, kind: backoff.kind,
+            errors: fails.map(function (r) { return r.name + ": " + (r.error || "refused"); })
+          });
+        };
+        if (refusedKind(fails[0].error) === "rules") { backoff.kind = "rules"; return finish(); }
+        /* silence is not a refusal: ask the network itself before the card
+           blames the account, and wait for the answer so the card is settled
+           by the time this promise resolves */
+        return within(window.Store && Store.reach ? Store.reach() : Promise.resolve(true), 6000, "reach").then(function (ok) {
+          backoff.kind = (ok === true) ? "slow" : "offline";
+          return finish();
         });
       }
       resetBackoff();
@@ -434,11 +444,22 @@ window.Sync = (function () {
     var a = adapter();
     var localPayload = readLocal("bank") || {};
     var localList = flattenBank(localPayload);
+    var readFail = "";
+    function readOr(p, label, fallback) {
+      return within(p, WRITE_TIMEOUT, label).then(function (v) {
+        if (v && v.failed && v.name) { readFail = v.name + ": " + v.error; return fallback; }
+        return v;
+      });
+    }
     return Promise.all([
-      a.loadQuestions ? a.loadQuestions(uid) : Promise.resolve([]),
-      a.loadBankIndex ? a.loadBankIndex(uid) : Promise.resolve(null),
-      a.load ? Promise.resolve(a.load("bank")).catch(function () { return null; }) : Promise.resolve(null)
+      a.loadQuestions ? readOr(a.loadQuestions(uid), "questions", []) : Promise.resolve([]),
+      a.loadBankIndex ? readOr(a.loadBankIndex(uid), "index", null) : Promise.resolve(null),
+      a.load ? readOr(Promise.resolve(a.load("bank")).catch(function () { return null; }), "bank", null) : Promise.resolve(null)
     ]).then(function (res) {
+      if (readFail) {
+        mark("bank", "failed", readFail);
+        return { name: "bank", failed: true, error: readFail, step: "read" };
+      }
       var cloudList = (res[0] || []).map(function (q) { return { id: contentId(q), q: q }; });
       var index = res[1];
       var legacy = res[2] && res[2].payload != null ? res[2].payload : null;
@@ -642,7 +663,11 @@ window.Sync = (function () {
     try {
       /* coming back to a network is the other moment the account and the phone
          have to meet: take what the account holds, give what it lacks */
-      window.addEventListener("online", function () { if (canSync()) onSignIn(); });
+      window.addEventListener("online", function () {
+        if (!canSync()) return;
+        if (Store.reconnect) Store.reconnect();
+        onSignIn();
+      });
       setInterval(function () {
         if (!canSync()) return;
         if (backingOff()) return;
@@ -659,7 +684,12 @@ window.Sync = (function () {
     signedIn: signedIn,
     readLocal: readLocal,
     touch: touch,
-    flush: function () { resetBackoff(); return flush(); },
+    flush: function () {
+      /* a press is the moment to tell the SDK to try the network again */
+      if (window.Store && Store.reconnect) Store.reconnect();
+      resetBackoff();
+      return flush();
+    },
     onSignIn: onSignIn,
     carryResults: carryResults,
     localResults: localResults,
