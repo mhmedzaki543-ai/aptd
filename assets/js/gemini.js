@@ -25,9 +25,60 @@ window.Gemini = (function () {
     { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash — fallback" }
   ];
 
-  function key() { try { return localStorage.getItem(LS_KEY) || ""; } catch (e) { return ""; } }
-  function setKey(k) { try { localStorage.setItem(LS_KEY, String(k || "").trim()); } catch (e) {} }
+  /* The key belongs to the person, not to the device: it is kept on this
+     browser for the run, and mirrored into that account's own document when
+     one is signed in, so signing in on the laptop finds it there instead of
+     asking for it again. It is never put in a shared document, a backup file
+     or a link, and it is only ever sent to the provider it is for. */
+  var KEY_FIELD = "geminiKey";
+  var cloudKey = "", cloudKeyOwner = "";
+  function cloudOn() {
+    try { return !!(window.Store && Store.mode && Store.mode() === "firebase"); } catch (e) { return false; }
+  }
+  function signedUid() {
+    try { var u = Store.currentUser && Store.currentUser(); return u && u.id ? u.id : null; } catch (e) { return null; }
+  }
+  /* signed in: the key belongs to that account and to no other. signed out:
+     it belongs to this browser, as before. A key typed under one account is
+     never handed to the next one that signs in on the same machine. */
+  function key() {
+    var uid = signedUid();
+    if (cloudOn() && uid) return (cloudKeyOwner === uid) ? cloudKey : "";
+    try { return localStorage.getItem(LS_KEY) || ""; } catch (e) { return ""; }
+  }
+  function setKey(k) {
+    var v = String(k || "").trim();
+    var uid = signedUid();
+    if (cloudOn() && uid) {
+      cloudKey = v;
+      cloudKeyOwner = uid;
+      try { localStorage.removeItem(LS_KEY); } catch (e) {}
+      if (window.Store && Store.setProfile) {
+        try { Store.setProfile(uid, { geminiKey: v }); } catch (e) {}
+      }
+      return;
+    }
+    cloudKey = "";
+    cloudKeyOwner = "";
+    try { localStorage.setItem(LS_KEY, v); } catch (e) {}
+  }
   function hasKey() { return !!key(); }
+  function hydrateKey() {
+    var uid = signedUid();
+    if (!cloudOn() || !uid || !window.Store || !Store.getProfile) return Promise.resolve(false);
+    if (cloudKeyOwner === uid && cloudKey) return Promise.resolve(true);
+    return Promise.resolve(Store.getProfile(uid)).then(function (p) {
+      if (p && p[KEY_FIELD]) {
+        cloudKey = String(p[KEY_FIELD]);
+        cloudKeyOwner = uid;
+        try { localStorage.removeItem(LS_KEY); } catch (e) {}
+        return true;
+      }
+      cloudKey = "";
+      cloudKeyOwner = uid;
+      return false;
+    }).catch(function () { return false; });
+  }
   function model() { try { return localStorage.getItem(LS_MODEL) || MODELS[0].id; } catch (e) { return MODELS[0].id; } }
   /* The model is chosen by level, in plain sight: easy items are written by
      the saved (lite) default, medium and hard by the stronger model, with the
@@ -1341,7 +1392,7 @@ window.Gemini = (function () {
 
   return {
     MODELS: MODELS,
-    key: key, setKey: setKey, hasKey: hasKey,
+    key: key, setKey: setKey, hasKey: hasKey, hydrateKey: hydrateKey,
     model: model, setModel: setModel, modelFor: modelFor, levelCheck: levelCheck, STRONG_MODEL: STRONG_MODEL,
     test: test, extract: extract, chunks: chunks,
     styleGuide: styleGuide, valid: valid, formatCheck: formatCheck, isExemplar: isExemplar, run: run,

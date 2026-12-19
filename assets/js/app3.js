@@ -408,7 +408,9 @@
               '<button class="btn btn-primary" type="submit">' + t("chat.send") + "</button>" +
             "</form>"
           : '<div class="chat-nokey"><p class="tiny">' + t("chat.noKey") + "</p>" +
-            '<button class="btn btn-sm" data-act="nav:settings">' + t("chat.addKey") + "</button></div>") +
+            /* the key card is on «حسابي» for everyone, owner and member alike,
+               so the prompt always goes there and never depends on a role */
+            '<button class="btn btn-sm" data-act="nav:account">' + t("chat.addKey") + "</button></div>") +
       "</aside>";
   };
 

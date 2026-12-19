@@ -188,11 +188,13 @@ function check(name, cond, extra) {
   const noKey = await evalJs(`(function(){
     var line = document.querySelector('.one-nokey');
     return {line: !!line, text: (line||{}).textContent || '',
-            toSettings: !!(line && line.querySelector('[data-act="nav:settings"]')),
+            /* the key card lives on «حسابي» for owner and member alike, so the
+               line points there and not at the owner-only Settings screen */
+            toAccount: !!(line && line.querySelector('[data-act="nav:account"]')),
             input: !!document.getElementById('gk')};
   })()`);
-  check("with no key, one small line points at Settings",
-    noKey.line === true && noKey.toSettings === true && noKey.input === false, noKey);
+  check("with no key, one small line points at the account screen, where the key card is",
+    noKey.line === true && noKey.toAccount === true && noKey.input === false, noKey);
   /* the key lives on «My account» now; Settings only points there */
   check("the key field itself lives on My account, and Settings points at it",
     (await evalJs("Gemini.setKey('k'); App.go('settings'); App.render(); var a = !document.getElementById('gk') && !!document.querySelector('[data-act=\"nav:account\"]'); App.go('account'); a && !!document.getElementById('gk')")) === true);
@@ -1750,7 +1752,7 @@ function check(name, cond, extra) {
       name:Backup.fileName()};
 
     /* re-importing his own file must add nothing */
-    var selfPreview = Backup.preview(dump);
+    var selfPreview = await Backup.preview(dump);
 
     /* one genuinely new question plus a near duplicate of an existing one */
     var p2 = JSON.parse(JSON.stringify(dump));
@@ -1758,12 +1760,12 @@ function check(name, cond, extra) {
     p2.bank['book.pdf'].items.push(mk('q9','what is the FIRST principle of talent development'));
     p2.results.push({id:'r2', finishedAt:2, total:10, correct:9});
     p2.settings['aptd.instr.v1'] = 'answer shorter, exam tone';
-    var prev2 = Backup.preview(p2);
+    var prev2 = await Backup.preview(p2);
 
     /* nothing changes until he confirms */
     var beforeApply = JSON.parse(LS('aptd.bank.v2')||'{}')['book.pdf'].items.length;
 
-    var out = Backup.apply(p2);
+    var out = await Backup.apply(p2);
     var afterBank = JSON.parse(LS('aptd.bank.v2')||'{}')['book.pdf'].items;
     var afterRes = JSON.parse(LS('aptd.v1.res.local-user')||'[]');
     var nearDupStored = afterBank.some(function(q){ return q.id === 'q9'; });
@@ -1776,7 +1778,7 @@ function check(name, cond, extra) {
     App.s.backupPending = null;
 
     /* a file that is not a backup is refused rather than merged */
-    var junk = Backup.preview({hello:'world'});
+    var junk = await Backup.preview({hello:'world'});
 
     try { localStorage.setItem('aptd.bank.v2','{}'); } catch(e){}
     return {shape:shape, selfAdd:selfPreview.add, selfSkip:selfPreview.skip,
@@ -2070,6 +2072,11 @@ function check(name, cond, extra) {
     var realUser = App.s.user;
     App.s.user = { name: 'Member', login: 'member@example.com' };
     var shell = App.shell('<div></div>');
+    out.navHits = (function () {
+      var hits = [], i = 0;
+      while ((i = shell.indexOf('nav:settings', i)) >= 0) { hits.push(shell.slice(Math.max(0, i - 200), i + 30)); i += 5; }
+      return hits;
+    })();
     out.memberNav = { settings: shell.indexOf('nav:settings') >= 0, library: shell.indexOf('nav:library') >= 0,
                       account: shell.indexOf('nav:account') >= 0, builder: shell.indexOf('nav:builder') >= 0 };
     App.s.view = 'settings';

@@ -171,7 +171,7 @@
       (hasKey ? "" :
         '<div class="tiny one-nokey">' +
           tr("No Gemini key on this device yet. ", "مفيش مفتاح Gemini على الجهاز ده لسه. ") +
-          '<button class="linkish" data-act="nav:settings">' + tr("Add it in Settings", "ضيفه من الإعدادات") + "</button>" +
+          '<button class="linkish" data-act="nav:account">' + tr("Add it in your account", "ضيفه من حسابك") + "</button>" +
         "</div>") +
 
       '<button class="btn btn-primary btn-lg btn-block" data-act="one:start"' +
@@ -1141,9 +1141,26 @@
       top.map(function (r) { return cards[r.key]; }).join("") +
       STMT_DOMAINS.map(domSection).join("") +
       section(tr("Not tied to a statement", "مش مرتبطة ببيان"), otherBody, other.length, other.length, true);
+    /* which store this device is on, said where he looks first: an empty
+       library on a new device is not lost work, it is a device with its own
+       browser storage, and the line that says so is worth the space */
+    var whereLine = (function () {
+      var cloud = false;
+      try { cloud = !!(window.Store && Store.mode && Store.mode() === "firebase"); } catch (e) {}
+      var n = 0;
+      try { n = (window.Bank && Bank.items) ? Bank.items().length : 0; } catch (e) { n = 0; }
+      if (n > 0) return "";
+      return cloud
+        ? tr("This device is signed in, and its account holds nothing yet. Import a backup from Account to bring your questions over.",
+             "الجهاز ده داخل بحساب، والحساب لسه فيه صفر أسئلة. استورد نسخة احتياطية من «حسابي» وينتقل شغلك هنا.")
+        : tr("This device keeps its own questions in this browser and holds none yet. Account > Backup and restore carries them from another device.",
+             "الجهاز ده بيحفظ أسئلته في المتصفح بتاعه ولسه فيه صفر أسئلة. من «حسابي» > «نسخة احتياطية واسترجاع» تنقل شغلك من جهاز تاني.");
+    })();
     return '<div class="page-head"><div><h1>' + tr("Library", "المكتبة") + "</h1>" +
         '<p>' + tr("Every set you generated, ready to sit. Nothing here is shared with anyone.",
-                   "كل مجموعة ولّدتها، جاهزة تمتحن فيها. مفيش حاجة هنا بتتشارك مع حد.") + "</p></div>" +
+                   "كل مجموعة ولّدتها، جاهزة تمتحن فيها. مفيش حاجة هنا بتتشارك مع حد.") + "</p>" +
+        (whereLine ? '<p class="tiny muted" style="margin-block-start:6px">' + A.esc(whereLine) + "</p>" : "") +
+        "</div>" +
         '<button class="btn btn-primary" data-act="nav:builder">' + A.icon("plus") + " " + tr("New exam", "اختبار جديد") + "</button></div>" +
       setBox(o) +
       /* the outline is always on the page: an empty library still shows all 44

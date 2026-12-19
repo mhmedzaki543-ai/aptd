@@ -20,7 +20,17 @@
   A.backupCard = function () {
     var pending = A.s.backupPending || null;
     var msg = A.s.backupMsg || "";
+    var modeLine = (function () {
+      var cloud = false;
+      try { cloud = !!(window.Store && Store.mode && Store.mode() === "firebase"); } catch (e) {}
+      return cloud
+        ? tr("This device is signed in, so an import also goes to your account and the other devices see it.",
+             "الجهاز ده داخل بحساب، فالاستيراد بيروح على حسابك كمان والأجهزة التانية بتشوفه.")
+        : tr("This device keeps its own copy in this browser. Export here, import on the other device.",
+             "الجهاز ده بيحفظ نسخته في المتصفح. صدّر من هنا واستورد على الجهاز التاني.");
+    })();
     return '<div class="card"><div class="card-title">' + tr("Backup and restore", "نسخة احتياطية واسترجاع") + "</div>" +
+      '<div class="tiny muted" style="margin-block-end:6px">' + A.esc(modeLine) + "</div>" +
       '<div class="card-sub">' + tr("One file with your questions, your instructions, your sources, your settings and your results. Import it on another device to carry everything over. Nothing leaves this browser.",
                                     "ملف واحد فيه أسئلتك وتعليماتك ومصادرك وإعداداتك ونتايجك. استورده على جهاز تاني وينقلك كل حاجة. مفيش حاجة بتطلع من المتصفح ده.") + "</div>" +
       '<div class="row-wrap" style="gap:8px;margin-block-start:12px">' +
@@ -443,24 +453,38 @@
     }
     if (p[0] === "bk") {
       if (p[1] === "export") {
-        var payload = Backup.collect();
+        var grab = (Backup.collectAll ? Backup.collectAll() : Promise.resolve(Backup.collect()));
+        grab.then(function (payload) {
         var blob = new Blob([JSON.stringify(payload, null, 1)], { type: "application/json" });
         var url = URL.createObjectURL(blob);
         var a = document.createElement("a");
         a.href = url; a.download = Backup.fileName(); document.body.appendChild(a); a.click();
         setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1000);
-        A.s.backupMsg = tr("Saved " + Backup.fileName() + " to your downloads.",
-                           "اتحفظ ملف " + Backup.fileName() + " في التنزيلات.");
-        A.render();
+          var n = (payload.questions || []).length;
+          A.s.backupMsg = tr("Saved " + Backup.fileName() + " with " + n + " question(s).",
+                             "اتحفظ ملف " + Backup.fileName() + " وفيه " + n + " سؤال.");
+          A.render();
+        });
+        return;
       }
       if (p[1] === "apply" && A.s.backupPending) {
-        var out = Backup.apply(A.s.backupPending.payload);
+        var pending = A.s.backupPending.payload;
         A.s.backupPending = null;
-        A.s.backupMsg = out.ok
-          ? tr("Added " + out.add + " question(s) and " + out.resultsAdd + " result(s); " + out.skip + " were already here.",
-               "اتضاف " + out.add + " سؤال و" + out.resultsAdd + " نتيجة؛ و" + out.skip + " كانوا موجودين بالفعل.")
-          : tr("That file could not be imported.", "الملف ده مااتسوردش.");
+        A.s.backupMsg = tr("Importing…", "بيستورد…");
         A.render();
+        Promise.resolve(Backup.apply(pending)).then(function (out) {
+          A.s.backupMsg = out && out.ok
+            ? tr("Added " + out.add + " question(s) and " + out.resultsAdd + " result(s); " + out.skip + " were already here." +
+                 (out.cloud ? " " + out.cloud + " also went to your account." : ""),
+                 "اتضاف " + out.add + " سؤال و" + out.resultsAdd + " نتيجة؛ و" + out.skip + " كانوا موجودين بالفعل." +
+                 (out.cloud ? " و" + out.cloud + " اترفعوا على حسابك كمان." : ""))
+            : tr("That file could not be imported.", "الملف ده مااتسوردش.");
+          A.render();
+        }).catch(function () {
+          A.s.backupMsg = tr("That file could not be imported.", "الملف ده مااتسوردش.");
+          A.render();
+        });
+        return;
       }
       if (p[1] === "cancel") { A.s.backupPending = null; A.s.backupMsg = ""; A.render(); }
       return;
@@ -540,11 +564,16 @@
       reader.onload = function () {
         var payload = null;
         try { payload = JSON.parse(String(reader.result || "{}")); } catch (err) { payload = null; }
-        var p = Backup.preview(payload);
-        if (!p.ok) { A.s.backupMsg = tr("That is not a backup file.", "ده مش ملف نسخة احتياطية."); A.s.backupPending = null; A.render(); return; }
-        A.s.backupPending = { payload: payload, add: p.add, skip: p.skip, resultsAdd: p.resultsAdd, settingsChange: p.settingsChange };
-        A.s.backupMsg = "";
-        A.render();
+        Promise.resolve(Backup.preview(payload)).then(function (p) {
+          if (!p || !p.ok) { A.s.backupMsg = tr("That is not a backup file.", "ده مش ملف نسخة احتياطية."); A.s.backupPending = null; A.render(); return; }
+          A.s.backupPending = { payload: payload, add: p.add, skip: p.skip, resultsAdd: p.resultsAdd, settingsChange: p.settingsChange };
+          A.s.backupMsg = "";
+          A.render();
+        }).catch(function () {
+          A.s.backupMsg = tr("That is not a backup file.", "ده مش ملف نسخة احتياطية.");
+          A.s.backupPending = null;
+          A.render();
+        });
       };
       reader.readAsText(bf);
       return;

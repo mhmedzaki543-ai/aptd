@@ -242,6 +242,10 @@ window.App = (function () {
         A.chat.msgs = [{ role: "user", text: t("chat.whatStudy") }, { role: "assistant", text: "• **" + Engine.capName("2.1") + "** (2.1) — " + t("recommend.need", { m: 3, t: 6 }) + "\n  " + t("recommend.ref", { ref: "2.1.A Cognitive science principles" }) }];
       }
         A.s.view = view || "home";
+        /* a signed-in device asks the account for the key once, so nobody
+           retypes it on every device */
+        var hy = (window.Gemini && Gemini.hydrateKey) ? Gemini.hydrateKey() : Promise.resolve(false);
+        hy.then(function (got) { if (got) A.render(); }).catch(function () {});
         A.render();
       });
     });
