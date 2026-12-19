@@ -97,7 +97,21 @@
     var hasKey = window.Gemini && Gemini.hasKey();
     var names = (o.files || []).map(function (f) { return A.esc(nameOf(f)); }).join(" · ");
     var key = Bank.keyOf((o.files || []).map(function (f) { return nameOf(f); }));
-    var saved = (o.files && o.files.length) ? Bank.count(key) : 0;
+    /* the count belongs to the file he last worked with, so it is still there
+       when he comes back to generate from the same file without re-attaching it.
+       It is only ever shown as that file's own count: never on the whole
+       curriculum side, and never while an outline is the chosen source. */
+    var attached = !!(o.files && o.files.length);
+    if (attached) {
+      o.lastKey = key;
+      o.lastName = (o.files || []).map(function (f) { return nameOf(f); }).join(" \u00b7 ");
+    }
+    var outlineChosen = o.kind === "part" && !attached && ((fillState().picks || []).length > 0);
+    var saved = 0, savedOf = "";
+    if (o.kind === "part" && !outlineChosen) {
+      if (attached) { saved = Bank.count(key); savedOf = o.lastName || ""; }
+      else if (o.lastKey) { saved = Bank.count(o.lastKey); savedOf = o.lastName || ""; }
+    }
 
     return '<div class="one-card">' +
       "<h1>" + tr("APTD practice", "تدريب APTD") + "</h1>" +
@@ -167,7 +181,9 @@
 
       (saved > 0
         ? '<div class="one-foot"><span class="one-saved">' +
-            tr(saved + " questions already saved for this source", saved + " سؤال محفوظ للمصدر ده") +
+            (attached
+              ? tr(saved + " questions already saved for this source", saved + " سؤال محفوظ للمصدر ده")
+              : tr(saved + " questions already saved from " + A.esc(savedOf), saved + " سؤال محفوظ من " + A.esc(savedOf))) +
           "</span></div>"
         : "") +
       (msgText(o) ? '<div class="one-msg">' + A.esc(msgText(o)) + "</div>" : "") +
@@ -576,12 +592,6 @@
           (t > 0 ? '<input class="input set-num" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" dir="ltr" value="' +
             t + '" data-bind="setTimeMin" aria-label="' + tr("Minutes", "دقايق") + '" placeholder="' + tr("minutes", "دقايق") + '">' : "")) +
 
-        cell(tr("Difficulty", "الصعوبة"),
-          seg("one:level", [["easy", tr("Easy", "سهل"), o.level === "easy"],
-                            ["medium", tr("Medium", "متوسط"), o.level === "medium"],
-                            ["hard", tr("Hard", "صعب"), o.level === "hard"],
-                            ["mixed", tr("Mixed", "مختلط"), o.level === "mixed" || !o.level]])) +
-
         cell(tr("Order", "الترتيب"),
           seg("one:shuffle", [["on", tr("Shuffled", "عشوائي"), o.shuffle !== false],
                               ["off", tr("In order", "بالترتيب"), o.shuffle === false]])) +
@@ -828,6 +838,13 @@
      never quietly filled from another level */
   function levelPair(short, got, want) {
     if (!short || !short.length) return { en: "", ar: "" };
+    /* no level filter any more: the only shortfall there is, is not enough saved */
+    if (short.length === 1 && short[0].level === "any") {
+      return {
+        en: "Only " + got + " of the " + want + " you asked for: that is every saved question there is.",
+        ar: "فيه " + got + " بس من " + want + " اللي طلبتهم: ده كل المحفوظ."
+      };
+    }
     var en = short.map(function (x) {
       return x.got + " " + ({ hard: "hard", medium: "medium", easy: "easy" }[x.level] || x.level) + " of " + x.want;
     }).join(", ");
@@ -849,6 +866,18 @@
       if (r.kind === "stmt" && picks.indexOf(String(r.code)) >= 0) pool = pool.concat(rowItems(r));
     });
     return pool;
+  }
+  /* overlapping cards can offer the same question twice: dedupe on its own id,
+     or its normalised stem when it has none, before the count is applied */
+  function uniqQuestions(list) {
+    var out = [], seen = {};
+    (list || []).forEach(function (q) {
+      if (!q) return;
+      var k = q.id || (window.Bank && Bank.norm ? Bank.norm(q.stem) : String(q.stem || ''));
+      if (!k || seen[k]) return;
+      seen[k] = 1; out.push(q);
+    });
+    return out;
   }
   function beginFromTicks() {
     var o = one(), f = fillState();
@@ -884,7 +913,7 @@
     var want0 = fresh
       ? Math.max(1, ranN * Math.max(1, f.target || o.count || 10))
       : Math.max(1, o.count || pool.length);
-    var lv = Bank.pickLevel(pool, want0, o.level || "mixed", outLang(o));
+    var lv = Bank.pickLevel(pool, want0, "any", outLang(o));
     if (!lv.items.length) {
       f.note = f.why ? causeLine(f.why, f.whyMsg)
         : tr("The ticked statements hold no questions at this level yet.", "البيانات اللي علّمت عليها مفيهاش أسئلة بالمستوى ده لسه.");
@@ -918,7 +947,7 @@
        per statement then asks for exactly its own share. */
     (function () {
       var picksN = Math.max(1, empties.length), tot = f.target * picksN;
-      var g = { hard: Math.floor(tot * 0.5), medium: Math.floor(tot * 0.3), easy: Math.floor(tot * 0.2) };
+      var g = { hard: Math.floor(tot * 0.6), medium: Math.floor(tot * 0.4), easy: 0 };
       var leftN = tot - g.hard - g.medium - g.easy;
       var rem = [{ k: "hard", r: tot * 0.5 - g.hard }, { k: "medium", r: tot * 0.3 - g.medium }, { k: "easy", r: tot * 0.2 - g.easy }]
         .sort(function (a, b) { return b.r - a.r; });
@@ -1294,7 +1323,7 @@
           o.reused = (o.reused || 0) + Math.min(have, want);
           if (need <= 0) {
             var reuse = Bank.pickExam((function () { var m = {}; g.members.forEach(function (x) { m[x.name] = { all: true }; }); return m; })(),
-                                      want, o.level, outLang(o));
+                                      want, "any", outLang(o));
             all = all.concat(reuse.items || []);
             o.items = all.length;
             paint();
@@ -1308,11 +1337,11 @@
             /* this run's own 50/30/20, so the single mixed request knows what
                to ask for instead of asking one level */
             mixPlan: (function () {
-              var t = Math.max(1, need), out = { hard: Math.floor(t * 0.5), medium: Math.floor(t * 0.3), easy: Math.floor(t * 0.2) };
-              var leftN = t - out.hard - out.medium - out.easy;
-              var rem = [{ k: "hard", r: t * 0.5 - out.hard }, { k: "medium", r: t * 0.3 - out.medium }, { k: "easy", r: t * 0.2 - out.easy }]
+              var t = Math.max(1, need), out = { hard: Math.floor(t * 0.6), medium: Math.floor(t * 0.4), easy: 0 };
+              var leftN = t - out.hard - out.medium;
+              var rem = [{ k: "hard", r: t * 0.6 - out.hard }, { k: "medium", r: t * 0.4 - out.medium }]
                 .sort(function (a, b) { return b.r - a.r; });
-              for (var z = 0; z < leftN; z++) out[rem[z % 3].k]++;
+              for (var z = 0; z < leftN; z++) out[rem[z % 2].k]++;
               return out;
             })(),
             outLang: outLang(o),
@@ -1396,7 +1425,7 @@
             "الاختبار ده استخدم حوالي " + o.tokens.total.toLocaleString() + " توكن (" + o.tokens.requests + " طلب).");
       }
       /* the run wrote a mix; the exam takes only the level it was set to */
-      var lvm = Bank.pickLevel(merged, Math.max(1, o.count || merged.length), o.level || "mixed", outLang(o));
+      var lvm = Bank.pickLevel(merged, Math.max(1, o.count || merged.length), "any", outLang(o));
       if (lvm.items.length) {
         merged = lvm.items;
         var ll = levelPair(lvm.short, lvm.items.length, Math.max(1, o.count || merged.length));
@@ -2318,7 +2347,7 @@
             var m = {};
             (row.kind === "stmt" ? (row.files || []) : [file]).forEach(function (f) { m[f] = { all: true }; });
             return m;
-          })(), want, o.level, outLang(o))
+          })(), want, "any", outLang(o))
         : { items: [] };
       var items = (got && got.items) || [];
       /* the set is his own bank: if the picker's own filters come back empty,
@@ -2351,11 +2380,17 @@
       if (!rows.length) { A.toast(tr("Tick at least one card first.", "علّم على مجموعة واحدة على الأقل.")); return; }
       var pool = [];
       rows.forEach(function (r) { pool = pool.concat(rowItems(r)); });
+      pool = uniqQuestions(pool);
       if (!pool.length) { A.toast(tr("Those cards have no questions yet.", "المجموعات دي مفيش فيها أسئلة لسه.")); return; }
       var want = Math.max(1, o.count || pool.length);
-      var lv = Bank.pickLevel(pool, want, o.level || "mixed", outLang(o));
-      if (!lv.items.length) { A.toast(tr("Those cards hold no questions at this level yet.", "المجموعات دي مفيهاش أسئلة بالمستوى ده لسه.")); return; }
-      A.oneBegin(lv.items, levelLine(lv.short, lv.items.length, want));
+      var lv = Bank.pickLevel(pool, want, "any", outLang(o));
+      var sitting = uniqQuestions(lv.items);
+      if (!sitting.length) { A.toast(tr("Those cards hold no questions at this level yet.", "المجموعات دي مفيهاش أسئلة بالمستوى ده لسه.")); return; }
+      /* the line counts what the exam actually holds, not what the pool offered */
+      A.oneBegin(sitting, sitting.length < want
+        ? tr("You asked for " + want + " and the ticked cards hold " + sitting.length + ".",
+             "طلبت " + want + " والكروت اللي علّمت عليها فيها " + sitting.length + ".")
+        : "");
     }
     if (p[1] === "toggle") {
       o.setSel = o.setSel || {};
@@ -2366,7 +2401,10 @@
     if (p[1] === "startsel") { startSelected(); return; }
     if (p[1] === "test" || p[1] === "open" || p[1] === "go") {
       var held = Math.max(1, row.count || 1);
-      var wantN = Math.max(1, Math.min(o.count || held, held));
+      /* he asked for a number: sit that many if the set has them, and say the
+         shortfall if it does not. Capping it at the set's size quietly turned
+         "10" into whatever the card happened to hold. */
+      var wantN = Math.max(1, o.count || held);
       o.count = wantN;
       beginSet(wantN);
       return;

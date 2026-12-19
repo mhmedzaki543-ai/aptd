@@ -263,6 +263,16 @@ window.Bank = (function () {
     }
     var by = { hard: [], medium: [], easy: [] };
     (pool || []).forEach(function (q) { by[levelOf(q)].push(q); });
+    /* the library has no difficulty choice any more: a saved exam takes the
+       pool as it is, in the order it would have been offered anyway */
+    if (level === "any") {
+      var want = Math.max(0, n);
+      var picked = ordered(pool || []).slice(0, want);
+      var rep = 0; picked.forEach(function (q) { if (q.usedCount > 0) rep++; });
+      /* fewer saved than asked for is said plainly, not passed off as a full set */
+      var shortAll = picked.length < want ? [{ level: "any", want: want, got: picked.length }] : [];
+      return { items: picked, repeated: rep, short: shortAll, have: { hard: by.hard.length, medium: by.medium.length, easy: by.easy.length } };
+    }
     var want = { hard: 0, medium: 0, easy: 0 };
     if (level === "mixed") {
       var rem = [], tot = 0;
@@ -312,7 +322,7 @@ window.Bank = (function () {
     /* the exam level is a real choice: easy takes only easy, medium only
        medium, hard only hard, and mixed takes the three at 50/30/20. A level
        that holds fewer than asked is reported, never topped up from another. */
-    if (level === "easy" || level === "medium" || level === "hard" || level === "mixed") {
+    if (level === "easy" || level === "medium" || level === "hard" || level === "mixed" || level === "any") {
       var lv = pickLevel(pool, n, level, lang);
       return { items: lv.items, repeated: lv.repeated, total: pool.length, offLevel: 0, offLang: 0, levelShort: lv.short, levelHave: lv.have };
     }

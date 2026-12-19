@@ -504,11 +504,19 @@ window.Gemini = (function () {
         "  at the wrong stage or for the wrong cause.\n"),
       "",
       (level === "mixed" && opts.mix
-        ? "DIFFICULTY: one mixed set in this single call — " + opts.mix.hard + " hard, " +
-          opts.mix.medium + " medium, " + opts.mix.easy + " easy.\n" +
+        ? "DIFFICULTY: one set in this single call, all of it above medium — " +
+          opts.mix.hard + " hard" + (opts.mix.medium ? ", " + opts.mix.medium + " upper-medium" : "") + ".\n" +
           "Write each item to its own level, and put that level in the item's own `level` field:\n" +
-          "  \"hard\", \"medium\" or \"easy\".\n" +
-          LEVELS.hard + "\n" + LEVELS.medium + (opts.mix.easy ? "\n" + LEVELS.easy : "")
+          "  \"hard\" or \"medium\". Never easy: no definition-recall item, no option a reader can\n" +
+          "  rule out at a glance.\n" +
+          "MAKE THE ANSWER HARD TO PICK. Two of the four options must be hard to tell apart: the\n" +
+          "one that is right, and one closest alternative that is also a real, defensible action.\n" +
+          "Separate those two only by a concrete condition in the situation itself - the timing,\n" +
+          "the order of steps, the priority, or the constraint that is actually binding - so the\n" +
+          "right one is uniquely right for this situation and the close one fails on that one\n" +
+          "condition. The other two are credible too and close to the question, not unrelated and\n" +
+          "not obviously wrong. No giveaway words, no option a reader can rule out at a glance.\n" +
+          LEVELS.hard + "\n" + LEVELS.medium
         : (LEVELS[level] || LEVELS.medium)),
       trapRule(level === "mixed" ? "hard" : level),
       "",
@@ -855,7 +863,7 @@ window.Gemini = (function () {
       medium: Math.max(0, +job.mixPlan.medium || 0),
       easy: Math.max(0, +job.mixPlan.easy || 0)
     } : (function () {
-      var tot = Math.max(1, job.count || 10), w = { hard: 0.5, medium: 0.3, easy: 0.2 };
+      var tot = Math.max(1, job.count || 10), w = { hard: 0.6, medium: 0.4, easy: 0 };
       var out = { hard: 0, medium: 0, easy: 0 }, rem = [];
       Object.keys(w).forEach(function (k) { out[k] = Math.floor(tot * w[k]); rem.push({ k: k, r: tot * w[k] - out[k] }); });
       var left = tot - out.hard - out.medium - out.easy;
@@ -865,7 +873,7 @@ window.Gemini = (function () {
     })();
     /* the same 50/30/20, rounded to what one call asks for */
     function mixFor(want) {
-      var w = Math.max(1, want || 1), out = { hard: 0, medium: 0, easy: 0 }, rem = [], W = { hard: 0.5, medium: 0.3, easy: 0.2 };
+      var w = Math.max(1, want || 1), out = { hard: 0, medium: 0, easy: 0 }, rem = [], W = { hard: 0.6, medium: 0.4, easy: 0 };
       Object.keys(W).forEach(function (k) { out[k] = Math.floor(w * W[k]); rem.push({ k: k, r: w * W[k] - out[k] }); });
       var left = w - out.hard - out.medium - out.easy;
       rem.sort(function (a, b) { return b.r - a.r; });
@@ -1067,8 +1075,12 @@ window.Gemini = (function () {
       return guide(idx,
         "\n\nMATERIAL (excerpt " + (idx + 1) + " of " + total + "):\n\"\"\"\n" + chunks[idx] + "\n\"\"\"\n\n" +
         (mix
-          ? "Write " + want + " items from this excerpt only, in one set: " + mix.hard + " hard, " +
-            mix.medium + " medium, " + mix.easy + " easy. Put each item's own level in its `level` field.\n"
+          ? "Write " + want + " items from this excerpt only, in one set: " + mix.hard + " hard" +
+            (mix.medium ? ", " + mix.medium + " upper-medium" : "") +
+            (mix.easy ? ", " + mix.easy + " easy" : "") +
+            ". No easy items. Tag every item `hard` or `medium` in its `level` field: an\n" +
+            "upper-medium item carries the tag `medium`, and its difficulty comes from the option\n" +
+            "design below, not from the tag.\n"
           : "Write " + want + " items from this excerpt only, at the difficulty stated above.\n") +
         (job.outLang === "ar" ? "Every word you write must be Arabic (Modern Standard, professional): stem, options, why lines, concept, key words.\n" : "Every word you write must be English.\n") +
         "Return JSON." + (tail ? "\n" + tail : ""), level, mix);
