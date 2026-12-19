@@ -17,6 +17,10 @@ window.Sync = (function () {
   var PAUSE = 800;              /* let a burst of saves settle before sending */
   var RETRY = 30000;            /* and try a failed one again this often */
   var WRITE_TIMEOUT = 12000;    /* a write that has not answered by now is not going to */
+  var CHUNK = 10;               /* questions in flight together: a phone cannot carry 322 at once */
+  var PER_ATTEMPT = 40;         /* what one attempt carries before it rests and continues */
+  var BANK_ATTEMPT_MS = 60000;  /* the longest one attempt may take, so the card never sits silent */
+  var bankProgress = { done: 0, total: 0 };
   /* a refusal is terminal until something changes: the retries back off, so
      the card cannot sit there pulsing at a wall that will not move */
   var BACKOFF = [60000, 300000, 900000, 3600000];
@@ -200,10 +204,13 @@ window.Sync = (function () {
     var names = dirtyNames();
     if (names.indexOf("bank") >= 0 && names.indexOf("sources") < 0) names.push("sources");
     if (!names.length) { running = false; return Promise.resolve(note({ at: Date.now(), nothing: true, sent: 0, failed: 0 })); }
-    return Promise.all(names.map(function (n) { return within(pushOne(n), WRITE_TIMEOUT, n); })).then(function (res) {
+    return Promise.all(names.map(function (n) {
+      return within(pushOne(n), n === "bank" ? BANK_ATTEMPT_MS : WRITE_TIMEOUT, n);
+    })).then(function (res) {
       running = false;
       var sent = res.filter(function (r) { return r && r.pushed; }).length;
       var fails = res.filter(function (r) { return r && r.failed; });
+      var partial = res.filter(function (r) { return r && r.partial; });
       if (fails.length) {
         /* a write that timed out is a failure like any other: the item says so,
            and the card prints the reason instead of going quiet */
@@ -493,14 +500,43 @@ window.Sync = (function () {
         });
       }
       var toWrite = union.filter(function (x) { return !cloudIds[x.id]; });
-      var writes = [];
-      if (toWrite.length) {
-        writes = toWrite.map(function (x) {
-          return (a.saveQuestion ? a.saveQuestion(uid, x.id, x.q) : Promise.resolve(true))
-            .catch(function (e) { return { error: (e && e.message) || String(e) }; });
+      /* One attempt carries a fixed slice of the missing questions, in small
+         chunks, each write bounded on its own. A phone with 322 questions to
+         send is not one twelve-second job: it is a run that reports where it
+         got to and continues from there. */
+      var slice = toWrite.slice(0, PER_ATTEMPT);
+      var rest = toWrite.length - slice.length;
+      /* the progress counts the whole upload, not this attempt: a number that
+         restarts every forty questions is not progress, it is a stuck counter */
+      if (!bankProgress.total || bankProgress.done >= bankProgress.total) bankProgress = { done: 0, total: 0 };
+      if (!bankProgress.total) bankProgress.total = toWrite.length;
+      function writeChunk(at) {
+        if (at >= slice.length) return Promise.resolve([]);
+        var part = slice.slice(at, at + CHUNK);
+        return Promise.all(part.map(function (x) {
+          var p = (a.saveQuestion ? a.saveQuestion(uid, x.id, x.q) : Promise.resolve(true));
+          return within(p, WRITE_TIMEOUT, "question").then(function (r) {
+            if (r && r.failed && r.name) return { error: r.error };
+            bankProgress.done++;
+            return true;
+          });
+        })).then(function (outs) {
+          return writeChunk(at + CHUNK).then(function (more) { return outs.concat(more); });
         });
       }
-      return Promise.all(writes).then(function (outs) {
+      var writes = slice.length ? [writeChunk(0)] : [];
+      return Promise.all(writes).then(function (groups) {
+        var outs = [];
+        (groups || []).forEach(function (g) { if (Array.isArray(g)) outs = outs.concat(g); else if (g) outs.push(g); });
+        if (rest > 0 && !outs.filter(function (o) { return o && o.error; }).length) {
+          /* there is more to send: this is progress, not a failure */
+          mark("bank", "pending");
+          setTimeout(function () { if (!backingOff()) flush(); }, 1200);
+          return {
+            name: "bank", partial: true, pushed: outs.length, total: bankProgress.total,
+            done: bankProgress.done, remaining: rest
+          };
+        }
         var refused = outs.filter(function (o) { return o && o.error; });
         if (refused.length) {
           mark("bank", "failed", refused[0].error);
@@ -632,6 +668,7 @@ window.Sync = (function () {
       conflicts: conflicts.length,
       conflictNames: conflicts.map(function (c) { return c.name; }),
       busy: running,
+      bank: { done: bankProgress.done, total: bankProgress.total },
       backingOff: backingOff(),
       nextTryAt: backoff.until || 0,
       backoffKind: backoff.kind,

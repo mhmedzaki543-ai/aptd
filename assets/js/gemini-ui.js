@@ -78,7 +78,9 @@
     var busyLine = st.busy
       ? '<div class="tiny" style="margin-block-start:8px"><b>' +
         A.esc(tr("Sending now… " + (st.pending ? st.pending + " item(s) left to send." : "finishing up."),
-                 "بيترفع دلوقتي… " + (st.pending ? "فاضل " + st.pending + " حاجة." : "بيخلص."))) + "</b></div>"
+                 "بيترفع دلوقتي… " + (st.bank && st.bank.total
+                   ? "اترفع " + st.bank.done + " من " + st.bank.total + " سؤال."
+                   : (st.pending ? "فاضل " + st.pending + " حاجة." : "بيخلص.")))) + "</b></div>"
       : "";
     var resultLine = "";
     if (!st.busy && lf) {
