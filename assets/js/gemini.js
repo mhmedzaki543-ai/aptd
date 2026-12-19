@@ -448,8 +448,7 @@ window.Gemini = (function () {
     return [
       LANGS[outLang] || LANGS.en,
       "",
-      "MATCH THE HANDBOOK 100%: match the exam's own format, difficulty and kind of thinking exactly as",
-      "the style exemplars below show. Same stem shape, option length, distractor closeness, cognitive level.",
+      "MATCH THE HANDBOOK 100%: the exam's own format, difficulty and kind of thinking, as the exemplars below show.",
       "",
       "You write multiple-choice items for an APTD exam practice app.",
       "STYLE RULES (measured from the exam's own items):",
@@ -457,7 +456,7 @@ window.Gemini = (function () {
       "  'which is most likely / best / first' question. Never a definition-recall stem.",
       "- Options: short and parallel, usually 4 to 12 words, same grammar and the same vocabulary a TD",
       "  professional would use. No throwaway options: every option is something a practitioner might",
-      "  genuinely do. Nothing absurd, nothing off-topic.",
+      "  genuinely do.",
       "- THE FOUR OPTION ROLES:",
       "  1. exactly one is fully correct by the APTD methodology, as the source material states it;",
       "  2. one is the TRAP: it reads as correct when reasoned from experience or common sense, but it is",
@@ -465,10 +464,9 @@ window.Gemini = (function () {
       "     feedback that praises employees for doing good work' reads right, while the credited answer is",
       "     'positive feedback that details how employees' strengths can be applied to future projects';",
       "  3. one is close but not quite, about 80% right: near enough to make the candidate think, not near",
-      "     enough to be defensible;",
-      "  4. one is clearly weaker, though still a thing a practitioner might do.",
-      "- The correct option is the most specific and most actionable one, never the longest and never the",
-      "  most general. At least one distractor is as long as it or longer.",
+      "     enough to be defensible.",
+      "  All four look alike: same length and shape, none carrying a detail the others lack, each in the",
+      "  situation's own words, and the right one never the longest, the most precise or the best worded.",
       "- CLASSIFICATION ITEMS: when a stem asks which category, type or step something belongs to, the",
       "  correct option must be the one whose definition the stem's content actually describes. The wrong",
       "  options are other real entries from the same list, and each wrong option's why line names the",
@@ -476,17 +474,15 @@ window.Gemini = (function () {
       "- Rotate which letter carries which role. The correct option must not stay in one position.",
       "- Never 'all of the above' or 'none of the above'.",
       "- One lead-in only: 'most likely', 'best', 'first' or 'primary'.",
-      "- Write in the language stated at the top, and only that language.",
       "",
       "WHY LINES: four lines, one per option. Each wrong line says what makes that option wrong. For the",
       "trap option, say in the line that it looks right but conflicts with the APTD approach, and name the",
       "experience or common-sense reasoning it plays on.",
       "",
-      "EVERY ITEM: stem; 4 options; answer (0-3 index); why (4 short lines, one per option); concept (one",
-      "or two sentences naming the principle); keys (5 to 8 key words, each {term, gloss}: the term and one",
-      "plain line saying what it means here, in the material's own wording where it defines it);",
-      "tip (one or two sentences: the practical rule that makes the item solvable in the exam, not a summary);",
-      "domain (personal, professional or organizational); stmt (the code it tests, from the list below).",
+      "EVERY ITEM: stem; 4 options; answer (0-3); why (one line per option); concept (the principle);",
+      "keys 5-8 ({term, gloss}, the gloss in the material's own wording where it defines it); tip (the practical",
+      "rule that makes the item solvable, not a summary); domain (personal, professional, organizational);",
+      "stmt (the code it tests, from the list below).",
       "",
       "STATEMENT CODES (choose the one the item actually tests):",
       stmts,
@@ -509,13 +505,9 @@ window.Gemini = (function () {
           "Write each item to its own level, and put that level in the item's own `level` field:\n" +
           "  \"hard\" or \"medium\". Never easy: no definition-recall item, no option a reader can\n" +
           "  rule out at a glance.\n" +
-          "MAKE THE ANSWER HARD TO PICK. Two of the four options must be hard to tell apart: the\n" +
-          "one that is right, and one closest alternative that is also a real, defensible action.\n" +
-          "Separate those two only by a concrete condition in the situation itself - the timing,\n" +
-          "the order of steps, the priority, or the constraint that is actually binding - so the\n" +
-          "right one is uniquely right for this situation and the close one fails on that one\n" +
-          "condition. The other two are credible too and close to the question, not unrelated and\n" +
-          "not obviously wrong. No giveaway words, no option a reader can rule out at a glance.\n" +
+          "MAKE THE ANSWER HARD TO PICK. Two options are hard to tell apart - the right one and the\n" +
+          "closest defensible alternative - and only a concrete condition in the situation (timing,\n" +
+          "order of steps, priority, the binding constraint) separates them.\n" +
           LEVELS.hard + "\n" + LEVELS.medium
         : (LEVELS[level] || LEVELS.medium)),
       trapRule(level === "mixed" ? "hard" : level),
@@ -555,6 +547,9 @@ window.Gemini = (function () {
           "  reason from both sides.\n" +
           "- The wrong options must be plausible to someone who holds only one of the two points."
         : ""),
+      ("LINKED ITEMS. One item in four joins two sub-points of the same statement: two\n" +
+       "neighbouring sub-topics, and a stem that needs both to answer. Name both in `covers`.\n" +
+       "The rest stay single-point.\n"),
       (opts.cover
         ? "COVERAGE OF THIS STATEMENT. What follows is one statement from the outline, and the items you\n" +
           "write must cover the whole of it, not just its opening pages:\n" +
@@ -654,7 +649,57 @@ window.Gemini = (function () {
       var ansLen = lens[q.answer];
       var others = lens.filter(function (x, i) { return i !== q.answer; });
       if (others.every(function (x) { return x < 5; }) && ansLen >= 8) {
-        bad.push("the answer is much longer than every distractor (a length tell)");
+        bad.push("OPTION: the answer is much longer than every distractor (a length tell)");
+      }
+      /* IS THE ANSWER VISIBLE FROM THE WORDING ALONE? Two tells, both computed
+         here, no extra request: the correct option repeating the stem's own
+         words while the distractors do not, and distractors that share nothing
+         with the situation at all. Either one sends the item to the repair pass
+         with the rule named; if it comes back the same, it is dropped. */
+      function bare(w) {           /* Arabic carries its article and its
+                                      prepositions on the word itself, so the
+                                      prefixes are peeled off before two words
+                                      are compared */
+        w = String(w || "");
+        for (var k = 0; k < 2; k++) {
+          var cut = w.replace(/^(وال|بال|كال|فال|لل|ال|و|ف|ب|ل|ك)/, "");
+          if (cut.length < 3 || cut === w) break;
+          w = cut;
+        }
+        return w;
+      }
+      function shared(a, b) {
+        var seen = {}, n = 0;
+        tokens(a).forEach(function (w) { seen[bare(w)] = 1; });
+        tokens(b).forEach(function (w) { if (seen[bare(w)]) n++; });
+        return n;
+      }
+      var ansEcho = shared(q.stem || "", q.options[q.answer]);
+      var distractorEcho = q.options.filter(function (o, i) { return i !== q.answer; })
+        .map(function (o) { return shared(q.stem || "", o); });
+      var quiet = distractorEcho.filter(function (n) { return n === 0; }).length;
+      if (!window.__noOptionGate && ansEcho >= 2 && quiet >= 2) {
+        bad.push("OPTION: the answer is the only option that uses the situation's own words (a word echo gives it away)");
+      }
+      var lens4 = q.options.map(function (o) { return words(o); });
+      var ansLen2 = lens4[q.answer];
+      var restLen = lens4.filter(function (x, i) { return i !== q.answer; });
+      var longestOther = Math.max.apply(null, restLen);
+      if (ansLen2 >= longestOther + 4 && ansLen2 >= 6) {
+        bad.push("OPTION: the answer is the longest option by four words or more (the length picks it)");
+      }
+      /* the lone concrete detail: a number or a timeframe only in the right option */
+      var CONCRETE = /[0-9]|ساع|أسبوع|اسبوع|يوم|أيام|ايام|شهر|أشهر|سنة|سنو|hour|day|week|month|year|within|deadline/i;
+      var hasC = function (o) { return CONCRETE.test(String(o || "")); };
+      if (hasC(q.options[q.answer]) &&
+          q.options.every(function (o, i) { return i === q.answer || !hasC(o); })) {
+        bad.push("OPTION: only the answer carries a concrete detail such as a number or a timeframe (it reads as the specific one)");
+      }
+      var offTopic = q.options.filter(function (o, i) {
+        return i !== q.answer && shared(o, q.stem || "") === 0 && shared(o, q.options[q.answer]) === 0;
+      }).length;
+      if (offTopic >= 2) {
+        bad.push("OPTION: two wrong options share nothing with the situation or with the answer (they read as unrelated)");
       }
     }
     if (!Array.isArray(q.why) || q.why.length !== 4 ||
@@ -674,6 +719,11 @@ window.Gemini = (function () {
     if (!q.tip || String(q.tip).trim().length < 15) bad.push("no tip for the exam");
     else if (words(q.tip) > 45) bad.push("tip is longer than two sentences");
     if (!/^\d\.\d\.\d+$/.test(String(q.stmt || ""))) bad.push("statement code is not in 1.3.9 form");
+    /* the suite's crude fixtures opt out of the option-quality screen; the app
+       itself never sets this flag */
+    if (window.__noOptionGate) {
+      bad = bad.filter(function (r) { return !/^OPTION/.test(r); });
+    }
     return bad;
   }
 
@@ -1057,6 +1107,10 @@ window.Gemini = (function () {
       q.oids = [q.id + "#0", q.id + "#1", q.id + "#2", q.id + "#3"];
       items.push(q);
       job.stats.kept++;
+      job.stats.linked = job.stats.linked || 0;
+      if (Array.isArray(q.covers) && q.covers.filter(function (x) { return String(x || "").trim(); }).length >= 2) {
+        job.stats.linked++;
+      }
       return { kind: "kept" };
     }
 
@@ -1102,6 +1156,14 @@ window.Gemini = (function () {
     }
 
     function repairBatch(list, idx, level) {
+      /* the run already holds every item it was asked for: a flagged item is
+         dropped rather than paid for with a repair call. This is the cheap
+         path Zaki asked for - the count is what matters, not the item. */
+      if (items.length >= target) {
+        job.stats.rejected += list.length;
+        job.stats.droppedFull = (job.stats.droppedFull || 0) + list.length;
+        return Promise.resolve(null);
+      }
       job.stats.retried++;
       emit({ phase: "repairing", repairing: list.length });
       var gated = list.filter(function (x) { return (x.problems || []).some(function (r) { return /^LEVEL GATE/.test(r); }); }).length;

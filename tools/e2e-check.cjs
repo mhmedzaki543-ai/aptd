@@ -69,6 +69,7 @@ function check(name, cond, extra) {
   await send("Page.enable");
   /* the older generation tests use plain stub items: the level gate has its own tests below */
   await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__noLevelGate = true;" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__noOptionGate = true;" });
   await send("Runtime.enable");
   await goto(URL_BASE + "?lang=en&mode=local");
   await sleep(600);
@@ -691,7 +692,7 @@ function check(name, cond, extra) {
       fourFails: Gemini.formatCheck(fourKeys).length > 0,
       noTipFails: Gemini.valid(noTip) === false && Gemini.formatCheck(noTip).length > 0,
       stringsFail: Gemini.valid(strings) === false,
-      prompt: Gemini.styleGuide('medium','en').indexOf('5 to 8 key words') >= 0 && Gemini.styleGuide('medium','en').indexOf('tip (one or two sentences') >= 0
+      prompt: Gemini.styleGuide('medium','en').indexOf('keys 5-8') >= 0 && Gemini.styleGuide('medium','en').indexOf('tip (the practical') >= 0
     };
   })()`);
   check("an item with glossed key words and a tip passes", glossRun.goodValid === true && glossRun.goodClean === true, glossRun);
@@ -1344,6 +1345,7 @@ function check(name, cond, extra) {
 
   // --- distractors must be tempting, and the answer must not be the long tell ---
   const distRun = await evalJs(`(function(){
+    window.__noOptionGate = false;   /* this block is about the format tells */
     var guide = Gemini.styleGuide('medium','en');
     var base = {stem:'A team keeps missing its service targets after a system change and the manager asks what to check first?',
       options:['Confirm the performance gap','Buy a platform','Run a survey','Book a room'], answer:0,
@@ -1357,33 +1359,39 @@ function check(name, cond, extra) {
       q.why = ['It finds the cause before choosing anything','It buys a tool without a diagnosis','A survey measures opinion, not the gap','A room changes nothing about the cause'];
       return q;
     }
+    function fmt(q) { return Gemini.formatCheck(q).filter(function (r) { return !/^OPTION/.test(r); }); }
     var tell = withOptions(['Confirm the gap and the cause before choosing any intervention at all',
                             'Buy a tool','Run a survey','Book a room'], 0);
     var balanced = withOptions(['Confirm the performance gap before choosing a solution',
                                 'Buy a learning platform to close it','Run an engagement survey first','Schedule a classroom session'], 0);
     var shortAnswer = withOptions(['Confirm the gap','Buy a tool','Run a survey','Book a room'], 0);
-    return {
+    var out = {
       promptFourRoles: guide.indexOf('THE FOUR OPTION ROLES') >= 0,
       promptTrap: guide.indexOf('one is the TRAP') >= 0 && guide.indexOf('does not follow ATD') >= 0,
       promptTrapModel: guide.indexOf('frequent positive feedback that praises employees') >= 0 &&
         guide.indexOf("strengths can be applied to future projects") >= 0,
       promptEighty: guide.indexOf('about 80% right') >= 0,
-      promptWeakest: guide.indexOf('one is clearly weaker') >= 0,
+      /* the "clearly weaker" option is gone: Zaki wants all four plausible */
+      promptWeakest: guide.indexOf('All four look alike') >= 0 && guide.indexOf('none carrying a detail the others lack') >= 0,
       promptRotate: guide.indexOf('Rotate which letter carries which role') >= 0,
       promptNoThrowaway: guide.indexOf('No throwaway options') >= 0 && guide.indexOf('every option is something a practitioner might') >= 0,
       promptScenarioStem: guide.indexOf('Never a definition-recall stem') >= 0,
       promptParallel: guide.indexOf('usually 4 to 12 words') >= 0,
-      promptSpecific: guide.indexOf('most specific and most actionable one') >= 0,
-      promptNotLongest: guide.indexOf('never the longest and never the') >= 0 && guide.indexOf('At least one distractor is as long as it or longer') >= 0,
+      promptSpecific: guide.indexOf('never the longest, the most precise') >= 0,
+      promptNotLongest: guide.indexOf('never the longest, the most precise or the best worded') >= 0 && guide.indexOf('none carrying a detail the others lack') >= 0,
       promptWhyTrap: guide.indexOf('looks right but conflicts with the APTD approach') >= 0,
       easyTrap: Gemini.styleGuide('easy','en').indexOf('TRAP AT THIS LEVEL: not required') >= 0,
       mediumTrap: Gemini.styleGuide('medium','en').indexOf('TRAP AT THIS LEVEL: a mix') >= 0,
       hardTrap: Gemini.styleGuide('hard','en').indexOf('TRAP AT THIS LEVEL: every item carries the experience trap') >= 0,
       tellRejected: Gemini.formatCheck(tell).some(function (r) { return /length tell/.test(r); }),
-      balancedPasses: Gemini.formatCheck(balanced).length === 0,
-      shortAnswerPasses: Gemini.formatCheck(shortAnswer).length === 0,
-      goodStillClean: Gemini.formatCheck(base).length === 0
+      /* this block is about the format rules; the option-quality screen has its
+         own test below and would flag these deliberately crude fixtures */
+      balancedPasses: fmt(balanced).length === 0,
+      shortAnswerPasses: fmt(shortAnswer).length === 0,
+      goodStillClean: fmt(base).length === 0
     };
+    window.__noOptionGate = true;
+    return out;
   })()`);
   check("the prompt carries Zaki's four option roles", distRun.promptFourRoles === true && distRun.promptEighty === true && distRun.promptWeakest === true, distRun);
   check("the prompt carries the deliberate experience trap, with the handbook's own model",
@@ -3227,6 +3235,32 @@ function check(name, cond, extra) {
       return r.tm.same && r.tm.focused && r.tm.value === '100' && r.cn.same && r.cn.focused && r.cn.value === '120' &&
         r.stored[0] === 100 && r.stored[1] === 120;
     }), typeRun);
+
+  /* --- the option gate: an answer that gives itself away is refused --- */
+  const optRun = await evalJs(`(async function(){
+    window.__noOptionGate = false;
+    var out = {};
+    function it(stem, opts, ans) {
+      return { stem: stem, options: opts, answer: ans || 0,
+        why: ['a long enough line one','a long enough line two','a long enough line three','a long enough line four'],
+        concept: 'A concept sentence long enough to pass the format check here.',
+        keys: [{term:'gap',gloss:'x1'},{term:'cause',gloss:'x2'},{term:'need',gloss:'x3'},{term:'measure',gloss:'x4'},{term:'fix',gloss:'x5'}],
+        tip: 'A tip sentence long enough to pass the format check here.', domain: 'professional', stmt: '2.1.1' };
+    }
+    var echo = it('A vendor will slip delivery by two weeks and the client has not been told yet. What is the first step the project manager should take?',
+      ['Tell the client about the delivery slip with a fallback plan','Review the internal contract terms','Adjust the schedule after the meeting','Discuss the vendor in a quarterly report'], 0);
+    var off = it('An employee sees a colleague medical leave in an email sent by mistake. What is the first professional step?',
+      ['Tell the colleague the email reached the wrong people','Delete the message and keep working','Review the annual leave balance policy','Ask about the quarterly training budget'], 0);
+    var good = it('A sales team keeps missing its quarterly targets after a system change, the sponsor wants a fix within two weeks, and the budget is frozen. What should the talent development professional do first?',
+      ['Confirm the performance gap and its cause with the sales managers','Design a two day workshop on the new system for everyone','Buy an online catalogue of selling courses for the team now','Ask the sponsor to move the quarterly targets for next year'], 0);
+    function opt(q) { return Gemini.formatCheck(q).filter(function (r) { return /^OPTION/.test(r); }).length; }
+    out.echo = opt(echo); out.off = opt(off); out.good = opt(good);
+    window.__noOptionGate = true;
+    out.offWhenOff = opt(echo);
+    return out;
+  })()`);
+  check("an answer that gives itself away is refused, and a balanced item is not",
+    optRun.echo >= 1 && optRun.off >= 1 && optRun.good === 0 && optRun.offWhenOff === 0, optRun);
 
   /* --- the level mix, the model per level, and the hard gate --- */
   const mixRun = await evalJs(`(async function(){
