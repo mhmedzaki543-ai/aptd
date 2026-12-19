@@ -16,18 +16,26 @@
    - the accounts being read pay nothing: the reading happens on his device
    ========================================================================== */
 window.Collect = (function () {
-  var EVERY_MS = 5 * 60 * 1000;    /* while the page is open */
-  var GAP_MS = 45 * 1000;          /* never twice in a row faster than this */
-  var last = 0, busy = false, lastResult = { added: 0, seen: 0, at: 0 };
+  /* Once per page load, and only when nothing is being generated. It used to
+     run again every five minutes, and that read every other account's
+     questions while a generation was in flight: hundreds of documents sharing
+     the same connection as the model requests. One read on load is the job;
+     the next page load is the next read. */
+  var last = 0, busy = false, tried = 0, lastResult = { added: 0, seen: 0, at: 0 };
 
   function App() { return window.App || null; }
   function isAdmin() { try { return !!(window.Store && Store.isAdmin && Store.isAdmin()); } catch (e) { return false; } }
   function me() { try { var u = Store.currentUser && Store.currentUser(); return u && u.id ? u.id : ""; } catch (e) { return ""; } }
   function norm(stem) { try { return Bank.norm(stem); } catch (e) { return String(stem || "").trim().toLowerCase(); } }
 
+  function generating() {
+    try { var a = App(); return !!(a && a.s && a.s.one && a.s.one.phase === "gen"); } catch (e) { return false; }
+  }
+
   function run() {
     if (busy || !isAdmin()) return Promise.resolve(lastResult);
-    if (Date.now() - last < GAP_MS) return Promise.resolve(lastResult);
+    /* a generation in flight owns the connection: this waits for it */
+    if (generating()) return Promise.resolve(lastResult);
     var mine = me();
     if (!mine || !Store.listUsers || !Store.loadQuestions) return Promise.resolve(lastResult);
     busy = true;
@@ -70,11 +78,17 @@ window.Collect = (function () {
     }).catch(function () { busy = false; return lastResult; });
   }
 
+  /* one attempt when the page is ready, and if a generation happens to be
+     running at that moment, one more attempt after it, and no more */
+  function once() {
+    tried++;
+    run().then(function () {
+      if (tried < 8 && (generating() || (!lastResult.at && tried < 3))) setTimeout(once, 8000);
+    });
+  }
   try {
-    setTimeout(function () { run(); }, 1500);
-    setTimeout(function () { run(); }, 9000);
-    setInterval(function () { run(); }, EVERY_MS);
-    window.addEventListener("online", function () { last = 0; run(); });
+    setTimeout(function () { once(); }, 2500);
+    window.addEventListener("online", function () { if (!lastResult.at) once(); });
   } catch (e) {}
 
   return { run: run, last: function () { return lastResult; }, _reset: function () { last = 0; lastResult = { added: 0, seen: 0, at: 0 }; } };

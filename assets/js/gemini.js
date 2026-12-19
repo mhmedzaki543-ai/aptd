@@ -1083,10 +1083,13 @@ window.Gemini = (function () {
       /* a statement is short enough to be covered end to end: every excerpt
          gets its share before any excerpt gets a second one */
       if (job.spread) need = Math.max(need, Math.min(total, target));
-      var use = Math.min(total, need);
+      /* enough batches for the count, even when the material is split into
+         fewer excerpts than that: the excerpts are cycled, which is what the
+         old second round did, and it is what makes the count come out */
+      var use = Math.max(1, need);
       var out = [];
       for (var k = 0; k < use; k++) {
-        out.push(use === 1 ? 0 : Math.round(k * (total - 1) / (use - 1)));
+        out.push(use === 1 || total === 1 ? 0 : Math.round(k * (total - 1) / (use - 1)) % total);
       }
       return out;
     })();
@@ -1122,7 +1125,17 @@ window.Gemini = (function () {
          order binned every one of these as "not a valid item", which hid the
          reason and skipped the repair, so items were thrown away for a missing
          tip or a sixth key word without ever being given a chance to be fixed */
-      var bad = formatCheck(q);
+      /* The quality screen is out of the path: what it flagged is kept, not
+         repaired and not dropped. Only what makes an item storable is checked
+         here. */
+      var bad = [];
+      if (!q || !String(q.stem || "").trim()) bad.push("no stem");
+      if (!Array.isArray(q.options) || q.options.length !== 4) bad.push("not four options");
+      if (!(typeof q.answer === "number" && q.answer >= 0 && q.answer <= 3)) bad.push("answer is not an index 0-3");
+      /* what is needed to store it and sit it, and nothing else: an item that
+         comes back without its why lines is still a question he can answer,
+         and the exam already copes with a missing explanation */
+      if (q.why != null && !Array.isArray(q.why)) bad.push("why is not a list");
       if (q && ["personal", "professional", "organizational"].indexOf(q.domain) < 0) {
         bad.push("domain is not one of the three");
       }
@@ -1131,10 +1144,7 @@ window.Gemini = (function () {
       /* job.avoid is only what fits in the prompt (capped for tokens);
          job.avoidAll is every saved stem for this file, which costs nothing
          because the comparison happens here, not in the model */
-      var near = (job.avoidAll || job.avoid || []).concat(job.keptStems || []).some(function (x) {
-        return similarity(x, q.stem) >= SIMILAR;
-      });
-      if (near) { job.stats.dupes++; return { kind: "dup" }; }
+      /* no similarity screen: one from an earlier run is not compared against */
       /* the level gate: only on the hard and medium share of a run */
       var lvl = level || "easy";
       /* no item is ever stored with a level that is not hard, medium or easy.
@@ -1150,16 +1160,8 @@ window.Gemini = (function () {
           return { kind: "format", reasons: noLv };
         }
       }
-      if (!bad.length && !window.__noLevelGate && (lvl === "hard" || lvl === "medium")) {
-        var g = job.stats.gate[lvl];
-        g.checked++;
-        var lb = levelCheck(q, lvl);
-        if (lb.length) {
-          g.failed++;
-          lb.forEach(function (r) { job.stats.gate.rules[r] = (job.stats.gate.rules[r] || 0) + 1; });
-          bad = bad.concat(lb);
-        }
-      }
+      /* the level gate is out of the path: the prompt asks for the level, and
+         the item is kept with the level it came back with */
       if (bad.length) { note(bad); return { kind: "format", reasons: bad }; }
       (job.keptStems = job.keptStems || []).push(q.stem);
       seen[h] = 1;
@@ -1298,16 +1300,7 @@ window.Gemini = (function () {
           if (r.kind === "kept") kept++;
           else if (r.kind === "format") repair.push({ item: q, problems: r.reasons });
         });
-        if (repair.length) return repairBatch(repair.slice(0, BATCH_WANT_MAX), idx, "mixed");
-        /* everything it wrote is already saved: one more ask from a different
-           angle, and if that is all repeats too the run stops and says so
-           instead of spending a round of requests on it */
-        if (!kept && got.length && (job.stats.dupes - dupesBefore) >= got.length) {
-          if (!job.dupesRetry) { job.dupesRetry = true; return harder(idx, want, "mixed"); }
-          job.dupesOnly = true;
-          return null;
-        }
-        if (!kept && got.length) return harder(idx, want, "mixed");
+        /* one request per batch: nothing is repaired, nothing is asked twice */
         return null;
       }).catch(function (err) {
         job.failed = job.failed || [];
@@ -1325,7 +1318,10 @@ window.Gemini = (function () {
     function batch(idx, pos) {
       if (oneCall) return batchMix(idx, pos);
       var level = nextLevel();
-      var want = Math.max(1, Math.min(wantFor(pos), Math.max(1, mixPlan[level] - Math.min(gotBy[level], askedBy[level]))));
+      /* what this batch asks for is what the run still needs, spread over the
+         batches left. The level plan shapes the ask, it does not cap it: a cap
+         is how a run came back with 23 of the 25 he asked for. */
+      var want = Math.max(1, Math.min(wantFor(pos), target - items.length));
       askedBy[level] += want;
       return call(bodyOf(promptFor(idx, want, "", level), TEMP[level]), { onTry: onTry, want: want, timeoutMs: job.timeoutMs, run: job.stats.tokens, level: level }).then(function (res) {
         if (res.__model) job.stats.models[level] = res.__model;
@@ -1337,8 +1333,7 @@ window.Gemini = (function () {
           if (r.kind === "kept") kept++;
           else if (r.kind === "format") repair.push({ item: q, problems: r.reasons });
         });
-        if (repair.length) return repairBatch(repair.slice(0, BATCH_WANT_MAX), idx, level);
-        if (!kept && got.length) return harder(idx, want, level);
+        /* one request per batch: nothing is repaired, nothing is asked twice */
         return null;
       }).catch(function (err) {
         job.failed = job.failed || [];
@@ -1360,15 +1355,9 @@ window.Gemini = (function () {
     function step() {
       while (i < slots.length && items.length >= target) i++;
       if (i >= slots.length) {
-        var short = target - items.length;
-        var rounds = job.topUps || 0;
-        if (short > 0 && rounds < 3 && total > 0 && !job.stats.fatal && !job.dupesOnly) {
-          job.topUps = rounds + 1;
-          i = 0;
-        } else {
-          job.index = i; job.items = items; job.seen = seen; job.inFlight = inFlight;
-          return Promise.resolve({ items: items, failed: job.failed || [], seen: seen, stats: job.stats });
-        }
+        /* one pass, no second round: he asked for one request and done */
+        job.index = i; job.items = items; job.seen = seen; job.inFlight = inFlight;
+        return Promise.resolve({ items: items, failed: job.failed || [], seen: seen, stats: job.stats });
       }
       emit({ phase: "working" });
       var firstPos = i;
