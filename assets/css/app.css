@@ -900,3 +900,79 @@ html[lang="ar"] .deep-hook span{letter-spacing:0;text-transform:none;font-size:1
 
 /* the primary button has two looks only: blue and pressable, or plainly off */
 .btn-primary[disabled],.btn-primary[disabled]:hover{opacity:1;--btn-bg:#e6e9f0;--btn-bd:#e6e9f0;--btn-fg:#8b94a7;box-shadow:none;cursor:not-allowed}
+
+/* ============================ اشرحلي ============================
+   One item, one box, one button, and the saved explanation under it. The
+   list is the Library's outline, so it reads as the same map. */
+.ex-panel{margin-block-end:16px}
+.ex-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ex-head .ex-name{flex:1 1 auto;min-width:0;font-size:13.5px;font-weight:650;color:var(--ink);line-height:1.45}
+.ex-close{flex:0 0 auto;font-size:18px;line-height:1;padding:2px 9px;color:var(--muted)}
+.ex-ta{margin-block-start:12px;min-height:150px;font-family:inherit;font-size:13.5px;line-height:1.6;
+  unicode-bidi:plaintext;text-align:start}
+.ex-actions{margin-block-start:10px}
+.ex-actions .js-ex-live{flex:1 1 auto;min-width:0}
+
+.ex-groups{margin-block-start:6px}
+.ex-list{display:flex;flex-direction:column;gap:6px}
+.ex-row{display:flex;align-items:center;gap:10px;width:100%;text-align:start;font:inherit;color:inherit;
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 11px;cursor:pointer}
+.ex-row:hover{border-color:var(--brand-ring);background:var(--brand-soft)}
+.ex-row[aria-current="true"]{border-color:var(--brand);background:var(--brand-soft)}
+.ex-row .ex-code{flex:0 0 auto;font-size:11.5px;font-weight:800;color:var(--brand);font-variant-numeric:tabular-nums}
+.ex-row .ex-row-name{flex:1 1 auto;min-width:0;font-size:12.5px;line-height:1.45;color:var(--ink-2)}
+.ex-row .badge{flex:0 0 auto}
+
+.ex-out{margin-block-start:16px;border-block-start:1px solid var(--line);padding-block-start:6px}
+.ex-sec{margin-block-start:14px}
+.ex-sec h3{font-size:12px;font-weight:800;letter-spacing:.01em;color:var(--brand-2);margin-block-end:6px}
+html[lang="ar"] .ex-sec h3{letter-spacing:0}
+.ex-sec p{font-size:13.5px;line-height:1.75;color:var(--ink)}
+.ex-lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ex-lines li{position:relative;padding-inline-start:16px;font-size:13.5px;line-height:1.65;color:var(--ink)}
+.ex-lines li::before{content:"";position:absolute;inset-inline-start:2px;inset-block-start:9px;width:5px;height:5px;
+  border-radius:50%;background:var(--brand)}
+.ex-pairs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+.ex-pairs li{padding:9px 11px;border-radius:var(--r-sm);background:var(--surface-2);border:1px solid var(--line-2)}
+.ex-pair-look{display:block;font-size:13px;font-weight:650;line-height:1.6;color:var(--ink)}
+.ex-pair-apart{display:block;margin-block-start:3px;font-size:12.5px;line-height:1.65;color:var(--ink-2)}
+.ex-pair-apart::before{content:"→ ";color:var(--brand)}
+[dir="rtl"] .ex-pair-apart::before{content:"← "}
+.ex-q{margin-block-start:2px}
+.ex-stem{font-size:13.5px;line-height:1.6;font-weight:600;color:var(--ink);margin-block-end:8px}
+.ex-q .opt-line{padding-block:4px}
+.ex-sec-keys .keys{margin-block-start:0}
+/* the sample question is an English exam item: it reads left to right even on
+   the Arabic page, and its Arabic reasoning sits under each option */
+.ex-q{direction:ltr;text-align:left}
+.ex-q .opt-line .why{direction:rtl;text-align:right}
+/* one key word a line: the English headword and the Arabic next to it with a
+   real gap in either direction, the gloss on its own line under them */
+.ex-out .keys{direction:rtl;text-align:right}
+.ex-out .keys-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px}
+.ex-out .keys-list b{margin:0}
+.ex-out .keys-list .alt{margin:0}
+.ex-out .keys-list .gloss{flex:1 0 100%;margin-block-start:1px}
+
+/* the section itself in Arabic: the book's text, read first, then the rest */
+.ex-book{margin-block-start:2px;padding:12px 14px;border-radius:var(--r-sm);background:var(--surface-2);
+  border:1px solid var(--line-2)}
+.ex-book p{font-size:14px;line-height:1.9;color:var(--ink)}
+.ex-book p+p{margin-block-start:8px}
+.ex-points{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.ex-points li{padding:9px 11px;border-radius:var(--r-sm);background:var(--surface-2);border:1px solid var(--line-2)}
+.ex-point{display:block;font-size:13.5px;font-weight:650;line-height:1.6;color:var(--ink)}
+.ex-eg,.ex-wrong{display:block;margin-block-start:4px;font-size:12.5px;line-height:1.65;color:var(--ink-2)}
+.ex-eg b,.ex-wrong b{font-weight:800;font-size:11px;color:var(--muted);margin-inline-end:6px}
+.ex-wrong{color:var(--ink-2)}
+.ex-wrong b{color:var(--bad)}
+.ex-how{font-size:14px;font-weight:650;line-height:1.7;color:var(--ink);padding:10px 12px;border-radius:var(--r-sm);
+  background:var(--brand-soft);border:1px solid var(--brand-ring)}
+
+/* where the section stands before the request, and the outline the book lacks */
+.ex-ready{margin-block-start:10px;padding:10px 12px;border-radius:var(--r-sm);background:var(--brand-soft);
+  border:1px solid var(--brand-ring);font-size:12.5px;line-height:1.75;color:var(--ink-2)}
+.ex-miss{margin-block-start:10px;padding:10px 12px;border-radius:var(--r-sm);background:var(--warn-soft);
+  border:1px solid var(--warn-line);font-size:12.5px;line-height:1.75;color:var(--warn)}
+.ex-book-wait{margin-block-start:10px}
+.ex-scope{margin-block-start:8px;font-size:11.5px;color:var(--muted)}

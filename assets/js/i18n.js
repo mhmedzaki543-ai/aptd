@@ -16,6 +16,7 @@
     "nav.account": "My account",
     "nav.library": "Resources",
     "nav.sets": "Library",
+    "nav.explain": "Explain",
     "nav.profile": "Profile",
 
     "lib.title": "Resources",
@@ -535,6 +536,7 @@
     "nav.account": "حسابي",
     "nav.library": "المصادر",
     "nav.sets": "المكتبة",
+    "nav.explain": "اشرحلي",
     "nav.profile": "الملف الشخصي",
 
     "lib.title": "المصادر",

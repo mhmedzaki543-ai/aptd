@@ -374,6 +374,7 @@ window.App = (function () {
       case "recommend": A.s.view = "results"; body = A.viewResults(); break;   /* the tab is gone; recommendations live on each result */
       case "bank": body = A.viewBank(); break;
       case "sets": body = A.viewSets ? A.viewSets() : A.viewHome(); break;
+      case "explain": body = A.viewExplain ? A.viewExplain() : A.viewHome(); break;
       case "library": body = A.viewLibrary(); break;
       case "profile": body = A.viewProfile(); break;
       case "account": body = A.viewAccount ? A.viewAccount() : A.viewSettings(); break;
@@ -415,10 +416,10 @@ window.App = (function () {
         "</button>" +
       "</div>" +
       '<nav class="nav">' + (A.isMember()
-        ? A.navBtn("home") + A.navBtn("builder") + A.navBtn("sets") + A.navBtn("results") + A.navBtn("account")
+        ? A.navBtn("home") + A.navBtn("builder") + A.navBtn("sets") + A.navBtn("explain") + A.navBtn("results") + A.navBtn("account")
         /* the owner gets his own account page too: it holds his Gemini key, his
            sources and the book he puts in the centre for everyone */
-        : A.navBtn("home") + A.navBtn("builder") + A.navBtn("sets") + A.navBtn("results") +
+        : A.navBtn("home") + A.navBtn("builder") + A.navBtn("sets") + A.navBtn("explain") + A.navBtn("results") +
           A.navBtn("library") + A.navBtn("account") + A.navBtn("settings")) + "</nav>" +
       "</header>" +
       '<main class="container">' + body + "</main>" +

@@ -743,6 +743,58 @@ window.Store = (function () {
       }).catch(function () { return null; });
     },
 
+    /* ---------------------------------------------------------- اشرحلي
+       One explanation per outline item, kept on the account: it follows him to
+       any device and opening it again reads it back instead of asking the model
+       again. One document per item under the same data collection the bank
+       index uses, plus a small index of which items already have one, so the
+       list can say so without reading every explanation. */
+    explainId: function (code) { return "ex_" + String(code || "").replace(/[^0-9A-Za-z]/g, "_"); },
+    explainGet: function (code) {
+      var u = uid();
+      if (mode === "firebase") {
+        if (!fb || !u) return Promise.resolve(null);
+        return fb.dbMod.getDoc(fb.dbMod.doc(fb.db, "users", u, "data", api.explainId(code)))
+          .then(function (s) { return s.exists() ? (s.data() || null) : null; })
+          .catch(function () { return null; });
+      }
+      var all = get("explain." + (u || "device"), {});
+      return Promise.resolve(all[code] || null);
+    },
+    explainSave: function (code, rec) {
+      var u = uid();
+      if (mode === "firebase") {
+        if (!fb || !u) return Promise.resolve(false);
+        return fb.dbMod.setDoc(fb.dbMod.doc(fb.db, "users", u, "data", api.explainId(code)), rec)
+          .then(function () { return true; })
+          .catch(function () { return false; });
+      }
+      var key = "explain." + (u || "device");
+      var all = get(key, {});
+      all[code] = rec;
+      return Promise.resolve(set(key, all));
+    },
+    explainIndex: function () {
+      var u = uid();
+      if (mode === "firebase") {
+        if (!fb || !u) return Promise.resolve({});
+        return fb.dbMod.getDoc(fb.dbMod.doc(fb.db, "users", u, "data", "exIndex"))
+          .then(function (s) { return (s.exists() && (s.data() || {}).saved) || {}; })
+          .catch(function () { return {}; });
+      }
+      return Promise.resolve(get("exIndex." + (u || "device"), {}));
+    },
+    explainIndexSet: function (map) {
+      var u = uid();
+      if (mode === "firebase") {
+        if (!fb || !u) return Promise.resolve(false);
+        return fb.dbMod.setDoc(fb.dbMod.doc(fb.db, "users", u, "data", "exIndex"), { saved: map || {} })
+          .then(function () { return true; })
+          .catch(function () { return false; });
+      }
+      return Promise.resolve(set("exIndex." + (u || "device"), map || {}));
+    },
+
     getProfile: function (uid) {
       if (!fb) return Promise.resolve(null);
       return fb.dbMod.getDoc(fb.dbMod.doc(fb.db, "users", uid)).then(function (s) {

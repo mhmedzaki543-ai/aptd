@@ -1,0 +1,6 @@
+{
+  "_note": "Arabic rendering of each outline section, keyed by the outline code. Built once from the book in the centre by tools/build-sections.mjs, with the same glossary and the pure-Arabic rule the explanation uses. Empty until the book has been run through that tool: the tab falls back to translating the section inside the request.",
+  "book": "",
+  "builtAt": 0,
+  "sections": {}
+}
