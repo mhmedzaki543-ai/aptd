@@ -194,11 +194,19 @@
       "</div>";
   }
 
+  /* what has arrived of the section so far: the `text` field of a JSON answer
+     that is still being written */
+  function partialText(raw) {
+    var m = String(raw || "").match(/"text"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    if (!m) return "";
+    try { return JSON.parse('"' + m[1] + '"'); } catch (e) { return m[1].replace(/\\n/g, "\n").replace(/\\"/g, '"'); }
+  }
+
   function liveText() {
     var o = st();
     if (o.phase !== "gen") return tr("One request. Nothing else is asked.", "طلب واحد. مفيش أي طلب تاني.");
     var secs = Math.max(0, Math.round((Date.now() - (o.startedAt || Date.now())) / 1000));
-    return tr("Writing the explanation… " + secs + "s", "بيشرح… " + secs + " ثانية");
+    return tr("Writing… " + secs + "s", "بيكتب… " + secs + " ثانية");
   }
 
   /* The Arabic section, on the page the moment he picks the outline: no
@@ -239,7 +247,7 @@
         '<button class="btn btn-sm btn-ghost ex-close" data-act="explain:close" aria-label="' +
           A.esc(tr("Close", "اقفل")) + '">&times;</button>' +
       "</div>" +
-      arabicBlock(row.code) +
+      (busy && !rec ? '<section class="ex-sec ex-sec-text ex-stream" id="exStream"></section>' : arabicBlock(row.code)) +
       (rec && rec.part ? '<div class="ex-scope">' + A.esc(tr("This one is written on the part you pasted.", "الشرح ده على الجزء اللي لصقته.")) + "</div>" : "") +
       '<textarea class="input ex-ta" id="exText" dir="auto" spellcheck="false" placeholder="' +
         A.esc(hasSection
@@ -385,7 +393,17 @@
     tickStart();
 
     var shipped = !!arabicOf(row.code);
-    Gemini.explain(text, { code: row.code, stmt: stmtName(row), section: part ? section : "", noTranslate: shipped }).then(function (res) {
+    var paintStream = function (raw) {
+      var host = document.getElementById("exStream");
+      if (!host) return;
+      var sofar = partialText(raw);
+      if (!sofar) return;
+      host.innerHTML = '<h3>' + A.esc(HEADS.text()) + "</h3>" +
+        '<div class="ex-book" dir="rtl">' + bookHtml(sofar) + "</div>";
+    };
+    var ask = (Gemini.explainStream || Gemini.explain);
+    ask.call(Gemini, text, { code: row.code, stmt: stmtName(row), section: part ? section : "",
+      noTranslate: shipped, onProgress: paintStream }).then(function (res) {
       tickStop();
       var rec = {
         code: row.code,

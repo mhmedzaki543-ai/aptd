@@ -1581,6 +1581,97 @@ window.Gemini = (function () {
       "Arabic must be plain and clear. Return JSON.";
   }
 
+  /* The same request, streamed: each part of the answer is handed to the page as
+     it is written, so the section appears first and the boxes fill in under it
+     instead of everything arriving at the end. Anything unexpected, from a
+     provider that ignores the stream to a broken connection, falls back to the
+     single-response path below, silently and with nothing lost. */
+  function explainStream(text, opts) {
+    opts = opts || {};
+    if (!key()) {
+      var noKey = new Error("no-key");
+      noKey.code = "no-key";
+      return Promise.reject(noKey);
+    }
+    var onProgress = opts.onProgress || function () {};
+    var run = opts.run || { prompt: 0, candidates: 0, total: 0, requests: 0 };
+    var schema = opts.noTranslate ? EX_SCHEMA_BODY : EX_SCHEMA;
+    var body = {
+      contents: [{ role: "user", parts: [{ text: explainPrompt(String(text || "").trim(), opts) }] }],
+      generationConfig: { temperature: 0.35, responseMimeType: "application/json", responseSchema: schema }
+    };
+    var order = modelOrder("hard").filter(alive);
+    var modelId = order[0] || model();
+    var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+    var timer = setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (e) {} }, opts.timeoutMs || 150000);
+    var init = {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key() },
+      body: JSON.stringify(body)
+    };
+    if (ctrl) init.signal = ctrl.signal;
+
+    function giveUp() {
+      clearTimeout(timer);
+      return explain(text, opts);
+    }
+
+    return fetch(BASE + modelId + ":streamGenerateContent?alt=sse", init).then(function (res) {
+      if (!res || !res.ok || !res.body || typeof res.body.getReader !== "function") throw new Error("no stream");
+      var ctype = "";
+      try { ctype = (res.headers && res.headers.get && res.headers.get("content-type")) || ""; } catch (e) { ctype = ""; }
+      if (ctype && ctype.indexOf("event-stream") < 0 && ctype.indexOf("json") < 0) throw new Error("not a stream");
+      var reader = res.body.getReader();
+      var dec = (typeof TextDecoder === "function") ? new TextDecoder() : null;
+      var buf = "", raw = "", usage = null, last = 0;
+
+      function consume(chunk) {
+        if (dec) buf += dec.decode(chunk, { stream: true });
+        else buf += String.fromCharCode.apply(null, chunk);
+        var events = buf.split("\n\n");
+        buf = events.pop();
+        events.forEach(function (ev) {
+          ev.split("\n").forEach(function (line) {
+            var t = line.trim();
+            if (t.indexOf("data:") !== 0) return;
+            var payload = t.slice(5).trim();
+            if (!payload || payload === "[DONE]") return;
+            var j = null;
+            try { j = JSON.parse(payload); } catch (e) { return; }
+            if (j && j.usageMetadata) usage = j.usageMetadata;
+            var c = ((j && j.candidates) || [])[0] || {};
+            var parts = (c.content && c.content.parts) || [];
+            parts.forEach(function (pt) { if (pt && pt.text) raw += pt.text; });
+          });
+        });
+        var now = Date.now();
+        if (raw && now - last > 220) { last = now; try { onProgress(raw); } catch (e) {} }
+      }
+
+      function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) return null;
+          consume(r.value);
+          return pump();
+        });
+      }
+
+      return pump().then(function () {
+        clearTimeout(timer);
+        if (!raw) throw new Error("empty stream");
+        try { onProgress(raw); } catch (e) {}
+        var data = null;
+        try { data = JSON.parse(raw); } catch (e) { data = null; }
+        if (!data) throw new Error("unreadable stream");
+        recordUsage({ usageMetadata: usage || null }, run);
+        return { data: data, model: modelId, run: run, streamed: true };
+      });
+    }).catch(function () {
+      /* nothing shown to him: the plain request answers exactly as before */
+      return giveUp();
+    });
+  }
+
   /* One request, one page. The strong model, because the Arabic and the reading
      are the whole value of the page; the fallback order behind it is the same
      one the rest of the site uses. */
@@ -1629,7 +1720,7 @@ window.Gemini = (function () {
     resetUsage: resetUsage, recordUsage: recordUsage, DEFAULT_LIMIT: DEFAULT_LIMIT,
     batchWant: function () { return BATCH_WANT_MAX; },
     inFlight: function () { return IN_FLIGHT; },
-    translate: translate, ask: ask, explain: explain, explainPrompt: explainPrompt,
+    translate: translate, ask: ask, explain: explain, explainStream: explainStream, explainPrompt: explainPrompt,
     endpoint: function () { return BASE + model() + ":generateContent"; },
     lastModel: function () { try { return localStorage.getItem("aptd.gemini.lastmodel") || ""; } catch (e) { return ""; } }
   };
