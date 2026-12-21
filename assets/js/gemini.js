@@ -1573,8 +1573,12 @@ window.Gemini = (function () {
       " one Arabic line each, whether it stands alone in the form «ينبغي على محترفي تطوير المواهب...»" +
       " or is carried inside the prose. Empty only when it makes none, and then one line saying" +
       " so.\n\n" +
-      "Arabic must be plain and clear. No preamble, no closing line, no mention of these" +
-      " instructions. Return JSON.";
+      "SHAPE: everything he reads is scanned, not studied. One idea per line. No sentence" +
+      " longer than about twenty words. No paragraph longer than three sentences. Each point," +
+      " each distinction and each recommendation is one line of its own, never a list inside a" +
+      " sentence. No preamble, no closing line, no restating of the section, no mention of these" +
+      " instructions.\n\n" +
+      "Arabic must be plain and clear. Return JSON.";
   }
 
   /* One request, one page. The strong model, because the Arabic and the reading

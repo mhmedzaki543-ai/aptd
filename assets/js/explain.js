@@ -101,11 +101,33 @@
   }
 
   /* the book's own text, in Arabic, as he reads it: paragraphs, nothing else */
-  function bookHtml(text) {
+  /* Short paragraphs, decided here rather than by whatever newlines the model
+     happened to send: a block over a couple of hundred characters is cut at
+     sentence ends into two- or three-sentence paragraphs. */
+  function paras(text) {
     var v = String(text || "").trim();
-    if (!v) return "";
-    var parts = v.split(/\n+/).map(function (x) { return x.trim(); }).filter(function (x) { return x; });
-    if (parts.length < 2) return "<p>" + A.esc(v) + "</p>";
+    if (!v) return [];
+    var out = [];
+    v.split(/\n+/).forEach(function (block) {
+      block = String(block || "").trim();
+      if (!block) return;
+      if (block.length <= 320) { out.push(block); return; }
+      var sentences = block.match(/[^.!؟?]+[.!؟?]+["»)\]]?\s*|[^.!؟?]+$/g) || [block];
+      var buf = "";
+      sentences.forEach(function (sn) {
+        sn = String(sn || "").trim();
+        if (!sn) return;
+        if (buf && (buf.length + sn.length) > 240) { out.push(buf); buf = sn; }
+        else buf = buf ? buf + " " + sn : sn;
+      });
+      if (buf) out.push(buf);
+    });
+    return out;
+  }
+
+  function bookHtml(text) {
+    var parts = paras(text);
+    if (!parts.length) return "";
     return parts.map(function (x) { return "<p>" + A.esc(x) + "</p>"; }).join("");
   }
 
@@ -161,7 +183,9 @@
       : "";
 
     return '<div class="ex-out">' +
-      section(HEADS.idea(), d.idea ? '<p dir="' + A.dirOf(d.idea) + '">' + A.esc(d.idea) + "</p>" : "") +
+      section(HEADS.idea(), (d.idea ? paras(d.idea).map(function (x) {
+        return '<p dir="' + A.dirOf(x) + '">' + A.esc(x) + "</p>";
+      }).join("") : "")) +
       section(HEADS.exam(), pointsHtml) +
       section(HEADS.conf(), confHtml) +
       section(HEADS.how(), d.how ? '<p class="ex-how" dir="' + A.dirOf(d.how) + '">' + A.esc(d.how) + "</p>" : "") +
