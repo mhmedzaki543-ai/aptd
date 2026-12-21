@@ -179,7 +179,7 @@
 
   /* The Arabic section, on the page the moment he picks the outline: no
      request, no tokens. Where the shipped file has no section for this outline,
-     the page says where it stands instead of showing English. */
+     the page says nothing at all and the Arabic comes back with the answer. */
   function arabicBlock(code) {
     var o = st();
     var rec = o.rec && o.rec.code === code ? o.rec : null;
@@ -197,8 +197,10 @@
       return '<div class="ex-miss">' + A.esc(tr("This section is not in the book on file. Paste the part you want explained and it will be explained from that.",
                                                 "مش لاقي القسم ده في الكتاب. الصق الجزء اللي عايزه يتشرح وهيتشرح من اللي لصقته.")) + "</div>";
     }
-    return '<div class="ex-ready">' + A.esc(tr("This section has no Arabic copy yet. Press Explain and it comes back in Arabic with the reading under it.",
-                                               "القسم ده لسه مفيش له نسخة عربية. دوس «اشرحلي» وييجي بالعربي والشرح تحته.")) + "</div>";
+    /* the section is in the book but has no shipped Arabic copy: say nothing.
+       The box, the hint and the button are the whole screen, exactly as on an
+       outline that does have one, and the Arabic arrives with the answer. */
+    return "";
   }
 
   function panel(row) {
